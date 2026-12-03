@@ -90,6 +90,13 @@ fn is_ws(b: u8) -> bool {
 }
 
 impl CsvByteScanner {
+    #[inline]
+    fn push_field(&mut self, byte: u8) {
+        if self.field.len() < MAX_FIELD_BYTES {
+            self.field.push(byte);
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             bom_matched: 0,
@@ -190,7 +197,7 @@ impl CsvByteScanner {
                 } else {
                     self.line_has_content = true;
                     self.field.clear();
-                    self.field.push(b);
+                    self.push_field(b);
                     self.state = QuoteState::Unquoted;
                 }
             }
@@ -200,7 +207,7 @@ impl CsvByteScanner {
                 } else if b == b'\n' {
                     self.end_line();
                 } else if self.in_header {
-                    self.field.push(b);
+                    self.push_field(b);
                 }
             }
             QuoteState::Quoted => {
@@ -210,12 +217,12 @@ impl CsvByteScanner {
                     if b == b'\n' {
                         self.newlines += 1;
                     }
-                    self.field.push(b);
+                    self.push_field(b);
                 }
             }
             QuoteState::QuotedQuote => {
                 if b == b'"' {
-                    self.field.push(b'"');
+                    self.push_field(b'"');
                     self.state = QuoteState::Quoted;
                 } else if b == b',' {
                     self.end_field();
@@ -399,6 +406,12 @@ pub fn invalid_line_ending_notice(
     notice
 }
 
+/// Bytes of a field kept for `parsedContent` and header names. univocity
+/// never holds more than `maxCharsPerColumn` (4096) characters, at most four
+/// UTF-8 bytes each; capping here keeps a single huge quoted value (allowed
+/// for `areas.txt`, or just malformed) from growing the buffer without bound.
+const MAX_FIELD_BYTES: usize = 4096 * 4;
+
 /// `areas.txt` lifts univocity's column limit (`maxCharsPerColumn = -1`);
 /// every other table keeps the 4096 default.
 fn max_chars_per_column(file_name: &str) -> i64 {
@@ -483,6 +496,16 @@ mod tests {
         let mut scanner = CsvByteScanner::new();
         scanner.push(b"a,b\n1,2\r");
         assert_eq!(scanner.finish(false).invalid_line_ending, None);
+    }
+
+    #[test]
+    fn huge_quoted_value_keeps_a_bounded_buffer() {
+        let mut data = b"stop_id,stop_name\ns1,\"".to_vec();
+        data.extend(std::iter::repeat_n(b'x', 1_000_000));
+        data.extend_from_slice(b"\" y\n");
+        let report = scan(&data);
+        let quote = report.unescaped_quote.expect("stray byte after closing quote");
+        assert_eq!(quote.parsed_content.len(), MAX_FIELD_BYTES);
     }
 
     #[test]
