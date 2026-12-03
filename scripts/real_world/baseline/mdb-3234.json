@@ -3,7 +3,7 @@
   "dataset_id": "mdb-3234-202606301640",
   "counts": {
     "errors": 13,
-    "warnings": 336,
+    "warnings": 359,
     "infos": 90
   },
   "features": [
@@ -59,21 +59,25 @@
       "severity": "WARNING",
       "total": 7
     },
+    "stops_too_close": {
+      "severity": "WARNING",
+      "total": 23
+    },
     "trip_coverage_not_active_for_next7_days": {
       "severity": "WARNING",
       "total": 1
     }
   },
   "perf": {
-    "wall_seconds": 0.017,
-    "peak_rss_mb": 13.8,
+    "wall_seconds": 0.018,
+    "peak_rss_mb": 17.1,
     "threads": 1,
     "note": "Recorded on one machine; thresholds in gate.json are deliberately loose because CI hardware varies."
   },
   "last_change": {
-    "reason": "GTF-35: the CSV reader now applies univocity field boundaries before parsing, so leading_or_trailing_whitespaces is reported in default mode exactly when the canonical validator reports it (whitespace inside quotes). booking_rules.txt row 9 booking_url, the one Java reports, is now reported too.",
-    "git_sha": "360230e6f851812cdf23a2e6e73e5ebc4febbbdd",
-    "validator_version": "1.0.0",
+    "reason": "Canonical gtfs-validator v9.0.1 parity (#61): new v9 notices (stops_too_close, stations_too_close, stop_too_close_to_non_parent_station, child_stop_far_from_parent_station, duplicate_trips, too_many_consecutive_stop_times_with_same_time, trip_headsign missing_recommended_field), unused_station raised to WARNING, circular trips skipped in trip_headsign_matches_intermediate_stop. Every changed code matches the 9.0.1 jar on the same feed.",
+    "git_sha": "4d44a962c006bb536cb8705dac1b28e6c1bd4e77",
+    "validator_version": "1.0.2",
     "host_platform": "darwin"
   }
 }
