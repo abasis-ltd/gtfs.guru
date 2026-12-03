@@ -68,97 +68,52 @@ impl ValidatorRunner {
         timing: Option<&crate::timing::TimingCollector>,
     ) {
         // Capture thread-local context before execution
-        let captured_date = crate::validation_date();
-        let captured_country = crate::validation_country_code();
-        let captured_google_rules = crate::google_rules_enabled();
-        let captured_thorough = crate::thorough_mode_enabled();
-        let captured_notice_limit = crate::notice_group_limit();
+        let ctx = crate::ValidationContextState::capture();
 
         if let Some(p) = progress {
             p.set_total_validators(self.validators.len());
         }
 
         #[cfg(feature = "parallel")]
-        let new_notices = self.run_parallel(
-            feed,
-            captured_date,
-            captured_country,
-            captured_google_rules,
-            captured_thorough,
-            captured_notice_limit,
-            progress,
-            timing,
-        );
+        let (new_notices, incomplete) = self.run_parallel(feed, &ctx, progress, timing);
 
         #[cfg(not(feature = "parallel"))]
-        let new_notices = self.run_sequential(
-            feed,
-            captured_date,
-            captured_country,
-            captured_google_rules,
-            captured_thorough,
-            captured_notice_limit,
-            progress,
-            timing,
-        );
+        let (new_notices, incomplete) = self.run_sequential(feed, &ctx, progress, timing);
 
         notices.merge(new_notices);
+        if let Some(incomplete) = incomplete {
+            notices.push(cancelled_notice(
+                self.validators[incomplete.first].name(),
+                incomplete.count,
+                self.validators.len(),
+            ));
+        }
     }
 
     #[cfg(feature = "parallel")]
     fn run_parallel(
         &self,
         feed: &GtfsFeed,
-        captured_date: chrono::NaiveDate,
-        captured_country: Option<String>,
-        captured_google_rules: bool,
-        captured_thorough: bool,
-        captured_notice_limit: Option<usize>,
+        ctx: &crate::ValidationContextState,
         progress: Option<&dyn ProgressHandler>,
         timing: Option<&crate::timing::TimingCollector>,
-    ) -> NoticeContainer {
+    ) -> (NoticeContainer, Option<Incomplete>) {
+        let notice_limit = ctx.notice_group_limit;
         self.validators
             .par_iter()
-            .map(|validator| {
+            .enumerate()
+            .map(|(index, validator)| {
                 // Propagate thread-local context to worker thread
-                let _date_guard = crate::set_validation_date(Some(captured_date));
-                let _country_guard = crate::set_validation_country_code(captured_country.clone());
-                let _google_rules_guard = crate::set_google_rules_enabled(captured_google_rules);
-                let _thorough_guard = crate::set_thorough_mode_enabled(captured_thorough);
-                let _notice_limit_guard = crate::set_notice_group_limit(captured_notice_limit);
-
-                if let Some(p) = progress {
-                    p.on_start_validation(validator.name());
-                }
-
-                // `web_time::Instant` is backed by `performance.now()` on wasm32,
-                // so this path keeps real timings in the browser under `parallel`.
-                let start = Instant::now();
-                let res = self.run_single_validator(validator.as_ref(), feed);
-                let elapsed = start.elapsed();
-
-                if let Some(t) = timing {
-                    t.record(
-                        validator.name(),
-                        elapsed,
-                        crate::timing::TimingCategory::Validation,
-                    );
-                }
-
-                if let Some(p) = progress {
-                    p.on_finish_validation(validator.name());
-                    p.increment_validator_progress();
-                }
-
-                res
+                let _guards = ctx.apply();
+                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
             })
             .reduce(
                 // rayon may call the identity on worker threads where the
                 // thread-local limit isn't set, so pass it explicitly.
-                || NoticeContainer::with_group_limit(captured_notice_limit),
-                |mut a, b| {
+                || (NoticeContainer::with_group_limit(notice_limit), None),
+                |(mut a, a_incomplete), (b, b_incomplete)| {
                     a.merge(b);
-                    a
+                    (a, Incomplete::combine(a_incomplete, b_incomplete))
                 },
             )
     }
@@ -167,53 +122,73 @@ impl ValidatorRunner {
     fn run_sequential(
         &self,
         feed: &GtfsFeed,
-        captured_date: chrono::NaiveDate,
-        captured_country: Option<String>,
-        captured_google_rules: bool,
-        captured_thorough: bool,
-        captured_notice_limit: Option<usize>,
+        ctx: &crate::ValidationContextState,
         progress: Option<&dyn ProgressHandler>,
         timing: Option<&crate::timing::TimingCollector>,
-    ) -> NoticeContainer {
+    ) -> (NoticeContainer, Option<Incomplete>) {
         // Set context once for sequential execution
-        let _date_guard = crate::set_validation_date(Some(captured_date));
-        let _country_guard = crate::set_validation_country_code(captured_country);
-        let _google_rules_guard = crate::set_google_rules_enabled(captured_google_rules);
-        let _thorough_guard = crate::set_thorough_mode_enabled(captured_thorough);
-        let _notice_limit_guard = crate::set_notice_group_limit(captured_notice_limit);
+        let _guards = ctx.apply();
 
         self.validators
             .iter()
-            .map(|validator| {
-                if let Some(p) = progress {
-                    p.on_start_validation(validator.name());
-                }
-
-                let start = Instant::now();
-                let res = self.run_single_validator(validator.as_ref(), feed);
-                let elapsed = start.elapsed();
-
-                if let Some(t) = timing {
-                    t.record(
-                        validator.name(),
-                        elapsed,
-                        crate::timing::TimingCategory::Validation,
-                    );
-                }
-
-                if let Some(p) = progress {
-                    p.on_finish_validation(validator.name());
-                    p.increment_validator_progress();
-                }
-                res
+            .enumerate()
+            .map(|(index, validator)| {
+                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
             })
             .fold(
-                NoticeContainer::with_group_limit(captured_notice_limit),
-                |mut a, b| {
+                (
+                    NoticeContainer::with_group_limit(ctx.notice_group_limit),
+                    None,
+                ),
+                |(mut a, a_incomplete), (b, b_incomplete)| {
                     a.merge(b);
-                    a
+                    (a, Incomplete::combine(a_incomplete, b_incomplete))
                 },
             )
+    }
+
+    /// Runs one validator with progress and timing bookkeeping. A validator is
+    /// skipped once the run is cancelled, and counted as incomplete if the run
+    /// was cancelled by the time it returned (it may have stopped early).
+    fn run_tracked(
+        &self,
+        index: usize,
+        validator: &dyn Validator,
+        feed: &GtfsFeed,
+        progress: Option<&dyn ProgressHandler>,
+        timing: Option<&crate::timing::TimingCollector>,
+    ) -> (NoticeContainer, Option<Incomplete>) {
+        if let Some(p) = progress {
+            p.on_start_validation(validator.name());
+        }
+
+        let res = if crate::is_cancelled() {
+            NoticeContainer::new()
+        } else {
+            // `web_time::Instant` is backed by `performance.now()` on wasm32,
+            // so this path keeps real timings in the browser under `parallel`.
+            let start = Instant::now();
+            let res = self.run_single_validator(validator, feed);
+            if let Some(t) = timing {
+                t.record(
+                    validator.name(),
+                    start.elapsed(),
+                    crate::timing::TimingCategory::Validation,
+                );
+            }
+            res
+        };
+
+        if let Some(p) = progress {
+            p.on_finish_validation(validator.name());
+            p.increment_validator_progress();
+        }
+
+        let incomplete = crate::is_cancelled().then_some(Incomplete {
+            first: index,
+            count: 1,
+        });
+        (res, incomplete)
     }
 
     fn run_single_validator(&self, validator: &dyn Validator, feed: &GtfsFeed) -> NoticeContainer {
@@ -250,6 +225,10 @@ impl ValidatorRunner {
         local_notices
     }
 
+    pub fn len(&self) -> usize {
+        self.validators.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.validators.is_empty()
     }
@@ -272,6 +251,44 @@ pub(crate) fn runtime_exception_in_validator_error_notice(
     notice.insert_context_field("validator", validator);
     notice.field_order = vec!["exception".into(), "message".into(), "validator".into()];
     notice
+}
+
+/// Validators a cancelled run did not finish: the first in registration order
+/// (so the report names the same one however rayon scheduled them) and how many.
+#[derive(Clone, Copy, Debug)]
+struct Incomplete {
+    first: usize,
+    count: usize,
+}
+
+impl Incomplete {
+    fn combine(a: Option<Self>, b: Option<Self>) -> Option<Self> {
+        match (a, b) {
+            (Some(a), Some(b)) => Some(Self {
+                first: a.first.min(b.first),
+                count: a.count + b.count,
+            }),
+            (a, b) => a.or(b),
+        }
+    }
+}
+
+/// The one system error a cancelled run reports, in place of the notices the
+/// unfinished validators would have produced. The notices of validators that
+/// did finish stay in the container.
+pub(crate) fn cancelled_notice(
+    validator: &str,
+    incomplete: usize,
+    total: usize,
+) -> ValidationNotice {
+    runtime_exception_in_validator_error_notice(
+        validator,
+        "cancelled",
+        format!(
+            "validation was cancelled before it finished: {incomplete} of {total} validators \
+             did not complete, so the report is incomplete"
+        ),
+    )
 }
 
 #[allow(dead_code)]
@@ -328,6 +345,97 @@ mod tests {
 
         assert_eq!(notices.len(), 1);
         assert_eq!(notices.iter().next().unwrap().code, "TEST_NOTICE");
+    }
+
+    /// Stands in for a validator stuck in a long loop: it only returns once
+    /// the run is cancelled (or after a generous safety limit).
+    struct SpinUntilCancelled;
+
+    impl Validator for SpinUntilCancelled {
+        fn name(&self) -> &'static str {
+            "spin_until_cancelled"
+        }
+
+        fn validate(&self, _feed: &GtfsFeed, _notices: &mut NoticeContainer) {
+            let start = std::time::Instant::now();
+            while !crate::is_cancelled() && start.elapsed() < std::time::Duration::from_secs(60) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
+
+    fn cancelled_notices(notices: &NoticeContainer) -> Vec<&ValidationNotice> {
+        notices
+            .iter()
+            .filter(|n| n.code == "runtime_exception_in_validator_error")
+            .collect()
+    }
+
+    #[test]
+    fn cancelled_run_returns_promptly_and_reports_once() {
+        let mut runner = ValidatorRunner::new();
+        runner.register(SpinUntilCancelled);
+        runner.register(TestValidator);
+        runner.register(SpinUntilCancelled);
+
+        let token = crate::CancellationToken::new();
+        let _guard = crate::set_cancellation_token(Some(token.clone()));
+        let canceller = {
+            let token = token.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                token.cancel();
+            })
+        };
+
+        let start = std::time::Instant::now();
+        let notices = runner.run(&dummy_feed());
+        let elapsed = start.elapsed();
+        canceller.join().unwrap();
+
+        assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+        let cancelled = cancelled_notices(&notices);
+        assert_eq!(cancelled.len(), 1);
+        let notice = cancelled[0];
+        assert_eq!(notice.context["exception"], "cancelled");
+        // Named after the first unfinished validator in registration order,
+        // however the validators were scheduled.
+        assert_eq!(notice.context["validator"], "spin_until_cancelled");
+    }
+
+    #[test]
+    fn pre_cancelled_run_skips_every_validator() {
+        let mut runner = ValidatorRunner::new();
+        runner.register(TestValidator);
+        runner.register(TestValidator);
+
+        let token = crate::CancellationToken::new();
+        token.cancel();
+        let _guard = crate::set_cancellation_token(Some(token));
+        let notices = runner.run(&dummy_feed());
+
+        assert!(notices.iter().all(|n| n.code != "TEST_NOTICE"));
+        let cancelled = cancelled_notices(&notices);
+        assert_eq!(cancelled.len(), 1);
+        assert_eq!(cancelled[0].context["validator"], "test_validator");
+        assert!(cancelled[0].context["message"]
+            .as_str()
+            .unwrap()
+            .contains("2 of 2 validators"));
+    }
+
+    #[test]
+    fn token_that_never_fires_changes_nothing() {
+        let mut runner = ValidatorRunner::new();
+        runner.register(TestValidator);
+
+        let without = runner.run(&dummy_feed());
+        let _guard = crate::set_cancellation_token(Some(crate::CancellationToken::new()));
+        let with = runner.run(&dummy_feed());
+
+        let codes = |n: &NoticeContainer| n.iter().map(|n| n.code.clone()).collect::<Vec<_>>();
+        assert_eq!(codes(&without), codes(&with));
+        assert_eq!(codes(&with), vec!["TEST_NOTICE".to_string()]);
     }
 
     fn dummy_feed() -> GtfsFeed {

@@ -17,7 +17,7 @@
   holds no admission permit, so the two are counted independently.
 - `GTFS_VALIDATOR_WEB_MAX_CONCURRENT_UPLOADS` caps concurrent upload streams (default: 4).
 - `GTFS_VALIDATOR_WEB_MAX_CREATE_JOB_REQUESTS_PER_MINUTE` rate-limits `POST /create-job` (default: 60).
-- `GTFS_VALIDATOR_WEB_PROCESSING_TIMEOUT_SECONDS` reclaims jobs stuck in `Processing` (default: 1800).
+- `GTFS_VALIDATOR_WEB_PROCESSING_TIMEOUT_SECONDS` bounds a job's time in `Processing`, queue wait included (default: 1800). When it passes, the validation is cancelled (it stops at its next check, between validators or inside the long rule loops), its concurrency slot is freed, and the job ends as `error` with a "timed out" message and no report.
 - `GTFS_VALIDATOR_WEB_UPLOAD_IDLE_TIMEOUT_SECONDS` abandons an upload that stalls
   between body chunks (default: 60). Without it a half-finished `PUT /upload/:id`
   holds its upload and admission permits until the client disconnects.

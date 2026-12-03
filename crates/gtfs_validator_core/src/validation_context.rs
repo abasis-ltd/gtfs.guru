@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 #[cfg(not(target_arch = "wasm32"))]
@@ -11,6 +12,7 @@ thread_local! {
     static GOOGLE_RULES_ENABLED: Cell<bool> = const { Cell::new(false) };
     static THOROUGH_MODE: Cell<bool> = const { Cell::new(false) };
     static NOTICE_GROUP_LIMIT: Cell<Option<usize>> = const { Cell::new(None) };
+    static CANCELLATION: RefCell<Option<CancellationToken>> = const { RefCell::new(None) };
 }
 
 static PERFORMANCE_LOGS_ENABLED: AtomicBool = AtomicBool::new(true);
@@ -155,6 +157,64 @@ pub fn notice_group_limit() -> Option<usize> {
     NOTICE_GROUP_LIMIT.with(|cell| cell.get())
 }
 
+/// Cooperative cancellation for one validation run.
+///
+/// Clones share one flag. A host (the web server's processing timeout) keeps a
+/// clone and calls [`cancel`](Self::cancel); the run sees it through
+/// [`is_cancelled`] at the points that check it: before each table load,
+/// before each validator, and inside the few rules whose work can grow faster
+/// than the feed. A run that is never cancelled is unaffected, so results of
+/// runs that finish are the same with or without a token.
+#[derive(Clone, Debug, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+pub struct CancellationGuard {
+    previous: Option<CancellationToken>,
+}
+
+impl Drop for CancellationGuard {
+    fn drop(&mut self) {
+        CANCELLATION.with(|cell| {
+            *cell.borrow_mut() = self.previous.take();
+        });
+    }
+}
+
+/// Installs `token` as this thread's cancellation signal. Worker threads get
+/// it the same way as the other context values (captured, then re-applied).
+pub fn set_cancellation_token(token: Option<CancellationToken>) -> CancellationGuard {
+    let previous = CANCELLATION.with(|cell| std::mem::replace(&mut *cell.borrow_mut(), token));
+    CancellationGuard { previous }
+}
+
+pub fn cancellation_token() -> Option<CancellationToken> {
+    CANCELLATION.with(|cell| cell.borrow().clone())
+}
+
+/// Whether this thread's run has been cancelled. Cheap enough for loops that
+/// check it every few hundred iterations; `false` when no token is set.
+pub fn is_cancelled() -> bool {
+    CANCELLATION.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct ValidationContextState {
     pub date: NaiveDate,
@@ -162,6 +222,7 @@ pub struct ValidationContextState {
     pub google_rules: bool,
     pub thorough_mode: bool,
     pub notice_group_limit: Option<usize>,
+    pub cancellation: Option<CancellationToken>,
 }
 
 impl ValidationContextState {
@@ -172,6 +233,7 @@ impl ValidationContextState {
             google_rules: google_rules_enabled(),
             thorough_mode: thorough_mode_enabled(),
             notice_group_limit: notice_group_limit(),
+            cancellation: cancellation_token(),
         }
     }
 
@@ -183,6 +245,7 @@ impl ValidationContextState {
         ValidationGoogleRulesGuard,
         ThoroughModeGuard,
         NoticeGroupLimitGuard,
+        CancellationGuard,
     ) {
         (
             set_validation_date(Some(self.date)),
@@ -190,6 +253,7 @@ impl ValidationContextState {
             set_google_rules_enabled(self.google_rules),
             set_thorough_mode_enabled(self.thorough_mode),
             set_notice_group_limit(self.notice_group_limit),
+            set_cancellation_token(self.cancellation.clone()),
         )
     }
 }

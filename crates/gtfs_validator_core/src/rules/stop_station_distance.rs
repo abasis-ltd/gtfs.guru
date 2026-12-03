@@ -48,6 +48,11 @@ const LON_CELLS: i64 = 3_600_000;
 /// check each. Spending it takes a few seconds; n stops at one coordinate
 /// reach it at about 14k stops.
 const MAX_CANDIDATE_VISITS: u64 = 200_000_000;
+
+/// Locations between cancellation checks. Even inside the work bound a
+/// location visits at most a few thousand entries, so this stays well under a
+/// second between checks.
+const CANCELLATION_CHECK_INTERVAL: usize = 256;
 /// Memory bound: notices of one code stored in full (about 1 KB each). The
 /// report exports only the first 1000 per code, so samples are unaffected.
 const MAX_STORED_NOTICES_PER_CODE: usize = 100_000;
@@ -153,6 +158,10 @@ impl StopStationDistanceValidator {
         let mut visits: u64 = 0;
         let mut stopped_at: Option<usize> = None;
         'locations: for (i, loc1) in locations.iter().enumerate() {
+            // A cancelled run reports itself once (see `ValidatorRunner`).
+            if i % CANCELLATION_CHECK_INTERVAL == 0 && crate::is_cancelled() {
+                break;
+            }
             neighbors.clear();
             let lat_min = lat_cell(loc1.lat - search_radius_degrees) - 1;
             let lat_max = lat_cell(loc1.lat + search_radius_degrees) + 1;
@@ -754,6 +763,19 @@ mod tests {
             };
             assert_eq!(first(&bounded), first(&unlimited));
         }
+    }
+
+    #[test]
+    fn cancelled_search_stops_without_its_own_notice() {
+        let ids = ids(1000);
+        let rows = cluster(&ids);
+        let token = crate::CancellationToken::new();
+        token.cancel();
+        let _guard = crate::set_cancellation_token(Some(token));
+        // The check runs before the first location, so nothing is searched;
+        // the runner, not the rule, reports the cancellation.
+        let notices = run_with_limits(&rows, LIMITS);
+        assert_eq!(notices.total_len(), 0);
     }
 
     #[test]

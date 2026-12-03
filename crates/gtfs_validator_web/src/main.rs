@@ -26,7 +26,10 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
-use gtfs_guru_core::{default_runner, validate_input, GtfsInput, NoticeContainer};
+use gtfs_guru_core::{
+    default_runner, set_cancellation_token, validate_input, CancellationToken, GtfsInput,
+    NoticeContainer,
+};
 use gtfs_guru_report::{
     write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, ValidationReport,
 };
@@ -206,6 +209,10 @@ struct AppState {
     job_create_rate_limiter: Arc<ProxyRateLimiter>,
     pubsub_token: Option<String>,
     processing_timeout_ms: u128,
+    /// Cancellation handles of the jobs whose worker is live (queued for or
+    /// holding a `job_semaphore` permit), keyed by job id. The number tells a
+    /// rerun of the same job apart from the run that registered first.
+    running_jobs: Arc<Mutex<HashMap<String, (u64, CancellationToken)>>>,
     upload_idle_timeout: Duration,
     upload_timeout: Duration,
 }
@@ -233,6 +240,7 @@ impl AppState {
             )),
             pubsub_token: load_pubsub_token(),
             processing_timeout_ms: load_processing_timeout_ms(),
+            running_jobs: Arc::new(Mutex::new(HashMap::new())),
             upload_idle_timeout: load_upload_idle_timeout(),
             upload_timeout: load_upload_timeout(),
         }
@@ -1070,39 +1078,138 @@ fn spawn_job_processing_admitted(
         // Held for the whole lifetime of the job so the admission count only
         // drops once this job is fully done.
         let _admission = admission;
-        // Bound concurrent validations so public traffic cannot exhaust the
-        // blocking thread pool / CPU / memory. The permit is held for the whole
-        // download + validation and released when the blocking task returns.
-        let permit = match state.job_semaphore.clone().acquire_owned().await {
-            Ok(permit) => permit,
-            Err(_) => {
-                update_job_status(
-                    &state,
-                    &job_id,
-                    JobStatus::Error,
-                    Some("server is shutting down".to_string()),
-                );
-                return;
-            }
-        };
         let state_for_block = state.clone();
         let job_id_for_block = job_id.clone();
-        let url_for_block = url.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            process_job(&state_for_block, &job_id_for_block, &url_for_block)
+        run_job_with_timeout(&state, &job_id, move |cancel| {
+            process_job(&state_for_block, &job_id_for_block, &url, &cancel)
         })
         .await;
-        drop(permit);
+    });
+}
 
-        if let Err(err) = result {
+/// Runs `work` for a job under `job_semaphore`, within the processing timeout.
+///
+/// The timeout covers the wait for a permit and the work itself. When it
+/// fires, the job's cancellation token is set; the validation stops at its next
+/// check (between validators, or within a few hundred iterations of the long
+/// rule loops), and only then are the permit and the job released, so the
+/// semaphore never admits more validations than it allows. A timed-out job
+/// ends as `Error` with a message saying so.
+async fn run_job_with_timeout<F>(state: &AppState, job_id: &str, work: F)
+where
+    F: FnOnce(CancellationToken) + Send + 'static,
+{
+    static RUN_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let run_id = RUN_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let cancel = CancellationToken::new();
+    if let Ok(mut running) = state.running_jobs.lock() {
+        running.insert(job_id.to_string(), (run_id, cancel.clone()));
+    }
+
+    let timeout = processing_timeout(state);
+    let deadline = tokio::time::Instant::now().checked_add(timeout);
+    let outcome = run_job_until(state, deadline, cancel.clone(), work).await;
+
+    // Unregister while the job still reads `Processing`, so a rerun that
+    // starts once the status changes cannot have its own token removed here.
+    if let Ok(mut running) = state.running_jobs.lock() {
+        if running.get(job_id).is_some_and(|(id, _)| *id == run_id) {
+            running.remove(job_id);
+        }
+    }
+
+    match outcome {
+        JobRunOutcome::Finished => {}
+        JobRunOutcome::TimedOut => {
+            // A run that won the race with the timer keeps its result.
+            let succeeded =
+                get_job(state, job_id).is_some_and(|job| matches!(job.status, JobStatus::Success));
+            if !succeeded {
+                let message = format!(
+                    "validation timed out after {} seconds and was stopped",
+                    timeout.as_secs()
+                );
+                write_execution_result(&state.base_dir.join(job_id), Err(message.clone()));
+                update_job_status(state, job_id, JobStatus::Error, Some(message));
+            }
+        }
+        JobRunOutcome::ShuttingDown => {
             update_job_status(
-                &state,
-                &job_id,
+                state,
+                job_id,
+                JobStatus::Error,
+                Some("server is shutting down".to_string()),
+            );
+        }
+        JobRunOutcome::Panicked(err) => {
+            update_job_status(
+                state,
+                job_id,
                 JobStatus::Error,
                 Some(format!("join error: {}", err)),
             );
         }
-    });
+    }
+}
+
+enum JobRunOutcome {
+    Finished,
+    TimedOut,
+    ShuttingDown,
+    Panicked(tokio::task::JoinError),
+}
+
+async fn run_job_until<F>(
+    state: &AppState,
+    deadline: Option<tokio::time::Instant>,
+    cancel: CancellationToken,
+    work: F,
+) -> JobRunOutcome
+where
+    F: FnOnce(CancellationToken) + Send + 'static,
+{
+    // Bound concurrent validations so public traffic cannot exhaust the
+    // blocking thread pool / CPU / memory. The permit is held for the whole
+    // download + validation and released when the blocking task returns.
+    let permit = match until(deadline, state.job_semaphore.clone().acquire_owned()).await {
+        Some(Ok(permit)) => permit,
+        Some(Err(_)) => return JobRunOutcome::ShuttingDown,
+        None => return JobRunOutcome::TimedOut,
+    };
+    if cancel.is_cancelled() {
+        // Stopped by `cleanup_jobs` while it waited for the permit.
+        return JobRunOutcome::TimedOut;
+    }
+    let cancel_for_block = cancel.clone();
+    let mut handle = tokio::task::spawn_blocking(move || work(cancel_for_block));
+    let (result, timed_out) = match until(deadline, &mut handle).await {
+        Some(result) => (result, false),
+        None => {
+            cancel.cancel();
+            (handle.await, true)
+        }
+    };
+    drop(permit);
+    match result {
+        Err(err) => JobRunOutcome::Panicked(err),
+        Ok(()) if timed_out => JobRunOutcome::TimedOut,
+        Ok(()) => JobRunOutcome::Finished,
+    }
+}
+
+/// `future`, or `None` once `deadline` passes. No deadline waits forever.
+async fn until<F: std::future::Future>(
+    deadline: Option<tokio::time::Instant>,
+    future: F,
+) -> Option<F::Output> {
+    match deadline {
+        Some(deadline) => tokio::time::timeout_at(deadline, future).await.ok(),
+        None => Some(future.await),
+    }
+}
+
+fn processing_timeout(state: &AppState) -> Duration {
+    Duration::from_millis(u64::try_from(state.processing_timeout_ms).unwrap_or(u64::MAX))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1291,7 +1398,7 @@ fn try_begin_processing(state: &AppState, job_id: &str) -> BeginOutcome {
     }
 }
 
-fn process_job(state: &AppState, job_id: &str, url: &str) {
+fn process_job(state: &AppState, job_id: &str, url: &str, cancel: &CancellationToken) {
     // Status is already `Processing` (claimed by the caller before spawning).
     let job = match get_job(state, job_id) {
         Some(job) => job,
@@ -1326,6 +1433,11 @@ fn process_job(state: &AppState, job_id: &str, url: &str) {
         return;
     }
 
+    if cancel.is_cancelled() {
+        // Timed out during the download; the caller records the timeout.
+        return;
+    }
+
     let started_at = Instant::now();
     let input_uri = if url.is_empty() { None } else { Some(url) };
     let result = run_validation(
@@ -1334,6 +1446,7 @@ fn process_job(state: &AppState, job_id: &str, url: &str) {
         job.country_code.as_deref(),
         input_uri,
         started_at,
+        cancel,
     );
     match result {
         Ok(()) => {
@@ -1353,6 +1466,7 @@ fn run_validation(
     country_code: Option<&str>,
     input_uri: Option<&str>,
     started_at: Instant,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<()> {
     // The country only reached the report summary before, so the report claimed
     // a country the rules never saw: country-dependent checks (phone numbers
@@ -1361,9 +1475,15 @@ fn run_validation(
     // the context is thread-local and this runs on a blocking pool thread.
     let _country_guard = normalized_country_code(country_code)
         .map(|code| gtfs_guru_core::set_validation_country_code(Some(code)));
+    // Same for the cancellation signal the processing timeout sets.
+    let _cancel_guard = set_cancellation_token(Some(cancel.clone()));
     let input = GtfsInput::from_path(input_path)?;
     let runner = default_runner();
     let outcome = validate_input(&input, &runner);
+    if cancel.is_cancelled() {
+        // The report would be partial; publish none rather than a misleading one.
+        bail!("validation was cancelled before it finished");
+    }
     let elapsed = started_at.elapsed();
     let (validation_notices, system_errors) = if outcome.feed.is_none() {
         (NoticeContainer::new(), outcome.notices)
@@ -1692,6 +1812,11 @@ fn spawn_job_cleanup(state: AppState) {
 
 fn cleanup_jobs(state: &AppState, ttl_ms: u128) {
     let now = current_millis();
+    let running_jobs = state
+        .running_jobs
+        .lock()
+        .map(|running| running.clone())
+        .unwrap_or_default();
     let mut expired = Vec::new();
     let mut known_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     if let Ok(jobs) = state.jobs.read() {
@@ -1709,6 +1834,15 @@ fn cleanup_jobs(state: &AppState, ttl_ms: u128) {
                 matches!(job.status, JobStatus::Processing) && age >= state.processing_timeout_ms;
             if matches!(job.status, JobStatus::Processing) && !timed_out_processing {
                 continue;
+            }
+            // A live worker owns its job: stop it instead of deleting its files
+            // under it. It releases its permit and marks the job timed out once
+            // the validation returns; the TTL reclaims the job after that.
+            if timed_out_processing {
+                if let Some((_, cancel)) = running_jobs.get(job_id) {
+                    cancel.cancel();
+                    continue;
+                }
             }
             if timed_out_processing || age >= ttl_ms {
                 expired.push((job_id.clone(), job.output_dir.clone()));
@@ -1927,7 +2061,15 @@ mod tests {
                 None => "out-plain",
             });
             std::fs::create_dir_all(&output).expect("create output");
-            run_validation(&feed_dir, &output, country, None, Instant::now()).expect("validate");
+            run_validation(
+                &feed_dir,
+                &output,
+                country,
+                None,
+                Instant::now(),
+                &CancellationToken::new(),
+            )
+            .expect("validate");
             std::fs::read_to_string(output.join("report.json")).expect("read report")
         };
 
@@ -1993,6 +2135,146 @@ mod tests {
         assert_eq!(error, StreamBodyError::Timeout);
         assert!(!path.exists(), "the partial file must be removed");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Stands in for a rule stuck in a long loop: it returns only once the
+    /// run is cancelled (or after a safety limit far beyond the test's bound).
+    struct SpinUntilCancelled;
+
+    impl gtfs_guru_core::Validator for SpinUntilCancelled {
+        fn name(&self) -> &'static str {
+            "spin_until_cancelled"
+        }
+
+        fn validate(&self, _feed: &gtfs_guru_core::GtfsFeed, _notices: &mut NoticeContainer) {
+            let start = Instant::now();
+            while !gtfs_guru_core::is_cancelled() && start.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    fn timeout_test_state(name: &str, timeout_ms: u128) -> AppState {
+        let base_dir = std::env::temp_dir().join(name);
+        std::fs::remove_dir_all(&base_dir).ok();
+        std::fs::create_dir_all(&base_dir).expect("create base dir");
+        let mut state = AppState::new(base_dir, "http://localhost:3000".to_string());
+        state.processing_timeout_ms = timeout_ms;
+        state.job_semaphore = Arc::new(Semaphore::new(1));
+        state
+    }
+
+    fn insert_processing_job(state: &AppState, job_id: &str) {
+        let job_dir = state.base_dir.join(job_id);
+        std::fs::create_dir_all(&job_dir).expect("create job dir");
+        state.jobs.write().unwrap().insert(
+            job_id.to_string(),
+            Job {
+                id: job_id.to_string(),
+                status: JobStatus::Processing,
+                country_code: None,
+                input_path: None,
+                output_dir: Some(job_dir.join("output")),
+                error: None,
+            },
+        );
+    }
+
+    /// The processing timeout must stop the validation itself, not only
+    /// forget the job: otherwise the worker keeps its `job_semaphore` permit
+    /// and a few slow feeds block every later upload.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_timed_out_validation_stops_and_frees_its_permit() {
+        let state = timeout_test_state("gtfs_web_processing_timeout", 200);
+        let job_id = "job-timeout";
+        insert_processing_job(&state, job_id);
+
+        let feed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-gtfs-feeds/base-valid");
+        let observed = Arc::new(Mutex::new(None));
+        let observed_in_work = observed.clone();
+        let started = Instant::now();
+        run_job_with_timeout(&state, job_id, move |cancel| {
+            // The same path `run_validation` takes: token installed on the
+            // blocking thread, rules run on rayon workers.
+            let _guard = set_cancellation_token(Some(cancel));
+            let mut runner = gtfs_guru_core::ValidatorRunner::new();
+            runner.register(SpinUntilCancelled);
+            runner.register(SpinUntilCancelled);
+            let input = GtfsInput::from_path(&feed).expect("input");
+            let outcome = validate_input(&input, &runner);
+            *observed_in_work.lock().unwrap() = Some(outcome.notices);
+        })
+        .await;
+        let elapsed = started.elapsed();
+
+        assert!(elapsed < Duration::from_secs(20), "took {elapsed:?}");
+        assert_eq!(state.job_semaphore.available_permits(), 1);
+        assert!(state.running_jobs.lock().unwrap().is_empty());
+
+        let job = get_job(&state, job_id).expect("job kept");
+        assert!(matches!(job.status, JobStatus::Error));
+        assert!(
+            job.error.as_deref().unwrap().contains("timed out"),
+            "{job:?}"
+        );
+
+        let notices = observed.lock().unwrap().take().expect("work ran");
+        let cancelled: Vec<_> = notices
+            .iter()
+            .filter(|n| n.code == "runtime_exception_in_validator_error")
+            .collect();
+        assert_eq!(cancelled.len(), 1);
+        assert_eq!(cancelled[0].context["exception"], "cancelled");
+
+        std::fs::remove_dir_all(&state.base_dir).ok();
+    }
+
+    /// A job that finishes in time is untouched by the timer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_job_that_finishes_in_time_keeps_its_status() {
+        let state = timeout_test_state("gtfs_web_processing_in_time", 60_000);
+        let job_id = "job-in-time";
+        insert_processing_job(&state, job_id);
+        let state_for_work = state.clone();
+        run_job_with_timeout(&state, job_id, move |cancel| {
+            assert!(!cancel.is_cancelled());
+            update_job_status(&state_for_work, "job-in-time", JobStatus::Success, None);
+        })
+        .await;
+        assert!(matches!(
+            get_job(&state, job_id).unwrap().status,
+            JobStatus::Success
+        ));
+        assert_eq!(state.job_semaphore.available_permits(), 1);
+        std::fs::remove_dir_all(&state.base_dir).ok();
+    }
+
+    /// The periodic sweep stops a live worker past the timeout instead of
+    /// deleting the job's files while the worker still writes them.
+    #[test]
+    fn cleanup_cancels_a_live_timed_out_job_instead_of_deleting_it() {
+        let mut state = timeout_test_state("gtfs_web_cleanup_cancels", 1);
+        state.processing_timeout_ms = 0;
+        let job_id = "job-live";
+        insert_processing_job(&state, job_id);
+        let cancel = CancellationToken::new();
+        state
+            .running_jobs
+            .lock()
+            .unwrap()
+            .insert(job_id.to_string(), (0, cancel.clone()));
+
+        cleanup_jobs(&state, u128::MAX);
+
+        assert!(cancel.is_cancelled());
+        assert!(get_job(&state, job_id).is_some());
+        assert!(state.base_dir.join(job_id).exists());
+
+        // Without a live worker the stale job is reclaimed as before.
+        state.running_jobs.lock().unwrap().clear();
+        cleanup_jobs(&state, u128::MAX);
+        assert!(get_job(&state, job_id).is_none());
+        std::fs::remove_dir_all(&state.base_dir).ok();
     }
 
     #[test]

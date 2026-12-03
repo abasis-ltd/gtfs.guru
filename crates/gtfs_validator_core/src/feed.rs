@@ -447,6 +447,7 @@ impl GtfsFeed {
         let country = crate::validation_context::validation_country_code();
         let date = crate::validation_context::validation_date();
         let notice_group_limit = crate::validation_context::notice_group_limit();
+        let cancellation = crate::validation_context::cancellation_token();
 
         struct ParallelLoader<'a> {
             reader: &'a GtfsInputReader,
@@ -456,6 +457,7 @@ impl GtfsFeed {
             country: Option<String>,
             date: NaiveDate,
             notice_group_limit: Option<usize>,
+            cancellation: Option<crate::CancellationToken>,
             pool: crate::StringPool,
             file_sizes: &'a HashMap<String, u64>,
             total_bytes: u64,
@@ -479,6 +481,14 @@ impl GtfsFeed {
                 let _g4 = crate::validation_context::set_validation_date(Some(self.date));
                 let _g5 =
                     crate::validation_context::set_notice_group_limit(self.notice_group_limit);
+                let _g6 =
+                    crate::validation_context::set_cancellation_token(self.cancellation.clone());
+
+                // A cancelled run reads nothing more; the engine reports the
+                // cancellation instead of whatever the skipped tables cause.
+                if crate::validation_context::is_cancelled() {
+                    return (Ok(None), NoticeContainer::new(), TableStatus::ParseError);
+                }
 
                 let pool_for_intern = self.pool.clone();
                 let pool_for_resolve = self.pool.clone();
@@ -563,6 +573,7 @@ impl GtfsFeed {
             country,
             date,
             notice_group_limit,
+            cancellation,
             pool: crate::StringPool::new(),
             file_sizes: &file_sizes,
             total_bytes,
