@@ -48,7 +48,7 @@
       <dl class="fact-strip">
         <div><dt>Severity</dt><dd>ERROR</dd></div>
         <div><dt>Files to check</dt><dd>3</dd></div>
-        <div><dt>Report fields</dt><dd>5</dd></div>
+        <div><dt>Report fields</dt><dd>6</dd></div>
         <div><dt>Documentation</dt><dd>Curated</dd></div>
       </dl>
     </section>
@@ -84,6 +84,7 @@
             <li><a href="https://gtfs.org/documentation/schedule/reference/#tripstxt"><code>trips.txt</code><span>Open GTFS specification</span></a></li>
           </ul>
           <div class="table-wrap"><table><thead><tr><th>Report field</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
+            <tr><td><code>csvRowNumber</code></td><td>integer</td><td>The row number of the faulty trip in <code>trips.txt</code>.</td></tr>
             <tr><td><code>geoDistanceToShape</code></td><td>number</td><td>The distance in meters between the shape and the stop.</td></tr>
             <tr><td><code>maxShapeDistanceTraveled</code></td><td>number</td><td>The faulty record&#39;s shape max distance traveled.</td></tr>
             <tr><td><code>maxTripDistanceTraveled</code></td><td>number</td><td>The faulty record&#39;s trip max distance traveled.</td></tr>

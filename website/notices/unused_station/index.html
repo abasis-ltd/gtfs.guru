@@ -39,14 +39,14 @@
       <a href="/">Home</a><span>/</span><a href="/notices/">Notice codes</a><span>/</span><span>unused_station</span>
     </div>
     <section class="notice-hero">
-      <div class="eyebrow"><span class="severity info">INFO</span><span>GTFS Schedule notice</span></div>
+      <div class="eyebrow"><span class="severity warning">WARNING</span><span>GTFS Schedule notice</span></div>
       <h1>A station has no child locations</h1>
       <div class="code-line">
         <code id="notice-code">unused_station</code>
         <button class="copy-button" type="button" data-copy="unused_station">Copy code</button>
       </div>
       <dl class="fact-strip">
-        <div><dt>Severity</dt><dd>INFO</dd></div>
+        <div><dt>Severity</dt><dd>WARNING</dd></div>
         <div><dt>Files to check</dt><dd>1</dd></div>
         <div><dt>Report fields</dt><dd>3</dd></div>
         <div><dt>Documentation</dt><dd>Curated</dd></div>
@@ -66,7 +66,7 @@
         <section id="meaning">
           <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
-          <p class="lead"><code>unused_station</code> is an info in a GTFS Schedule validation report: a station has no child locations. Start with <code>stops.txt</code>.</p>
+          <p class="lead"><code>unused_station</code> is a warning in a GTFS Schedule validation report: a station has no child locations. Start with <code>stops.txt</code>.</p>
           <p>The station ID is not used as any location&#39;s <code>parent_station</code>.</p>
 
         </section>
@@ -110,9 +110,9 @@
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/unused_parent_station/"><code>unused_parent_station</code><span>A station has no child locations</span></a>
-            <a href="/notices/platform_without_parent_station/"><code>platform_without_parent_station</code><span>A stop or platform has no parent station</span></a>
-            <a href="/notices/location_without_parent_station/"><code>location_without_parent_station</code><span>A location is missing its required parent</span></a>
-            <a href="/notices/pathway_to_stop_with_access_outside_of_station_pathways/"><code>pathway_to_stop_with_access_outside_of_station_pathways</code><span>A street-access stop is linked into station pathways</span></a>
+            <a href="/notices/child_stop_too_far_from_parent_station/"><code>child_stop_too_far_from_parent_station</code><span>A stop is more than 10 km from its station</span></a>
+            <a href="/notices/stop_too_close_to_non_parent_station/"><code>stop_too_close_to_non_parent_station</code><span>A stop is less than 2 m from a station that is not its parent</span></a>
+            <a href="/notices/unused_stop/"><code>unused_stop</code><span>A stop is not used by trips or their station hierarchy</span></a>
           </div>
           <p class="related-guides">Guides: <a href="/why-is-my-gtfs-rejected.html">Why is my GTFS feed rejected?</a> · <a href="/how-to-validate-gtfs.html">How to validate a GTFS feed</a></p>
         </section>

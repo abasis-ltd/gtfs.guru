@@ -3,8 +3,8 @@
   "dataset_id": "tdg-83024-202608140131",
   "counts": {
     "errors": 0,
-    "warnings": 13356,
-    "infos": 4982
+    "warnings": 15379,
+    "infos": 4964
   },
   "features": [
     "Bike Allowed",
@@ -26,6 +26,14 @@
       "severity": "INFO",
       "total": 109
     },
+    "child_stop_far_from_parent_station": {
+      "severity": "INFO",
+      "total": 2
+    },
+    "duplicate_trips": {
+      "severity": "WARNING",
+      "total": 6
+    },
     "expired_calendar": {
       "severity": "WARNING",
       "total": 2
@@ -33,6 +41,10 @@
     "fast_travel_between_consecutive_stops": {
       "severity": "WARNING",
       "total": 80
+    },
+    "missing_recommended_field": {
+      "severity": "WARNING",
+      "total": 1892
     },
     "mixed_case_recommended_field": {
       "severity": "WARNING",
@@ -46,6 +58,14 @@
       "severity": "WARNING",
       "total": 34
     },
+    "stations_too_close": {
+      "severity": "WARNING",
+      "total": 3
+    },
+    "stop_too_close_to_non_parent_station": {
+      "severity": "WARNING",
+      "total": 28
+    },
     "stop_without_stop_time": {
       "severity": "WARNING",
       "total": 1266
@@ -53,6 +73,10 @@
     "stops_match_shape_out_of_order": {
       "severity": "WARNING",
       "total": 5
+    },
+    "stops_too_close": {
+      "severity": "WARNING",
+      "total": 74
     },
     "trip_headsign_matches_intermediate_stop": {
       "severity": "INFO",
@@ -63,20 +87,20 @@
       "total": 14
     },
     "unused_station": {
-      "severity": "INFO",
+      "severity": "WARNING",
       "total": 20
     }
   },
   "perf": {
-    "wall_seconds": 3.751,
-    "peak_rss_mb": 765.5,
+    "wall_seconds": 2.782,
+    "peak_rss_mb": 809.7,
     "threads": 1,
     "note": "Recorded on one machine; thresholds in gate.json are deliberately loose because CI hardware varies."
   },
   "last_change": {
-    "reason": "Dangling booking-rule references are foreign_key_violation without booking_rules.txt (GTF-33); fare_products keyed on its full primary key and MultiPolygon duplicates gated on thorough mode (GTF-34)",
-    "git_sha": "5626fc4870c619cd959cd69297bbe83e846f9a6d",
-    "validator_version": "1.0.0",
+    "reason": "Canonical gtfs-validator v9.0.1 parity (#61): new v9 notices (stops_too_close, stations_too_close, stop_too_close_to_non_parent_station, child_stop_far_from_parent_station, duplicate_trips, too_many_consecutive_stop_times_with_same_time, trip_headsign missing_recommended_field), unused_station raised to WARNING, circular trips skipped in trip_headsign_matches_intermediate_stop. Every changed code matches the 9.0.1 jar on the same feed.",
+    "git_sha": "4d44a962c006bb536cb8705dac1b28e6c1bd4e77",
+    "validator_version": "1.0.2",
     "host_platform": "darwin"
   }
 }

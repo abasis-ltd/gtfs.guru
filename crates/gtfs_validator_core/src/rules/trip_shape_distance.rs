@@ -72,7 +72,8 @@ impl Validator for TripAndShapeDistanceValidator {
                 .trips
                 .rows
                 .par_iter()
-                .map(|trip| check_trip(trip, feed, &context))
+                .enumerate()
+                .map(|(trip_index, trip)| check_trip(trip_index, trip, feed, &context))
                 .collect();
 
             for result in results {
@@ -82,8 +83,8 @@ impl Validator for TripAndShapeDistanceValidator {
 
         #[cfg(not(feature = "parallel"))]
         {
-            for trip in &feed.trips.rows {
-                let result = check_trip(trip, feed, &context);
+            for (trip_index, trip) in feed.trips.rows.iter().enumerate() {
+                let result = check_trip(trip_index, trip, feed, &context);
                 notices.merge(result);
             }
         }
@@ -96,6 +97,7 @@ struct ValidationContext<'a> {
 }
 
 fn check_trip(
+    trip_index: usize,
     trip: &gtfs_guru_model::Trip,
     feed: &GtfsFeed,
     context: &ValidationContext,
@@ -157,12 +159,15 @@ fn check_trip(
         let shape_id_value = feed.pool.resolve(shape_id);
         let mut notice = ValidationNotice::new(code, severity, message);
         notice.insert_context_field("tripId", trip_id_value.as_str());
+        // Row of the trip in trips.txt (canonical v9).
+        notice.insert_context_field("csvRowNumber", feed.trips.row_number(trip_index));
         notice.insert_context_field("shapeId", shape_id_value.as_str());
         notice.insert_context_field("maxTripDistanceTraveled", max_stop_time_dist);
         notice.insert_context_field("maxShapeDistanceTraveled", max_shape_dist);
         notice.insert_context_field("geoDistanceToShape", distance_meters);
         notice.field_order = vec![
             "tripId".into(),
+            "csvRowNumber".into(),
             "shapeId".into(),
             "maxTripDistanceTraveled".into(),
             "maxShapeDistanceTraveled".into(),
@@ -173,18 +178,11 @@ fn check_trip(
     notices
 }
 
+/// `S2Earth.getDistanceMeters(S2LatLng, S2LatLng)` as the canonical validator
+/// computes it (`S2LatLng.getDistance`, the haversine formula with `asin`,
+/// shape point first), so the reported distance follows the same arithmetic.
 fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    // S2Earth's radius, matching the canonical validator's measurements.
-    let radius_meters = 6_371_010.0;
-    let lat1_rad = lat1.to_radians();
-    let lat2_rad = lat2.to_radians();
-    let delta_lat = (lat2 - lat1).to_radians();
-    let delta_lon = (lon2 - lon1).to_radians();
-
-    let a = (delta_lat / 2.0).sin().powi(2)
-        + lat1_rad.cos() * lat2_rad.cos() * (delta_lon / 2.0).sin().powi(2);
-    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
-    radius_meters * c
+    super::s2_earth::distance_meters(lat1, lon1, lat2, lon2)
 }
 
 #[cfg(test)]
@@ -247,9 +245,15 @@ mod tests {
         feed.rebuild_stop_times_index();
         TripAndShapeDistanceValidator.validate(&feed, &mut notices);
 
-        assert!(notices
+        let notice = notices
             .iter()
-            .any(|n| n.code == CODE_TRIP_DISTANCE_EXCEEDS_SHAPE_DISTANCE));
+            .find(|n| n.code == CODE_TRIP_DISTANCE_EXCEEDS_SHAPE_DISTANCE)
+            .expect("notice");
+        assert_eq!(
+            notice.context.get("csvRowNumber"),
+            Some(&serde_json::json!(2))
+        );
+        assert_eq!(notice.field_order[1], "csvRowNumber");
     }
 
     #[test]

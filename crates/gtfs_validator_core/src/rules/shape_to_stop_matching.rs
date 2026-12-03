@@ -114,6 +114,9 @@ impl Validator for ShapeToStopMatchingValidator {
                 .into_par_iter()
                 .filter_map(|(shape_id, shape_points_raw)| {
                     let _guards = ctx.apply();
+                    if crate::is_cancelled() {
+                        return None;
+                    }
                     let trips = trips_by_shape.get(&shape_id)?;
                     let shape_points = ShapePoints::from_shapes(shape_points_raw);
                     if shape_points.is_empty() {
@@ -203,6 +206,9 @@ impl Validator for ShapeToStopMatchingValidator {
         {
             let matcher = StopToShapeMatcher::default();
             for (shape_id, shape_points_raw) in shape_groups {
+                if crate::is_cancelled() {
+                    break;
+                }
                 let trips = match trips_by_shape.get(&shape_id) {
                     Some(trips) => trips,
                     None => continue,

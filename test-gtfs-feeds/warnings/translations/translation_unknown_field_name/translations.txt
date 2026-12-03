@@ -1,0 +1,3 @@
+table_name,field_name,language,translation,record_id
+stops,stop_name,fr,Premier arret,stop1
+stops,stop_nme,fr,Deuxieme arret,stop2

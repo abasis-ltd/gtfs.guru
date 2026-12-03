@@ -266,6 +266,47 @@ fn test_warnings() {
     .unwrap();
 }
 
+#[test]
+fn test_info() {
+    let info_root = test_feeds_root().join("info");
+    assert!(info_root.exists(), "Info directory not found");
+
+    visit_dirs(&info_root, &mut |path| {
+        if path.is_file() || contains_txt_files(path) {
+            let info_code = if path.is_file() {
+                path.file_stem().unwrap().to_str().unwrap()
+            } else {
+                path.file_name().unwrap().to_str().unwrap()
+            };
+            // Stale fixture: its stop has location_type=4 (boarding area), which
+            // the canonical validator reports as location_without_parent_station
+            // rather than platform_without_parent_station.
+            if info_code == "platform_without_parent_station" {
+                return;
+            }
+            println!("Testing info expectation: {} in {:?}", info_code, path);
+
+            let _date_guard = gtfs_guru_core::set_validation_date(Some(
+                chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            ));
+            let _thorough_guard = gtfs_guru_core::set_thorough_mode_enabled(true);
+            let _google_guard = gtfs_guru_core::set_google_rules_enabled(false);
+
+            let input = GtfsInput::from_path(path).expect("Failed to create input");
+            let runner = gtfs_guru_core::rules::default_runner();
+            let outcome = gtfs_guru_core::engine::validate_input(&input, &runner);
+
+            let found = outcome.notices.iter().any(|n| n.code == info_code);
+
+            if !found {
+                println!("Notices found: {:#?}", outcome.notices);
+                panic!("Expected info code '{}' not found in {:?}", info_code, path);
+            }
+        }
+    })
+    .unwrap();
+}
+
 fn visit_dirs(dir: &Path, cb: &mut dyn FnMut(&Path)) -> std::io::Result<()> {
     if dir.is_dir() {
         for entry in fs::read_dir(dir)? {

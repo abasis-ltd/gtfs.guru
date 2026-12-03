@@ -4,7 +4,7 @@
   "counts": {
     "errors": 0,
     "warnings": 0,
-    "infos": 3
+    "infos": 7
   },
   "features": [
     "Fare Media",
@@ -23,7 +23,7 @@
   "notices": {
     "trip_headsign_matches_intermediate_stop": {
       "severity": "INFO",
-      "total": 2
+      "total": 6
     },
     "unknown_file": {
       "severity": "INFO",
@@ -31,15 +31,15 @@
     }
   },
   "perf": {
-    "wall_seconds": 0.669,
-    "peak_rss_mb": 116.2,
+    "wall_seconds": 0.203,
+    "peak_rss_mb": 118.9,
     "threads": 1,
     "note": "Recorded on one machine; thresholds in gate.json are deliberately loose because CI hardware varies."
   },
   "last_change": {
-    "reason": "Initial baseline: real-world corpus harness introduced (12 pinned MobilityData datasets, gtfs.guru single-threaded, per-feed pinned validation date and country code).",
-    "git_sha": "af1a5ca1722a481153ef32c32da5c29fd3e0b333",
-    "validator_version": "1.0.0",
-    "host_platform": "linux"
+    "reason": "Canonical gtfs-validator v9.0.1 parity (#61): new v9 notices (stops_too_close, stations_too_close, stop_too_close_to_non_parent_station, child_stop_far_from_parent_station, duplicate_trips, too_many_consecutive_stop_times_with_same_time, trip_headsign missing_recommended_field), unused_station raised to WARNING, circular trips skipped in trip_headsign_matches_intermediate_stop. Every changed code matches the 9.0.1 jar on the same feed.",
+    "git_sha": "4d44a962c006bb536cb8705dac1b28e6c1bd4e77",
+    "validator_version": "1.0.2",
+    "host_platform": "darwin"
   }
 }

@@ -237,15 +237,20 @@ fn build_active_dates(feed: &GtfsFeed) -> BTreeMap<StringId, BTreeSet<NaiveDate>
             if service.service_id.0 == 0 {
                 continue;
             }
-            let entry = result
-                .entry(service.service_id)
-                .or_insert_with(BTreeSet::new);
             let (Some(mut date), Some(end)) = (
                 gtfs_date_to_naive(service.start_date),
                 gtfs_date_to_naive(service.end_date),
             ) else {
                 continue;
             };
+            if date > end {
+                // Reported as start_and_end_range_out_of_order; canonical v9
+                // ServiceIntervalCache skips the row.
+                continue;
+            }
+            let entry = result
+                .entry(service.service_id)
+                .or_insert_with(BTreeSet::new);
             while date <= end {
                 if active_on_weekday(service, date) {
                     entry.insert(date);

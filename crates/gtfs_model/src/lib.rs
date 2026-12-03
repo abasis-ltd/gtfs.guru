@@ -1244,6 +1244,15 @@ pub struct Translation {
     pub field_value: Option<CompactString>,
 }
 
+/// A row of `licenses.txt` (adopted into GTFS in 2026, canonical v9.0).
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct License {
+    pub licensed_table_name: Option<CompactString>,
+    pub license_spdx_id: Option<CompactString>,
+    pub custom_license_url: Option<CompactString>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

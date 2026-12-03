@@ -1,6 +1,6 @@
 {
   "name": "@abasisltd/gtfs-guru-wasm",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "GTFS feed validator - WebAssembly build. Validate GTFS feeds entirely in the browser.",
   "type": "module",
   "main": "gtfs_guru_wasm.js",

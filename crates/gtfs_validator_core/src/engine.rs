@@ -33,6 +33,10 @@ pub fn validate_input_and_progress(
         GtfsFeed::from_input_with_notices_and_progress(input, &mut notices, progress)
     }));
 
+    if crate::is_cancelled() {
+        return loader_cancelled_outcome(runner);
+    }
+
     match load_result {
         Ok(Ok(feed)) => {
             runner.run_with_progress(&feed, &mut notices, progress);
@@ -135,6 +139,10 @@ pub fn validate_bytes_reader_and_progress_and_timing(
         );
     }
 
+    if crate::is_cancelled() {
+        return loader_cancelled_outcome(runner);
+    }
+
     match load_result {
         Ok(Ok(feed)) => {
             runner.run_with_progress_and_timing(&feed, &mut notices, progress, timing);
@@ -172,6 +180,23 @@ fn unknown_file_notice(file_name: &str) -> ValidationNotice {
     notice.insert_context_field("filename", file_name);
     notice.field_order = vec!["filename".into()];
     notice
+}
+
+/// The loader skips tables once the run is cancelled, so what it reported
+/// (missing required files, empty tables) is an artifact of the cancellation:
+/// the outcome is the cancellation alone.
+fn loader_cancelled_outcome(runner: &ValidatorRunner) -> ValidationOutcome {
+    let total = runner.len();
+    let mut notices = NoticeContainer::new();
+    notices.push(crate::validator::cancelled_notice(
+        "feed_loader",
+        total,
+        total,
+    ));
+    ValidationOutcome {
+        feed: None,
+        notices,
+    }
 }
 
 fn push_input_error_notice(notices: &mut NoticeContainer, err: GtfsInputError) {
@@ -301,6 +326,35 @@ mod tests {
             .expect("time")
             .as_nanos();
         std::env::temp_dir().join(format!("{}_{}_{}", prefix, std::process::id(), nanos))
+    }
+
+    #[test]
+    fn cancelled_load_reports_only_the_cancellation() {
+        let dir = temp_dir("gtfs_cancelled_load");
+        fs::create_dir_all(&dir).expect("create dir");
+        fs::write(
+            dir.join("agency.txt"),
+            "agency_name,agency_url,agency_timezone\nTest,https://example.com,UTC\n",
+        )
+        .expect("write file");
+
+        let input = GtfsInput::from_path(&dir).expect("input");
+        let runner = crate::default_runner();
+        let token = crate::CancellationToken::new();
+        token.cancel();
+        let outcome = {
+            let _guard = crate::set_cancellation_token(Some(token));
+            validate_input(&input, &runner)
+        };
+
+        assert!(outcome.feed.is_none());
+        let notices: Vec<_> = outcome.notices.iter().collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].code, "runtime_exception_in_validator_error");
+        assert_eq!(notices[0].context["exception"], "cancelled");
+        assert_eq!(notices[0].context["validator"], "feed_loader");
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

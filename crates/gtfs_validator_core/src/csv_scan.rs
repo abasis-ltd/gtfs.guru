@@ -1,0 +1,603 @@
+//! Byte-level checks the canonical validator makes while univocity reads a
+//! CSV file, independent of how the csv crate splits records.
+//!
+//! * **Line endings** (canonical v9.0, `invalid_line_ending`): every line must
+//!   end with LF or CRLF. A CR not followed by LF is reported as `CR`, two or
+//!   more CRs before an LF as `CRCRLF`. Only the first offending line is
+//!   reported. The notice does not invalidate the table.
+//! * **Unescaped quotes** (canonical v9.0, `csv_parsing_failed`): univocity
+//!   runs with `UnescapedQuoteHandling.RAISE_ERROR`, so a quote inside a
+//!   quoted value that is neither doubled nor followed (after optional
+//!   whitespace) by a delimiter or line end stops parsing. The table is then
+//!   unparsable: Java keeps the notices of the rows read before the failure
+//!   and drops every entity.
+//!
+//! The parser state machine mirrors univocity's settings from
+//! `CsvFile.createDefaultParserSettings()`: the line separator is `\n` alone,
+//! so a CR is ordinary whitespace, and whitespace around fields is skipped.
+
+use crate::csv_reader::CsvTable;
+use crate::notice::{NoticeSeverity, ValidationNotice, NOTICE_CODE_CSV_PARSE_ERROR};
+use crate::NoticeContainer;
+
+pub const NOTICE_CODE_INVALID_LINE_ENDING: &str = "invalid_line_ending";
+
+const LINE_ENDING_CR: &str = "CR";
+const LINE_ENDING_CRCRLF: &str = "CRCRLF";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuoteState {
+    FieldStart,
+    Unquoted,
+    Quoted,
+    /// Saw a `"` inside a quoted value: an escape or the closing quote.
+    QuotedQuote,
+    /// Whitespace after the closing quote, before the delimiter.
+    AfterQuoted,
+    /// Parsing stopped at an unescaped quote; nothing more to track.
+    Failed,
+}
+
+/// Where univocity stopped on an unescaped quote, in its own coordinates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnescapedQuote {
+    /// UTF-16 code units read, the offending character included.
+    pub char_index: u64,
+    /// Index of the field within the record.
+    pub column_index: u64,
+    /// Line separators read before the offending character.
+    pub line_index: u64,
+    /// Data records completed before the failing one (header excluded).
+    pub record: u64,
+    /// The quoted value parsed up to the offending quote.
+    pub parsed_content: String,
+}
+
+/// Incremental scanner; feed bytes in any chunking (BOM already stripped),
+/// then call [`CsvByteScanner::finish`].
+#[derive(Debug)]
+pub struct CsvByteScanner {
+    /// Bytes of a leading UTF-8 BOM matched so far; 3 once past the start.
+    bom_matched: u8,
+    // Line endings.
+    pending_carriage_returns: u32,
+    current_line: u64,
+    invalid_line_ending: Option<(u64, &'static str)>,
+    // Quotes.
+    state: QuoteState,
+    chars: u64,
+    newlines: u64,
+    column: u64,
+    record: u64,
+    line_has_content: bool,
+    in_header: bool,
+    field: Vec<u8>,
+    headers: Vec<String>,
+    unescaped_quote: Option<UnescapedQuote>,
+}
+
+impl Default for CsvByteScanner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[inline]
+fn is_ws(b: u8) -> bool {
+    // univocity's whitespace test is `ch <= ' '`; with `\n` as the only line
+    // separator a CR is whitespace too.
+    b <= b' ' && b != b'\n'
+}
+
+impl CsvByteScanner {
+    #[inline]
+    fn push_field(&mut self, byte: u8) {
+        if self.field.len() < MAX_FIELD_BYTES {
+            self.field.push(byte);
+        }
+    }
+
+    pub fn new() -> Self {
+        Self {
+            bom_matched: 0,
+            pending_carriage_returns: 0,
+            current_line: 1,
+            invalid_line_ending: None,
+            state: QuoteState::FieldStart,
+            chars: 0,
+            newlines: 0,
+            column: 0,
+            record: 0,
+            line_has_content: false,
+            in_header: true,
+            field: Vec::new(),
+            headers: Vec::new(),
+            unescaped_quote: None,
+        }
+    }
+
+    pub fn push(&mut self, input: &[u8]) {
+        const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+        for &b in input {
+            if self.bom_matched < 3 {
+                if b == BOM[self.bom_matched as usize] {
+                    self.bom_matched += 1;
+                    continue;
+                }
+                self.bom_matched = 3;
+            }
+            self.inspect_line_ending(b);
+            if self.state != QuoteState::Failed {
+                self.inspect_quote(b);
+            }
+        }
+    }
+
+    /// Ends the input. `reached_eof` is false when reading stopped early, in
+    /// which case trailing CRs are not judged (Java only checks them at EOF).
+    pub fn finish(mut self, reached_eof: bool) -> ScanReport {
+        if reached_eof && self.pending_carriage_returns > 0 {
+            self.mark_invalid_line_ending(LINE_ENDING_CR);
+        }
+        if self.in_header {
+            self.end_header_field();
+        }
+        ScanReport {
+            invalid_line_ending: self.invalid_line_ending,
+            unescaped_quote: self.unescaped_quote,
+            headers: self.headers,
+        }
+    }
+
+    fn mark_invalid_line_ending(&mut self, kind: &'static str) {
+        if self.invalid_line_ending.is_none() {
+            self.invalid_line_ending = Some((self.current_line, kind));
+        }
+    }
+
+    #[inline]
+    fn inspect_line_ending(&mut self, b: u8) {
+        match b {
+            b'\r' => self.pending_carriage_returns += 1,
+            b'\n' => {
+                if self.pending_carriage_returns > 1 {
+                    self.mark_invalid_line_ending(LINE_ENDING_CRCRLF);
+                }
+                self.pending_carriage_returns = 0;
+                self.current_line += 1;
+            }
+            _ => {
+                if self.pending_carriage_returns > 0 {
+                    self.mark_invalid_line_ending(LINE_ENDING_CR);
+                    self.pending_carriage_returns = 0;
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn inspect_quote(&mut self, b: u8) {
+        // Count characters as Java does (UTF-16 units): one per UTF-8 lead
+        // byte, two for a four-byte sequence.
+        if b & 0xC0 != 0x80 {
+            self.chars += if b >= 0xF0 { 2 } else { 1 };
+        }
+        match self.state {
+            QuoteState::FieldStart => {
+                if b == b'\n' {
+                    self.end_line();
+                } else if is_ws(b) {
+                } else if b == b'"' {
+                    self.line_has_content = true;
+                    self.field.clear();
+                    self.state = QuoteState::Quoted;
+                } else if b == b',' {
+                    self.line_has_content = true;
+                    self.end_field();
+                } else {
+                    self.line_has_content = true;
+                    self.field.clear();
+                    self.push_field(b);
+                    self.state = QuoteState::Unquoted;
+                }
+            }
+            QuoteState::Unquoted => {
+                if b == b',' {
+                    self.end_field();
+                } else if b == b'\n' {
+                    self.end_line();
+                } else if self.in_header {
+                    self.push_field(b);
+                }
+            }
+            QuoteState::Quoted => {
+                if b == b'"' {
+                    self.state = QuoteState::QuotedQuote;
+                } else {
+                    if b == b'\n' {
+                        self.newlines += 1;
+                    }
+                    self.push_field(b);
+                }
+            }
+            QuoteState::QuotedQuote => {
+                if b == b'"' {
+                    self.push_field(b'"');
+                    self.state = QuoteState::Quoted;
+                } else if b == b',' {
+                    self.end_field();
+                } else if b == b'\n' {
+                    self.end_line();
+                } else if is_ws(b) {
+                    self.state = QuoteState::AfterQuoted;
+                } else {
+                    self.fail();
+                }
+            }
+            QuoteState::AfterQuoted => {
+                if b == b',' {
+                    self.end_field();
+                } else if b == b'\n' {
+                    self.end_line();
+                } else if !is_ws(b) {
+                    self.fail();
+                }
+            }
+            QuoteState::Failed => {}
+        }
+    }
+
+    fn fail(&mut self) {
+        self.unescaped_quote = Some(UnescapedQuote {
+            char_index: self.chars,
+            column_index: self.column,
+            line_index: self.newlines,
+            record: self.record,
+            parsed_content: String::from_utf8_lossy(&self.field).into_owned(),
+        });
+        self.state = QuoteState::Failed;
+        self.field = Vec::new();
+    }
+
+    fn end_header_field(&mut self) {
+        if self.in_header && (self.line_has_content || !self.headers.is_empty()) {
+            let value = String::from_utf8_lossy(&self.field);
+            self.headers
+                .push(value.trim_matches(|c: char| c <= ' ').to_string());
+        }
+        self.field.clear();
+    }
+
+    fn end_field(&mut self) {
+        if self.in_header {
+            self.end_header_field();
+        }
+        self.field.clear();
+        self.column += 1;
+        self.state = QuoteState::FieldStart;
+    }
+
+    fn end_line(&mut self) {
+        self.newlines += 1;
+        if self.line_has_content {
+            if self.in_header {
+                self.end_header_field();
+                self.in_header = false;
+            } else {
+                self.record += 1;
+            }
+        }
+        self.field.clear();
+        self.column = 0;
+        self.line_has_content = false;
+        self.state = QuoteState::FieldStart;
+    }
+}
+
+/// What a scan found in one file.
+#[derive(Debug, Default, Clone)]
+pub struct ScanReport {
+    /// 1-based line number and kind (`CR` or `CRCRLF`) of the first bad line
+    /// ending.
+    pub invalid_line_ending: Option<(u64, &'static str)>,
+    pub unescaped_quote: Option<UnescapedQuote>,
+    /// Header names as univocity reports them in its error message.
+    headers: Vec<String>,
+}
+
+/// Scans a whole buffer. A UTF-8 BOM at the start is skipped.
+pub fn scan(data: &[u8]) -> ScanReport {
+    let mut scanner = CsvByteScanner::new();
+    scanner.push(data);
+    scanner.finish(true)
+}
+
+/// `Read` adapter that scans the bytes passing through it, for the streaming
+/// loaders that never hold a whole file.
+pub struct ScanningReader<'a, R> {
+    inner: R,
+    scanner: &'a mut CsvByteScanner,
+    reached_eof: &'a mut bool,
+}
+
+impl<'a, R> ScanningReader<'a, R> {
+    pub fn new(inner: R, scanner: &'a mut CsvByteScanner, reached_eof: &'a mut bool) -> Self {
+        Self {
+            inner,
+            scanner,
+            reached_eof,
+        }
+    }
+
+    pub fn into_inner(self) -> R {
+        self.inner
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for ScanningReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.inner.read(buf)?;
+        if count == 0 && !buf.is_empty() {
+            *self.reached_eof = true;
+        }
+        self.scanner.push(&buf[..count]);
+        Ok(count)
+    }
+}
+
+impl ScanReport {
+    /// True when univocity would have stopped reading the file.
+    pub fn parse_failed(&self) -> bool {
+        self.unescaped_quote.is_some()
+    }
+
+    /// Row number (as stored in `CsvTable::row_numbers`) of the first record
+    /// Java never got to parse, if parsing stopped.
+    fn first_unparsed_row(&self) -> Option<u64> {
+        self.unescaped_quote.as_ref().map(|quote| quote.record + 2)
+    }
+
+    /// Whether a row-level notice survives: Java reports nothing for the
+    /// failing record or anything after it.
+    pub fn keeps(&self, notice: &ValidationNotice) -> bool {
+        let Some(first_unparsed) = self.first_unparsed_row() else {
+            return true;
+        };
+        notice
+            .context
+            .get("csvRowNumber")
+            .and_then(|value| value.as_u64())
+            .map_or(true, |row| row < first_unparsed)
+    }
+
+    /// Adds the scan's notices and, when parsing failed, drops the entities as
+    /// Java does for a table with unparsable rows.
+    pub fn apply<T>(
+        &self,
+        file_name: &str,
+        table: &mut CsvTable<T>,
+        notices: &mut NoticeContainer,
+    ) {
+        if let Some(quote) = &self.unescaped_quote {
+            notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
+            table.rows.clear();
+            table.row_numbers.clear();
+        }
+        if let Some((row, kind)) = self.invalid_line_ending {
+            notices.push(invalid_line_ending_notice(file_name, row, kind));
+        }
+    }
+}
+
+pub fn invalid_line_ending_notice(
+    file_name: &str,
+    row_number: u64,
+    kind: &str,
+) -> ValidationNotice {
+    let mut notice = ValidationNotice::new(
+        NOTICE_CODE_INVALID_LINE_ENDING,
+        NoticeSeverity::Error,
+        "line ending is neither LF nor CRLF",
+    );
+    notice.insert_context_field("filename", file_name);
+    notice.insert_context_field("lineEnding", kind);
+    notice.insert_context_field("rowNumber", row_number);
+    notice.field_order = vec!["filename".into(), "lineEnding".into(), "rowNumber".into()];
+    notice
+}
+
+/// Bytes of a field kept for `parsedContent` and header names. univocity
+/// never holds more than `maxCharsPerColumn` (4096) characters, at most four
+/// UTF-8 bytes each; capping here keeps a single huge quoted value (allowed
+/// for `areas.txt`, or just malformed) from growing the buffer without bound.
+const MAX_FIELD_BYTES: usize = 4096 * 4;
+
+/// `areas.txt` lifts univocity's column limit (`maxCharsPerColumn = -1`);
+/// every other table keeps the 4096 default.
+fn max_chars_per_column(file_name: &str) -> i64 {
+    if file_name.eq_ignore_ascii_case("areas.txt") {
+        -1
+    } else {
+        4096
+    }
+}
+
+fn unescaped_quote_notice(
+    file_name: &str,
+    quote: &UnescapedQuote,
+    headers: &[String],
+) -> ValidationNotice {
+    let state = format!(
+        "Internal state when error was thrown: line={}, column={}, record={}, charIndex={}, headers=[{}], content parsed={}",
+        quote.line_index,
+        quote.column_index,
+        quote.record,
+        quote.char_index,
+        headers.join(", "),
+        quote.parsed_content,
+    );
+    let message = format!(
+        "com.univocity.parsers.common.TextParsingException - Unescaped quote character '\"' inside quoted value of CSV field. To allow unescaped quotes, set 'parseUnescapedQuotes' to 'true' in the CSV parser settings. Cannot parse CSV input.\n{state}\nParser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null\n{state}",
+        max_chars = max_chars_per_column(file_name),
+    );
+    let mut notice = ValidationNotice::new(
+        NOTICE_CODE_CSV_PARSE_ERROR,
+        NoticeSeverity::Error,
+        message.clone(),
+    );
+    notice.insert_context_field("charIndex", quote.char_index);
+    notice.insert_context_field("columnIndex", quote.column_index);
+    notice.insert_context_field("filename", file_name);
+    notice.insert_context_field("lineIndex", quote.line_index);
+    notice.insert_context_field("message", message);
+    notice.insert_context_field("parsedContent", quote.parsed_content.clone());
+    notice.field_order = vec![
+        "charIndex".into(),
+        "columnIndex".into(),
+        "filename".into(),
+        "lineIndex".into(),
+        "message".into(),
+        "parsedContent".into(),
+    ];
+    notice
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ending(data: &str) -> Option<(u64, &'static str)> {
+        scan(data.as_bytes()).invalid_line_ending
+    }
+
+    #[test]
+    fn accepts_lf_and_crlf() {
+        assert_eq!(ending("a,b\n1,2\n"), None);
+        assert_eq!(ending("a,b\r\n1,2\r\n"), None);
+        assert_eq!(ending("a,b\r\n1,2"), None);
+    }
+
+    #[test]
+    fn reports_first_cr_line_ending() {
+        assert_eq!(ending("a,b\n1,2\r3,4\r5,6\n"), Some((2, "CR")));
+        assert_eq!(ending("a,b\r1,2\r"), Some((1, "CR")));
+        assert_eq!(ending("a,b\n1,2\r"), Some((2, "CR")));
+        assert_eq!(ending("a,b\n1,\r2\n"), Some((2, "CR")));
+    }
+
+    #[test]
+    fn reports_crcrlf() {
+        assert_eq!(ending("a,b\n1,2\n3,4\r\r\n"), Some((3, "CRCRLF")));
+        assert_eq!(ending("a,b\r\r\r\n"), Some((1, "CRCRLF")));
+    }
+
+    #[test]
+    fn trailing_cr_is_only_judged_at_eof() {
+        let mut scanner = CsvByteScanner::new();
+        scanner.push(b"a,b\n1,2\r");
+        assert_eq!(scanner.finish(false).invalid_line_ending, None);
+    }
+
+    #[test]
+    fn huge_quoted_value_keeps_a_bounded_buffer() {
+        let mut data = b"stop_id,stop_name\ns1,\"".to_vec();
+        data.extend(std::iter::repeat_n(b'x', 1_000_000));
+        data.extend_from_slice(b"\" y\n");
+        let report = scan(&data);
+        let quote = report
+            .unescaped_quote
+            .expect("stray byte after closing quote");
+        assert_eq!(quote.parsed_content.len(), MAX_FIELD_BYTES);
+    }
+
+    #[test]
+    fn chunking_does_not_matter() {
+        let data = b"stop_id,stop_name\ns1,\"Main \"Street\" Stop\"\r\r\n";
+        let whole = scan(data);
+        let mut scanner = CsvByteScanner::new();
+        for byte in data {
+            scanner.push(std::slice::from_ref(byte));
+        }
+        let chunked = scanner.finish(true);
+        assert_eq!(whole.unescaped_quote, chunked.unescaped_quote);
+        assert_eq!(whole.invalid_line_ending, chunked.invalid_line_ending);
+    }
+
+    fn quote(data: &str) -> Option<UnescapedQuote> {
+        scan(data.as_bytes()).unescaped_quote
+    }
+
+    const HEADER: &str = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,stop_timezone\nstop1,First Stop,40.7128,-74.0060,0,,\n";
+
+    #[test]
+    fn locates_unescaped_quote_like_univocity() {
+        // Positions taken from the canonical v9.0.1 jar on the same input.
+        let data = format!("{HEADER}stop2,\"Main \"Street\" Stop\",40.7138,-74.0050,0,,\n");
+        let found = quote(&data).expect("unescaped quote");
+        assert_eq!(found.column_index, 1);
+        assert_eq!(found.line_index, 2);
+        assert_eq!(found.record, 1);
+        assert_eq!(found.parsed_content, "Main ");
+        assert_eq!(
+            found.char_index,
+            (HEADER.len() + "stop2,\"Main \"S".len()) as u64
+        );
+
+        let data = format!("{HEADER}stop2,\"Main Street\" x,40.7138,-74.0050,0,,\n");
+        let found = quote(&data).expect("stray byte after closing quote");
+        assert_eq!(found.parsed_content, "Main Street");
+        assert_eq!(
+            found.char_index,
+            (HEADER.len() + "stop2,\"Main Street\" x".len()) as u64
+        );
+    }
+
+    #[test]
+    fn accepts_well_formed_quotes() {
+        assert_eq!(
+            quote(&format!("{HEADER}s,\"Main \"\"Street\"\" Stop\",1\n")),
+            None
+        );
+        assert_eq!(quote(&format!("{HEADER}s,\"Main Street\"   ,1\n")), None);
+        assert_eq!(quote(&format!("{HEADER}s,Main \"Street\" Stop,1\n")), None);
+        assert_eq!(quote(&format!("{HEADER}s,\"multi\nline\",1\r\n")), None);
+        assert_eq!(quote(&format!("{HEADER}s,\"quoted\"\r\n")), None);
+    }
+
+    #[test]
+    fn headers_are_collected_for_the_message() {
+        let report = scan(b"\xEF\xBB\xBF a , \"b\" ,c\n1,\"x\"y,3\n");
+        assert_eq!(report.headers, vec!["a", "b", "c"]);
+        let quote = report.unescaped_quote.expect("quote");
+        assert_eq!(quote.record, 0);
+        assert_eq!(quote.line_index, 1);
+    }
+
+    #[test]
+    fn apply_drops_entities_and_later_row_notices() {
+        let report = scan(format!("{HEADER}stop2,\"Main \"Street\"\",1\nstop3,x,1\n").as_bytes());
+        let mut table = CsvTable::<u32> {
+            headers: vec!["stop_id".into()],
+            rows: vec![1, 2, 3],
+            row_numbers: vec![2, 3, 4],
+        };
+        let early = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
+            .with_context_field("csvRowNumber", 2);
+        let failing = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
+            .with_context_field("csvRowNumber", 3);
+        assert!(report.keeps(&early));
+        assert!(!report.keeps(&failing));
+
+        let mut notices = NoticeContainer::new();
+        report.apply("stops.txt", &mut table, &mut notices);
+        assert!(table.rows.is_empty());
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.code, NOTICE_CODE_CSV_PARSE_ERROR);
+        assert!(notice
+            .message
+            .contains("headers=[stop_id, stop_name, stop_lat"));
+        assert!(notice
+            .message
+            .contains("Maximum number of characters per column=4096"));
+    }
+}

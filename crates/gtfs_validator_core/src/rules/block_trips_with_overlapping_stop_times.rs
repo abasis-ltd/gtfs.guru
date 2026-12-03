@@ -99,6 +99,11 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
 
         for (_, intervals) in &groups {
             for i in 0..intervals.len() {
+                // Pairs within a block grow quadratically when its trips all
+                // overlap; a cancelled run reports itself once (runner).
+                if i % 256 == 0 && crate::is_cancelled() {
+                    return;
+                }
                 let current = &intervals[i];
                 for next in intervals.iter().skip(i + 1) {
                     // Sorted by first arrival, so nothing further down can

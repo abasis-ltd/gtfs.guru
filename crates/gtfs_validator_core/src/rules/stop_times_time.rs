@@ -18,7 +18,8 @@ impl Validator for StopTimeArrivalAndDepartureTimeValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        for (trip_id, indices) in feed.stop_times_by_trip_ordered() {
+        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
+        for (trip_id, indices) in feed.stop_times_by_trip_java_order() {
             let mut previous_departure: Option<(gtfs_guru_model::GtfsTime, u64)> = None;
             for &index in indices {
                 let stop_time = &feed.stop_times.rows[index];

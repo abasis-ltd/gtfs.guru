@@ -1,6 +1,6 @@
 # Validation Rules
 
-GTFS Guru registers **110 validators**, which currently emit the **191 notice
+GTFS Guru registers **110 validators**, which currently emit the **210 notice
 codes** listed below.
 
 This list is generated from the validator's notice schema. To export the full
@@ -14,7 +14,7 @@ Which specification revision and canonical validator release these codes are
 aligned with, which of them correspond to a canonical rule, and what changed
 upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/).
 
-## ERROR (111)
+## ERROR (116)
 
 - `bidirectional_exit_gate`
 - `block_trips_with_overlapping_stop_times`
@@ -27,6 +27,7 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `duplicated_column`
 - `empty_column_name`
 - `empty_file`
+- `empty_required_file`
 - `equal_shape_distance_diff_coordinates`
 - `fare_product_with_multiple_default_rider_categories`
 - `fare_transfer_rule_duration_limit_type_without_duration_limit`
@@ -38,6 +39,7 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `forbidden_continuous_pickup_drop_off`
 - `forbidden_drop_off_type`
 - `forbidden_geography_id`
+- `forbidden_license_spdx_id_or_custom_license_url`
 - `forbidden_pickup_type`
 - `forbidden_prior_day_booking_field_value`
 - `forbidden_prior_notice_start_day`
@@ -61,6 +63,8 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `invalid_input_files_in_subfolder`
 - `invalid_integer`
 - `invalid_language_code`
+- `invalid_license_spdx_id`
+- `invalid_line_ending`
 - `invalid_phone_number`
 - `invalid_pickup_drop_off_window`
 - `invalid_prior_notice_duration_min`
@@ -73,6 +77,7 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `malformed_json`
 - `missing_calendar_and_calendar_date_files`
 - `missing_level_id`
+- `missing_license_spdx_id_or_custom_license_url`
 - `missing_pickup_or_drop_off_window`
 - `missing_prior_day_booking_field_value`
 - `missing_prior_notice_duration_min`
@@ -128,13 +133,16 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `unsupported_geometry_type`
 - `wrong_parent_location_type`
 
-## WARNING (63)
+## WARNING (74)
 
 - `agency_phone_invalid`
 - `attribution_without_role`
+- `child_stop_too_far_from_parent_station`
+- `deprecated_license_spdx_id`
 - `duplicate_fare_media`
 - `duplicate_route_name`
 - `duplicate_trip`
+- `duplicate_trips`
 - `empty_row`
 - `equal_shape_distance_diff_coordinates_distance_below_threshold`
 - `equal_shape_distance_same_coordinates`
@@ -149,7 +157,9 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `inconsistent_agency_lang`
 - `inconsistent_route_type_for_block_id`
 - `inconsistent_route_type_for_in_seat_transfer`
+- `irrelevant_max_slope_set_for_pathway_mode`
 - `leading_or_trailing_whitespaces`
+- `licenses_unknown_table_name`
 - `missing_bike_allowance`
 - `missing_feed_contact_email_and_url`
 - `missing_feed_info_date`
@@ -174,15 +184,20 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `service_has_no_active_day_of_the_week`
 - `service_never_active`
 - `single_shape_point`
+- `stations_too_close`
 - `stop_has_too_many_matches_for_shape`
 - `stop_headsign_invalid_char`
+- `stop_too_close_to_non_parent_station`
 - `stop_too_far_from_shape`
 - `stop_too_far_from_shape_using_user_distance`
 - `stop_without_stop_time`
 - `stops_match_shape_out_of_order`
+- `stops_too_close`
 - `too_many_days_without_service`
 - `transfer_distance_too_large`
 - `transfer_with_suspicious_mid_trip_in_seat`
+- `translation_unknown_field_name`
+- `translation_unknown_field_value`
 - `translation_unknown_table_name`
 - `trip_coverage_not_active_for_next7_days`
 - `trip_distance_exceeds_shape_distance_below_threshold`
@@ -191,25 +206,29 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `unused_agency`
 - `unused_route`
 - `unused_shape`
+- `unused_station`
 - `unused_stop`
 - `unused_trip`
 
-## INFO (17)
+## INFO (20)
 
 - `big_gap_in_service`
+- `child_stop_far_from_parent_station`
 - `feed_valid_beyond_total_service_window`
 - `future_calendar`
 - `future_feed`
 - `geo_json_unknown_element`
+- `parent_station_missing_timezone`
 - `platform_without_parent_station`
 - `service_extends_far_in_the_future`
 - `service_window_outside_feed_period`
 - `stop_without_zone_id`
+- `too_many_consecutive_stop_times_with_same_time`
 - `transfer_distance_above_2_km`
+- `transfer_walking_speed_too_fast`
 - `trip_headsign_matches_intermediate_stop`
 - `trip_with_shape_dist_traveled_but_no_shape_distances`
 - `unknown_column`
 - `unknown_file`
 - `unsorted_stop_times`
 - `unused_parent_station`
-- `unused_station`

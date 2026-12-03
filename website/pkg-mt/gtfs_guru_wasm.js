@@ -698,7 +698,7 @@ function __wbg_get_imports(memory) {
     imports.wbg.__wbindgen_object_drop_ref = function(arg0) {
         takeObject(arg0);
     };
-    imports.wbg.memory = memory || new WebAssembly.Memory({initial:23,maximum:65535,shared:true});
+    imports.wbg.memory = memory || new WebAssembly.Memory({initial:24,maximum:65535,shared:true});
 
     return imports;
 }

@@ -32,7 +32,8 @@ impl Validator for StopTimeIncreasingDistanceValidator {
 
         // Let's use `feed.stop_times_by_trip` which is efficient.
 
-        let trip_groups = feed.stop_times_by_trip_ordered();
+        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
+        let trip_groups = feed.stop_times_by_trip_java_order();
 
         #[cfg(feature = "parallel")]
         {

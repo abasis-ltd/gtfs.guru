@@ -65,6 +65,32 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "child_stop_far_from_parent_station": {
+    "title": "A stop is more than 1 km from its station",
+    "meaning": "A location whose `parent_station` is set lies more than 1 km from that station's coordinates.",
+    "impact": "Apps that group platforms and entrances under a station may show a station that sprawls far beyond its real footprint.",
+    "fix_steps": [
+      "Compare the stop's `stop_lat` and `stop_lon` with the parent station's coordinates.",
+      "Correct coordinates that were swapped, truncated or geocoded to the wrong place, or point `parent_station` at the station the stop really belongs to. Large interchange complexes can legitimately span this distance; keep them after review."
+    ],
+    "files_to_check": [
+      "stops.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "child_stop_too_far_from_parent_station": {
+    "title": "A stop is more than 10 km from its station",
+    "meaning": "A location whose `parent_station` is set lies more than 10 km from that station's coordinates.",
+    "impact": "At this distance the parent link or one of the coordinates is almost certainly wrong, and riders may be sent to the wrong place.",
+    "fix_steps": [
+      "Compare the stop's `stop_lat` and `stop_lon` with the parent station's coordinates.",
+      "Fix swapped or mistyped coordinates, or correct `parent_station` so the stop hangs under the station it belongs to."
+    ],
+    "files_to_check": [
+      "stops.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "csv_parsing_failed": {
     "title": "A file could not be read as CSV",
     "meaning": "The CSV reader could not parse the reported file. The message and position identify where reading failed.",
@@ -99,6 +125,19 @@
     ],
     "files_to_check": [
       "shapes.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "deprecated_license_spdx_id": {
+    "title": "A license uses a deprecated SPDX identifier",
+    "meaning": "`license_spdx_id` is in the SPDX License List but marked deprecated.",
+    "impact": "Consumers that check licenses may not recognise the old identifier or may read it more loosely than you intend.",
+    "fix_steps": [
+      "Look up the identifier on the SPDX License List to find its replacement.",
+      "Replace it with the current identifier that matches your terms, for example `GPL-3.0-only` or `GPL-3.0-or-later` instead of `GPL-3.0`."
+    ],
+    "files_to_check": [
+      "licenses.txt"
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
@@ -182,6 +221,20 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "duplicate_trips": {
+    "title": "Two trips look like duplicates",
+    "meaning": "Two trips share a `service_id` and serve the same stops in the same order at the same arrival and departure times.",
+    "impact": "Timetables may list the same departure twice, and journey planners may count double capacity.",
+    "fix_steps": [
+      "Compare the two trips in `trips.txt` and their rows in `stop_times.txt`.",
+      "Remove the extra trip if the export duplicated it. If both run, for example as two vehicles coupled together, consider whether one trip with the right attributes describes the service better."
+    ],
+    "files_to_check": [
+      "trips.txt",
+      "stop_times.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "duplicated_column": {
     "title": "A column name appears twice",
     "meaning": "The header row contains the same field name more than once.",
@@ -206,11 +259,22 @@
   },
   "empty_file": {
     "title": "A GTFS file has no usable content",
-    "meaning": "The file has no header, or a required file has no data rows.",
+    "meaning": "The file is completely empty: it has no header row.",
     "impact": "Required information may be missing, preventing the feed from loading correctly.",
     "fix_steps": [
-      "Open the reported file and check whether the export produced a header and records.",
-      "Regenerate the missing content from the source. Remove an optional empty file only if no feature or reference requires it."
+      "Open the reported file and check whether the export wrote anything at all.",
+      "Regenerate the content from the source, or remove an optional file that the feed does not need."
+    ],
+    "files_to_check": [],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "empty_required_file": {
+    "title": "A required file has a header but no records",
+    "meaning": "`agency.txt`, `routes.txt`, `trips.txt` or `stop_times.txt` contains a header row and no data rows.",
+    "impact": "The feed describes no service of that kind, and apps that need the file will reject the feed.",
+    "fix_steps": [
+      "Open the reported file and check whether the export stopped after writing the header.",
+      "Regenerate the file from the source system so it contains the agencies, routes, trips or stop times the feed should publish."
     ],
     "files_to_check": [],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
@@ -496,6 +560,19 @@
     ],
     "files_to_check": [
       "stop_times.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "forbidden_license_spdx_id_or_custom_license_url": {
+    "title": "A license sets both an SPDX ID and a custom URL",
+    "meaning": "A `licenses.txt` record fills both `license_spdx_id` and `custom_license_url`; exactly one is allowed.",
+    "impact": "Consumers cannot tell which of the two terms applies to the data.",
+    "fix_steps": [
+      "Decide whether the data is released under a standard license or under custom terms.",
+      "Keep `license_spdx_id` for a standard license, or `custom_license_url` for custom terms, and clear the other field."
+    ],
+    "files_to_check": [
+      "licenses.txt"
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
@@ -901,6 +978,30 @@
     "files_to_check": [],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "invalid_license_spdx_id": {
+    "title": "A license identifier is not an SPDX ID",
+    "meaning": "`license_spdx_id` is not an identifier in the SPDX License List. Matching ignores case.",
+    "impact": "Consumers cannot determine which license applies, so they may not be able to reuse the data.",
+    "fix_steps": [
+      "Check the value for typos and compare it with the SPDX License List.",
+      "Use the exact SPDX identifier of the license, for example `CC-BY-4.0` or `ODbL-1.0`. For terms that have no SPDX identifier, clear `license_spdx_id` and link them with `custom_license_url` instead."
+    ],
+    "files_to_check": [
+      "licenses.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "invalid_line_ending": {
+    "title": "A file uses an unsupported line ending",
+    "meaning": "A line in the file ends with a bare carriage return or with CR CR LF instead of LF or CR LF.",
+    "impact": "Parsers may merge or split records, so rows can be lost or read wrongly by some apps.",
+    "fix_steps": [
+      "Open the reported file at `rowNumber` in an editor that shows line endings.",
+      "Re-save the file with LF or CR LF line endings, and fix the export step (often a spreadsheet or an older tool) that produced the others."
+    ],
+    "files_to_check": [],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "invalid_phone_number": {
     "title": "A phone number does not pass the regional format check",
     "meaning": "The reported number is invalid under the country context used by the validator.",
@@ -987,6 +1088,19 @@
     "files_to_check": [],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "irrelevant_max_slope_set_for_pathway_mode": {
+    "title": "max_slope is set on a pathway that cannot slope",
+    "meaning": "A pathway that is not a walkway (`pathway_mode=1`) or a moving sidewalk (`pathway_mode=3`) defines a non-zero `max_slope`.",
+    "impact": "Accessibility routing may misread the pathway, for example treating stairs or an elevator as a ramp.",
+    "fix_steps": [
+      "Check the pathway's `pathway_mode` and `max_slope` against the real connection.",
+      "Clear `max_slope` on stairs, escalators, elevators, fare gates and exit gates, or correct `pathway_mode` if the pathway is really a walkway or moving sidewalk."
+    ],
+    "files_to_check": [
+      "pathways.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "leading_or_trailing_whitespaces": {
     "title": "A value has extra spaces at its edges",
     "meaning": "A field contains whitespace before or after its intended value.",
@@ -996,6 +1110,19 @@
       "Trim accidental edge whitespace in the source. If an ID changes, update matching references consistently and preserve intentional spaces inside names."
     ],
     "files_to_check": [],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "licenses_unknown_table_name": {
+    "title": "A license names an unknown file",
+    "meaning": "`licensed_table_name` does not match a GTFS file. It should be the file name without `.txt`; `locations.geojson` may be written as `locations` or `locations.geojson`.",
+    "impact": "The license is not attached to any data, so the file it was meant for appears unlicensed.",
+    "fix_steps": [
+      "Compare the value with the files in the feed, without the `.txt` extension (`stops`, not `stops.txt`).",
+      "Correct the name, or leave it empty for a license that covers the whole feed."
+    ],
+    "files_to_check": [
+      "licenses.txt"
+    ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
   "location_with_unexpected_stop_time": {
@@ -1102,6 +1229,19 @@
       "stops.txt",
       "pathways.txt",
       "levels.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "missing_license_spdx_id_or_custom_license_url": {
+    "title": "A license has neither an SPDX ID nor a custom URL",
+    "meaning": "A `licenses.txt` record leaves both `license_spdx_id` and `custom_license_url` empty; exactly one is required.",
+    "impact": "The record names no license, so consumers cannot tell on what terms they may use the data.",
+    "fix_steps": [
+      "Find the license that applies to the data the record covers.",
+      "Fill `license_spdx_id` with its SPDX identifier, or `custom_license_url` with a link to custom terms."
+    ],
+    "files_to_check": [
+      "licenses.txt"
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
@@ -1431,6 +1571,19 @@
     "files_to_check": [
       "stop_times.txt",
       "locations.geojson"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "parent_station_missing_timezone": {
+    "title": "A stop has a timezone but its station does not",
+    "meaning": "A location with a `parent_station` sets `stop_timezone`, and the parent station does not.",
+    "impact": "A location inherits its station's timezone and ignores its own, so the timezone you set may not be applied.",
+    "fix_steps": [
+      "Check the parent station's `stop_timezone` and the timezones of its child locations.",
+      "Set `stop_timezone` on the parent station, or remove it from the child if the agency timezone is correct."
+    ],
+    "files_to_check": [
+      "stops.txt"
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
@@ -1824,6 +1977,19 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "stations_too_close": {
+    "title": "Two stations are less than 2 m apart",
+    "meaning": "Two stations on the same level have coordinates less than 2 meters apart.",
+    "impact": "Riders may see the same station twice, and transfers between the two may be handled poorly.",
+    "fix_steps": [
+      "Compare the two stations' names, coordinates and child locations.",
+      "Merge true duplicates and move their children and references to the remaining station, or correct the coordinates of the station that was misplaced."
+    ],
+    "files_to_check": [
+      "stops.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "stop_access_specified_for_incorrect_location": {
     "title": "The access flag is set on the wrong location type",
     "meaning": "`stop_access` is populated on a station, entrance, generic node, or boarding area.",
@@ -1922,6 +2088,19 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "stop_too_close_to_non_parent_station": {
+    "title": "A stop is less than 2 m from a station that is not its parent",
+    "meaning": "A stop lies less than 2 meters from a station on the same level, but its `parent_station` is not that station.",
+    "impact": "Often the stop belongs to the station and its parent link is missing, so the station hierarchy is incomplete.",
+    "fix_steps": [
+      "Check whether the stop is part of the nearby station.",
+      "Set `parent_station` to that station if it is, or correct the coordinates of whichever location is misplaced."
+    ],
+    "files_to_check": [
+      "stops.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "stop_too_far_from_shape": {
     "title": "A stop is too far from the trip's route line",
     "meaning": "The stop lies farther from the assigned shape than the check allows; the usual best-practice distance is 100 metres.",
@@ -2012,6 +2191,20 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "stops_too_close": {
+    "title": "Two stops are less than 2 m apart",
+    "meaning": "Two stops on the same level have coordinates less than 2 meters apart.",
+    "impact": "Riders may see duplicate stops, and trips that should share a stop may be split between the two.",
+    "fix_steps": [
+      "Compare the two stops' names, coordinates and the trips that serve them.",
+      "Merge true duplicates and update `stop_times.txt` and other references, or correct the coordinates of the stop that was misplaced."
+    ],
+    "files_to_check": [
+      "stops.txt",
+      "stop_times.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "thread_execution_error": {
     "title": "A background validation task failed",
     "meaning": "A task used for multithreaded validation ended with an exception.",
@@ -2067,6 +2260,19 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "too_many_consecutive_stop_times_with_same_time": {
+    "title": "Many consecutive stops have the same time",
+    "meaning": "More than five consecutive stop times of a trip carry the same fully specified time.",
+    "impact": "Riders see the vehicle at several stops at once, which usually means times were rounded or copied instead of estimated.",
+    "fix_steps": [
+      "Review the stop times of the reported `tripId` at the reported `time`; `entityCount` says how many share it.",
+      "Give each stop a realistic time, or leave intermediate times empty and set `timepoint=0` so apps interpolate them. This is a heuristic rather than a specification requirement."
+    ],
+    "files_to_check": [
+      "stop_times.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
   "too_many_days_without_service": {
     "title": "The whole feed has a long gap with no service",
     "meaning": "The detected calendar coverage contains a gap of at least 14 days without active service.",
@@ -2117,6 +2323,20 @@
     "files_to_check": [
       "stops.txt",
       "transfers.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "transfer_walking_speed_too_fast": {
+    "title": "A transfer is too short to walk",
+    "meaning": "The straight-line distance between the transfer's stops, divided by 2 m/s, exceeds `min_transfer_time`.",
+    "impact": "Journey planners may offer connections that riders cannot make on foot.",
+    "fix_steps": [
+      "Check the coordinates of `from_stop_id` and `to_stop_id` and the transfer's `min_transfer_time`.",
+      "Increase `min_transfer_time` to a realistic walking time, or correct misplaced stop coordinates. The check uses straight-line distance, so a real walking route is usually longer still."
+    ],
+    "files_to_check": [
+      "transfers.txt",
+      "stops.txt"
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
@@ -2194,6 +2414,32 @@
     "fix_steps": [
       "Inspect `fieldName` and the complete row in `translations.txt`.",
       "Keep the permitted targeting fields for that table and clear the conflicting value. Check the distinction between record-based and `field_value`-based targeting."
+    ],
+    "files_to_check": [
+      "translations.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "translation_unknown_field_name": {
+    "title": "A translation names a field the table does not have",
+    "meaning": "`field_name` is not a field of the table given in `table_name`.",
+    "impact": "The translation is never applied, so riders see the untranslated text.",
+    "fix_steps": [
+      "Compare `table_name` and `field_name` with the fields that table defines.",
+      "Correct the field name, for example `stop_name` for `stops`, or remove the translation."
+    ],
+    "files_to_check": [
+      "translations.txt"
+    ],
+    "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
+  },
+  "translation_unknown_field_value": {
+    "title": "A translation's value matches no record",
+    "meaning": "No row of the table given in `table_name` has exactly `field_value` in the field given by `field_name`.",
+    "impact": "The translation is never applied, so riders see the untranslated text.",
+    "fix_steps": [
+      "Search the table for the original text, checking spelling, spaces and capitalisation.",
+      "Make `field_value` match the original exactly, or remove a translation for text that no longer exists."
     ],
     "files_to_check": [
       "translations.txt"

@@ -1,0 +1,7 @@
+stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,stop_timezone
+stop1,First Stop,40.7128,-74.0060,0,station1,
+stop2,Second Stop,40.7138,-74.0050,0,,
+stop3,Third Stop,40.7148,-74.0040,0,,
+station1,Main Station,40.7129,-74.0061,1,,
+entrance1,Main Entrance,40.7130,-74.0062,2,station1,
+node1,Mezzanine,40.7129,-74.0060,3,station1,

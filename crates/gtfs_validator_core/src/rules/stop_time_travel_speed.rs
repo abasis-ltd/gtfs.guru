@@ -2,6 +2,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
+use crate::java_order::{java_hashmap_iteration_order, java_long_hash, java_string_hash};
 use crate::{
     feed::STOPS_FILE, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
@@ -529,56 +530,6 @@ fn trip_ids_in_stop_time_order(feed: &GtfsFeed) -> Vec<gtfs_guru_model::StringId
         }
     }
     ordered
-}
-
-fn java_hashmap_iteration_order<T: Copy>(
-    keys_in_insertion_order: &[T],
-    hash: impl Fn(&T) -> i32,
-) -> Vec<T> {
-    let mut capacity = 16usize;
-    let mut threshold = (capacity as f32 * 0.75) as usize;
-    let mut size = 0usize;
-    let mut buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-
-    for key in keys_in_insertion_order {
-        let h = java_spread_hash(hash(key));
-        let idx = (capacity - 1) & (h as usize);
-        buckets[idx].push(*key);
-        size += 1;
-        if size > threshold {
-            capacity *= 2;
-            threshold = (capacity as f32 * 0.75) as usize;
-            let mut new_buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-            for bucket in buckets {
-                for entry in bucket {
-                    let h = java_spread_hash(hash(&entry));
-                    let idx = (capacity - 1) & (h as usize);
-                    new_buckets[idx].push(entry);
-                }
-            }
-            buckets = new_buckets;
-        }
-    }
-
-    buckets.into_iter().flatten().collect()
-}
-
-fn java_spread_hash(hash: i32) -> u32 {
-    let h = hash as u32;
-    h ^ (h >> 16)
-}
-
-fn java_string_hash(value: &str) -> i32 {
-    let mut hash: i32 = 0;
-    for code_unit in value.encode_utf16() {
-        hash = hash.wrapping_mul(31).wrapping_add(code_unit as i32);
-    }
-    hash
-}
-
-fn java_long_hash(value: u64) -> i32 {
-    let mixed = value ^ (value >> 32);
-    (mixed as u32) as i32
 }
 
 fn stop_has_invalid_coords(stop: &gtfs_guru_model::Stop) -> bool {
