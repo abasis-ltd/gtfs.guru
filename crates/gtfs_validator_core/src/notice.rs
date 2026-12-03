@@ -345,6 +345,21 @@ impl NoticeContainer {
         self.notices.push(notice);
     }
 
+    /// Counts a notice without storing it, as if the group cap had dropped
+    /// it. Rules that can emit huge numbers of one code use this past a
+    /// storage bound so totals stay exact without building every notice.
+    pub fn count_without_storing(&mut self, code: &str, severity: NoticeSeverity) {
+        let sev = severity_index(severity);
+        self.severity_totals[sev] += 1;
+        if let Some(tallies) = self.group_tallies.get_mut(code) {
+            tallies[sev].total += 1;
+        } else {
+            let mut tallies = <[GroupTally; 3]>::default();
+            tallies[sev].total = 1;
+            self.group_tallies.insert(code.to_string(), tallies);
+        }
+    }
+
     pub fn push_csv_error(&mut self, error: &CsvParseError) {
         self.push(ValidationNotice::from_csv_error(error));
     }
@@ -523,6 +538,35 @@ mod tests {
         assert_eq!(container.total_len(), 5);
         assert!(!container.is_truncated());
         assert_eq!(container.group_total("code_a", NoticeSeverity::Error), 5);
+    }
+
+    #[test]
+    fn count_without_storing_keeps_totals_through_merge() {
+        let mut local = NoticeContainer::with_group_limit(None);
+        local.push(notice("code_a", NoticeSeverity::Warning));
+        local.count_without_storing("code_a", NoticeSeverity::Warning);
+        local.count_without_storing("code_b", NoticeSeverity::Warning);
+        assert_eq!(local.len(), 1);
+        assert_eq!(local.total_len(), 3);
+        assert!(local.is_truncated());
+        assert_eq!(local.group_total("code_a", NoticeSeverity::Warning), 2);
+        assert_eq!(local.group_total("code_b", NoticeSeverity::Warning), 1);
+
+        let mut capped = NoticeContainer::with_group_limit(Some(5));
+        let mut uncapped = NoticeContainer::with_group_limit(None);
+        let mut copy = NoticeContainer::with_group_limit(None);
+        copy.push(notice("code_a", NoticeSeverity::Warning));
+        copy.count_without_storing("code_a", NoticeSeverity::Warning);
+        copy.count_without_storing("code_b", NoticeSeverity::Warning);
+        capped.merge(local);
+        uncapped.merge(copy);
+        for merged in [&capped, &uncapped] {
+            assert_eq!(merged.len(), 1);
+            assert_eq!(merged.total_len(), 3);
+            assert_eq!(merged.severity_counts(), (0, 3, 0));
+            assert_eq!(merged.group_total("code_a", NoticeSeverity::Warning), 2);
+            assert_eq!(merged.group_total("code_b", NoticeSeverity::Warning), 1);
+        }
     }
 
     #[test]

@@ -9,14 +9,29 @@
 //! pair scan, and notices are emitted in the canonical order: the outer loop
 //! walks locations in `stops.txt` order and, for each, the later locations
 //! within range in ascending order.
+//!
+//! Like the canonical validator, the pair search is quadratic when many
+//! locations share one spot: n stops at one coordinate make n(n-1)/2 notices.
+//! Two bounds keep such input from exhausting memory or time. Neither is near
+//! the reach of real feeds: Germany's 641k stops visit 1.3M grid entries,
+//! and the largest count seen is 15k `stops_too_close` (Switzerland).
+//!
+//! - Past [`MAX_STORED_NOTICES_PER_CODE`] notices of one code, further pairs
+//!   are counted without being stored, so totals stay exact.
+//! - Past [`MAX_CANDIDATE_VISITS`] grid entries, the search stops before the
+//!   location that would exceed it and reports one
+//!   `runtime_exception_in_validator_error`. Notices for earlier locations are
+//!   complete and in canonical order; later locations are not checked.
 
 use std::collections::HashMap;
 
 use super::s2_earth;
 use crate::feed::{LEVELS_FILE, STOPS_FILE};
+use crate::validator::runtime_exception_in_validator_error_notice;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{Level, LocationType, Stop, StringId};
 
+const VALIDATOR_NAME: &str = "stop_station_distance";
 const CODE_STATIONS_TOO_CLOSE: &str = "stations_too_close";
 const CODE_STOPS_TOO_CLOSE: &str = "stops_too_close";
 const CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION: &str = "stop_too_close_to_non_parent_station";
@@ -29,6 +44,24 @@ const SEARCH_RADIUS_METERS: f64 = 2.5;
 const CELL_DEGREES: f64 = 1e-4;
 /// Number of longitude cells around the globe, used to wrap the antimeridian.
 const LON_CELLS: i64 = 3_600_000;
+/// Work bound: grid entries the pair search may visit, about one distance
+/// check each. Spending it takes a few seconds; n stops at one coordinate
+/// reach it at about 14k stops.
+const MAX_CANDIDATE_VISITS: u64 = 200_000_000;
+/// Memory bound: notices of one code stored in full (about 1 KB each). The
+/// report exports only the first 1000 per code, so samples are unaffected.
+const MAX_STORED_NOTICES_PER_CODE: usize = 100_000;
+
+#[derive(Clone, Copy)]
+struct Limits {
+    max_candidate_visits: u64,
+    max_stored_notices_per_code: usize,
+}
+
+const LIMITS: Limits = Limits {
+    max_candidate_visits: MAX_CANDIDATE_VISITS,
+    max_stored_notices_per_code: MAX_STORED_NOTICES_PER_CODE,
+};
 
 #[derive(Debug, Default)]
 pub struct StopStationDistanceValidator;
@@ -44,10 +77,16 @@ struct Location<'a> {
 
 impl Validator for StopStationDistanceValidator {
     fn name(&self) -> &'static str {
-        "stop_station_distance"
+        VALIDATOR_NAME
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
+        Self::validate_with_limits(feed, notices, LIMITS);
+    }
+}
+
+impl StopStationDistanceValidator {
+    fn validate_with_limits(feed: &GtfsFeed, notices: &mut NoticeContainer, limits: Limits) {
         if feed.table_has_errors(STOPS_FILE) || feed.table_has_errors(LEVELS_FILE) {
             return;
         }
@@ -106,7 +145,14 @@ impl Validator for StopStationDistanceValidator {
         let search_radius_degrees =
             (SEARCH_RADIUS_METERS / s2_earth::EARTH_RADIUS_METERS).to_degrees();
         let mut neighbors: Vec<usize> = Vec::new();
-        for (i, loc1) in locations.iter().enumerate() {
+        let mut emitter = Emitter {
+            notices,
+            stored: [0; 3],
+            max_stored: limits.max_stored_notices_per_code,
+        };
+        let mut visits: u64 = 0;
+        let mut stopped_at: Option<usize> = None;
+        'locations: for (i, loc1) in locations.iter().enumerate() {
             neighbors.clear();
             let lat_min = lat_cell(loc1.lat - search_radius_degrees) - 1;
             let lat_max = lat_cell(loc1.lat + search_radius_degrees) + 1;
@@ -123,6 +169,11 @@ impl Validator for StopStationDistanceValidator {
                     let Some(cell) = grid.get(&(lat_key, lon_key)) else {
                         continue;
                     };
+                    visits += cell.len() as u64;
+                    if visits > limits.max_candidate_visits {
+                        stopped_at = Some(i);
+                        break 'locations;
+                    }
                     neighbors.extend(cell.iter().copied().filter(|&j| j > i));
                 }
             }
@@ -132,11 +183,84 @@ impl Validator for StopStationDistanceValidator {
                 let loc2 = &locations[j];
                 let distance = s2_earth::distance_meters(loc1.lat, loc1.lon, loc2.lat, loc2.lon);
                 if distance < DISTANCE_THRESHOLD_METERS {
-                    validate_pair(feed, levels, loc1, loc2, notices);
+                    if let Some(kind) = pair_kind(levels, loc1, loc2) {
+                        emitter.emit(feed, kind, loc1, loc2);
+                    }
                 }
             }
         }
+        if let Some(i) = stopped_at {
+            notices.push(work_limit_notice(
+                &locations[i],
+                locations.len() - i,
+                locations.len(),
+                limits.max_candidate_visits,
+            ));
+        }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairKind {
+    Stations,
+    Stops,
+    StopAndStation,
+}
+
+impl PairKind {
+    fn code(self) -> &'static str {
+        match self {
+            PairKind::Stations => CODE_STATIONS_TOO_CLOSE,
+            PairKind::Stops => CODE_STOPS_TOO_CLOSE,
+            PairKind::StopAndStation => CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION,
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// Stores the first notices of each code in full and only counts the rest.
+struct Emitter<'n> {
+    notices: &'n mut NoticeContainer,
+    stored: [usize; 3],
+    max_stored: usize,
+}
+
+impl Emitter<'_> {
+    fn emit(&mut self, feed: &GtfsFeed, kind: PairKind, loc1: &Location<'_>, loc2: &Location<'_>) {
+        let stored = &mut self.stored[kind.index()];
+        if *stored < self.max_stored {
+            *stored += 1;
+            self.notices.push(pair_notice(feed, kind, loc1, loc2));
+        } else {
+            self.notices
+                .count_without_storing(kind.code(), NoticeSeverity::Warning);
+        }
+    }
+}
+
+/// Reported once when the pair search stops at [`MAX_CANDIDATE_VISITS`].
+/// Reuses the canonical system error so consumers flag the run as incomplete.
+fn work_limit_notice(
+    first_unchecked: &Location<'_>,
+    unchecked: usize,
+    total: usize,
+    max_visits: u64,
+) -> ValidationNotice {
+    runtime_exception_in_validator_error_notice(
+        VALIDATOR_NAME,
+        "work_limit_exceeded",
+        format!(
+            "stop distance check stopped after {max_visits} candidate checks: too many stops \
+             or stations lie within a few meters of each other. {unchecked} of {total} \
+             locations, from stops.txt row {} (lat {}, lon {}), were not checked, so \
+             {CODE_STOPS_TOO_CLOSE}, {CODE_STATIONS_TOO_CLOSE} and \
+             {CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION} may be incomplete",
+            first_unchecked.row_number, first_unchecked.lat, first_unchecked.lon
+        ),
+    )
 }
 
 fn lat_cell(lat: f64) -> i64 {
@@ -151,33 +275,18 @@ fn lon_cell(lon: f64) -> i64 {
     lon_cell_unwrapped(lon).rem_euclid(LON_CELLS)
 }
 
-fn validate_pair(
-    feed: &GtfsFeed,
+/// Which notice, if any, a pair closer than the threshold produces.
+fn pair_kind(
     levels: Option<&HashMap<StringId, f64>>,
     loc1: &Location<'_>,
     loc2: &Location<'_>,
-    notices: &mut NoticeContainer,
-) {
+) -> Option<PairKind> {
     if should_ignore_by_level(levels, loc1.stop, loc2.stop) {
-        return;
+        return None;
     }
     match (loc1.is_station, loc2.is_station) {
-        (true, true) => notices.push(pair_notice(
-            feed,
-            CODE_STATIONS_TOO_CLOSE,
-            NoticeSeverity::Warning,
-            "stations are less than 2 meters apart",
-            loc1,
-            loc2,
-        )),
-        (false, false) => notices.push(pair_notice(
-            feed,
-            CODE_STOPS_TOO_CLOSE,
-            NoticeSeverity::Warning,
-            "stops are less than 2 meters apart",
-            loc1,
-            loc2,
-        )),
+        (true, true) => Some(PairKind::Stations),
+        (false, false) => Some(PairKind::Stops),
         _ => {
             let (stop, station) = if loc1.is_station {
                 (loc2, loc1)
@@ -185,9 +294,40 @@ fn validate_pair(
                 (loc1, loc2)
             };
             let parent = stop.stop.parent_station.filter(|id| id.0 != 0);
-            if parent == Some(station.stop.stop_id) {
-                return;
-            }
+            (parent != Some(station.stop.stop_id)).then_some(PairKind::StopAndStation)
+        }
+    }
+}
+
+fn pair_notice(
+    feed: &GtfsFeed,
+    kind: PairKind,
+    loc1: &Location<'_>,
+    loc2: &Location<'_>,
+) -> ValidationNotice {
+    match kind {
+        PairKind::Stations => two_location_notice(
+            feed,
+            CODE_STATIONS_TOO_CLOSE,
+            NoticeSeverity::Warning,
+            "stations are less than 2 meters apart",
+            loc1,
+            loc2,
+        ),
+        PairKind::Stops => two_location_notice(
+            feed,
+            CODE_STOPS_TOO_CLOSE,
+            NoticeSeverity::Warning,
+            "stops are less than 2 meters apart",
+            loc1,
+            loc2,
+        ),
+        PairKind::StopAndStation => {
+            let (stop, station) = if loc1.is_station {
+                (loc2, loc1)
+            } else {
+                (loc1, loc2)
+            };
             let mut notice = ValidationNotice::new(
                 CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION,
                 NoticeSeverity::Warning,
@@ -214,12 +354,12 @@ fn validate_pair(
                 "stationLat".into(),
                 "stationLon".into(),
             ];
-            notices.push(notice);
+            notice
         }
     }
 }
 
-fn pair_notice(
+fn two_location_notice(
     feed: &GtfsFeed,
     code: &str,
     severity: NoticeSeverity,
@@ -309,6 +449,20 @@ mod tests {
     }
 
     fn run(rows: &[Row<'_>], levels: Option<&[(&str, f64)]>) -> Vec<ValidationNotice> {
+        let feed = feed(rows, levels);
+        let mut notices = NoticeContainer::new();
+        StopStationDistanceValidator.validate(&feed, &mut notices);
+        notices.iter().cloned().collect()
+    }
+
+    fn run_with_limits(rows: &[Row<'_>], limits: Limits) -> NoticeContainer {
+        let feed = feed(rows, None);
+        let mut notices = NoticeContainer::with_group_limit(None);
+        StopStationDistanceValidator::validate_with_limits(&feed, &mut notices, limits);
+        notices
+    }
+
+    fn feed(rows: &[Row<'_>], levels: Option<&[(&str, f64)]>) -> GtfsFeed {
         let mut feed = GtfsFeed::default();
         let stops = rows
             .iter()
@@ -343,9 +497,7 @@ mod tests {
                 .collect(),
             row_numbers: Vec::new(),
         });
-        let mut notices = NoticeContainer::new();
-        StopStationDistanceValidator.validate(&feed, &mut notices);
-        notices.iter().cloned().collect()
+        feed
     }
 
     fn summary(notices: &[ValidationNotice]) -> Vec<(String, String, String)> {
@@ -540,5 +692,163 @@ mod tests {
             })
             .collect();
         assert!(run(&rows, None).is_empty());
+    }
+
+    /// `n` stops, then a station, all at one coordinate.
+    fn cluster(ids: &[String]) -> Vec<Row<'_>> {
+        let (station, stops) = ids.split_last().unwrap();
+        let mut rows: Vec<Row<'_>> = stops.iter().map(|id| row(id, false, 45.0, 10.0)).collect();
+        rows.push(row(station, true, 45.0, 10.0));
+        rows
+    }
+
+    fn ids(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("S{i}")).collect()
+    }
+
+    #[test]
+    fn storage_bound_keeps_exact_totals_and_canonical_prefix() {
+        let ids = ids(41);
+        let rows = cluster(&ids);
+        let unlimited = run_with_limits(
+            &rows,
+            Limits {
+                max_candidate_visits: u64::MAX,
+                max_stored_notices_per_code: usize::MAX,
+            },
+        );
+        let bounded = run_with_limits(
+            &rows,
+            Limits {
+                max_candidate_visits: u64::MAX,
+                max_stored_notices_per_code: 7,
+            },
+        );
+        let warning = NoticeSeverity::Warning;
+        for container in [&unlimited, &bounded] {
+            assert_eq!(
+                container.group_total(CODE_STOPS_TOO_CLOSE, warning),
+                40 * 39 / 2
+            );
+            assert_eq!(
+                container.group_total(CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION, warning),
+                40
+            );
+            assert_eq!(container.total_len(), 40 * 39 / 2 + 40);
+        }
+        assert_eq!(unlimited.len(), unlimited.total_len());
+        assert_eq!(bounded.len(), 14);
+        // The stored notices are the first ones of each code, in order.
+        let unlimited: Vec<_> = unlimited.iter().cloned().collect();
+        let bounded: Vec<_> = bounded.iter().cloned().collect();
+        for code in [
+            CODE_STOPS_TOO_CLOSE,
+            CODE_STOP_TOO_CLOSE_TO_NON_PARENT_STATION,
+        ] {
+            let first = |notices: &[ValidationNotice]| {
+                summary(notices)
+                    .into_iter()
+                    .filter(|(c, _, _)| c == code)
+                    .take(7)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(first(&bounded), first(&unlimited));
+        }
+    }
+
+    #[test]
+    fn work_bound_stops_at_a_location_and_reports_once() {
+        let ids = ids(100);
+        let mut rows = cluster(&ids);
+        // A far pair before the cluster is reported in full.
+        rows.insert(0, row("FAR2", false, 46.0, 10.0 + NEAR));
+        rows.insert(0, row("FAR1", false, 46.0, 10.0));
+        let unlimited = run_with_limits(&rows, LIMITS);
+        assert_eq!(unlimited.total_len(), 1 + 99 * 98 / 2 + 99);
+        // 102 locations: FAR1 and FAR2 visit 2 entries each, each cluster
+        // location visits the 100 cluster entries. The 11th cluster location
+        // (index 12, CSV row 14) would pass the bound, so the search stops.
+        let bounded = run_with_limits(
+            &rows,
+            Limits {
+                max_candidate_visits: 4 + 10 * 100 + 50,
+                max_stored_notices_per_code: usize::MAX,
+            },
+        );
+        let notices: Vec<_> = bounded.iter().cloned().collect();
+        let (system, pairs) = notices.split_last().unwrap();
+        assert_eq!(system.code, "runtime_exception_in_validator_error");
+        assert_eq!(system.severity, NoticeSeverity::Error);
+        assert_eq!(system.context["exception"], "work_limit_exceeded");
+        assert_eq!(system.context["validator"], "stop_station_distance");
+        let message = system.context["message"].as_str().unwrap();
+        assert!(message.contains("90 of 102 locations"), "{message}");
+        assert!(message.contains("stops.txt row 14"), "{message}");
+        // Pairs found before the stop match the canonical prefix exactly.
+        let expected: Vec<_> = unlimited.iter().take(pairs.len()).cloned().collect();
+        assert_eq!(summary(pairs), summary(&expected));
+        // FAR1-FAR2, then 10 cluster locations with all their later partners.
+        let checked: usize = (0..10).map(|k| 99 - k).sum();
+        assert_eq!(pairs.len(), 1 + checked);
+        assert_eq!(bounded.iter().filter(|n| n.code == system.code).count(), 1);
+    }
+
+    #[test]
+    fn default_bounds_do_not_change_a_dense_cluster() {
+        // 500 stops and a station at one point: 124,750 stop pairs pass the
+        // storage bound, so the rest are counted, and 250k visits stay far
+        // below the work bound.
+        let ids = ids(501);
+        let rows = cluster(&ids);
+        let notices = run_with_limits(&rows, LIMITS);
+        assert_eq!(notices.total_len(), 500 * 499 / 2 + 500);
+        assert_eq!(notices.len(), MAX_STORED_NOTICES_PER_CODE + 500);
+        assert!(notices
+            .iter()
+            .all(|n| n.code != "runtime_exception_in_validator_error"));
+    }
+
+    /// Manual benchmark for degenerate input: N stops at one coordinate.
+    /// `STOP_DISTANCE_BENCH_N` (comma-separated sizes) and
+    /// `STOP_DISTANCE_BENCH_CAP` (container group limit, unset = unlimited).
+    ///
+    /// cargo test --release -p gtfs-guru-core stop_station_distance::tests::bench \
+    ///   -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_identical_coordinates() {
+        let sizes: Vec<usize> = std::env::var("STOP_DISTANCE_BENCH_N")
+            .unwrap_or_else(|_| "1000,2000".into())
+            .split(',')
+            .map(|n| n.trim().parse().unwrap())
+            .collect();
+        let cap = std::env::var("STOP_DISTANCE_BENCH_CAP")
+            .ok()
+            .map(|n| n.parse().unwrap());
+        for n in sizes {
+            let mut feed = GtfsFeed::default();
+            let rows = (0..n)
+                .map(|i| Stop {
+                    stop_id: feed.pool.intern(&format!("S{i}")),
+                    stop_lat: Some(45.0),
+                    stop_lon: Some(10.0),
+                    ..Default::default()
+                })
+                .collect();
+            feed.stops = CsvTable {
+                headers: Vec::new(),
+                rows,
+                row_numbers: Vec::new(),
+            };
+            let mut notices = NoticeContainer::with_group_limit(cap);
+            let start = std::time::Instant::now();
+            StopStationDistanceValidator.validate(&feed, &mut notices);
+            eprintln!(
+                "n={n} cap={cap:?} elapsed={:?} total={} stored={}",
+                start.elapsed(),
+                notices.total_len(),
+                notices.len()
+            );
+        }
     }
 }

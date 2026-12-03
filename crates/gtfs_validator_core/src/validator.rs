@@ -243,6 +243,7 @@ impl ValidatorRunner {
         if let Err(panic) = result {
             local_notices.push(runtime_exception_in_validator_error_notice(
                 validator.name(),
+                "panic",
                 panic_payload_message(&*panic),
             ));
         }
@@ -254,8 +255,11 @@ impl ValidatorRunner {
     }
 }
 
-fn runtime_exception_in_validator_error_notice(
+/// Canonical system error for a validator that could not finish: a panic, or
+/// a rule that stopped at a resource bound (`exception` names which).
+pub(crate) fn runtime_exception_in_validator_error_notice(
     validator: &str,
+    exception: &str,
     message: String,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
@@ -263,7 +267,7 @@ fn runtime_exception_in_validator_error_notice(
         NoticeSeverity::Error,
         "runtime exception while validating gtfs",
     );
-    notice.insert_context_field("exception", "panic");
+    notice.insert_context_field("exception", exception);
     notice.insert_context_field("message", message);
     notice.insert_context_field("validator", validator);
     notice.field_order = vec!["exception".into(), "message".into(), "validator".into()];
