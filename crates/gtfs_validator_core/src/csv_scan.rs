@@ -504,7 +504,9 @@ mod tests {
         data.extend(std::iter::repeat_n(b'x', 1_000_000));
         data.extend_from_slice(b"\" y\n");
         let report = scan(&data);
-        let quote = report.unescaped_quote.expect("stray byte after closing quote");
+        let quote = report
+            .unescaped_quote
+            .expect("stray byte after closing quote");
         assert_eq!(quote.parsed_content.len(), MAX_FIELD_BYTES);
     }
 

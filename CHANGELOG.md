@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 
 - Parity with the canonical MobilityData validator v9.0.1, which is now the
@@ -54,6 +56,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
   translation-format checks are gone, as in v9.
 - In `--thorough` mode, `length` is no longer asked for on stairs,
   escalators, elevators or moving sidewalks.
+
+### Fixed
+
+- The web server's processing timeout now stops the validation it times out.
+  Before, the job was dropped but the validation kept running and holding its
+  worker slot, so a few slow feeds could stall every later upload. A cancelled
+  run reports one `runtime_exception_in_validator_error`.
+
+## [1.0.2] - 2026-11-25
+
+### Changed
+
 - Notice pages open with one sentence naming the code, its severity and the
   files to check. Related notices must share a file or a word of the code
   (severity alone used to fill the list, so `bidirectional_exit_gate` showed
@@ -385,7 +399,9 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.2...v1.1.0
+[1.0.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v0.9.4...v1.0.0
 [0.9.4]: https://github.com/abasis-ltd/gtfs.guru/releases/tag/v0.9.4
