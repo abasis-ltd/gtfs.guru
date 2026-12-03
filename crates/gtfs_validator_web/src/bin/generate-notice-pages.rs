@@ -195,6 +195,22 @@ fn generate(check: bool) -> anyhow::Result<()> {
         &mut changed,
     )?;
 
+    let changelog_dir = root.join("changelog");
+    if !check {
+        fs::create_dir_all(&changelog_dir)
+            .with_context(|| format!("create {}", changelog_dir.display()))?;
+    }
+    let changelog_path = manifest_dir.join("../../CHANGELOG.md");
+    let changelog = fs::read_to_string(&changelog_path)
+        .with_context(|| format!("read {}", changelog_path.display()))?;
+    let releases = parse_changelog(&changelog).context("CHANGELOG.md must parse")?;
+    check_or_write(
+        &changelog_dir.join("index.html"),
+        &render_changelog_page(&releases),
+        check,
+        &mut changed,
+    )?;
+
     let expected_codes: BTreeSet<&str> = schemas.keys().map(String::as_str).collect();
     if notices_dir.is_dir() {
         for entry in
@@ -855,6 +871,10 @@ fn render_sitemap(root: &Path, schemas: &BTreeMap<String, NoticeSchema>) -> anyh
         format!("{BASE_URL}/compatibility/"),
         root.join("compatibility/index.html"),
     );
+    urls.insert(
+        format!("{BASE_URL}/changelog/"),
+        root.join("changelog/index.html"),
+    );
     for code in schemas.keys() {
         urls.insert(
             format!("{BASE_URL}/notices/{code}/"),
@@ -1330,6 +1350,277 @@ fn escape_xml(value: &str) -> String {
 /// Every number and every claim here is read from the same data validation uses
 /// — the baseline, the curated change log, and the spec surface — so the page
 /// cannot drift from the binary without `--check` or `cargo test` failing.
+/// One released version from CHANGELOG.md.
+#[derive(Debug, PartialEq)]
+struct Release {
+    version: String,
+    date: String,
+    /// Section body as rendered HTML.
+    body: String,
+}
+
+/// Released versions from a Keep a Changelog file, newest first as written.
+///
+/// `[Unreleased]` is left out: the page describes what users can install. The
+/// link references at the end of the file are skipped. A heading without an
+/// ISO date fails the build, so a malformed entry cannot reach the site.
+fn parse_changelog(text: &str) -> anyhow::Result<Vec<Release>> {
+    let mut releases = Vec::new();
+    let mut current: Option<(String, String, Vec<&str>)> = None;
+    let finish = |current: &mut Option<(String, String, Vec<&str>)>,
+                  releases: &mut Vec<Release>| {
+        if let Some((version, date, lines)) = current.take() {
+            releases.push(Release {
+                version,
+                date,
+                body: render_changelog_body(&lines),
+            });
+        }
+    };
+
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("## [") {
+            finish(&mut current, &mut releases);
+            let (version, tail) = rest
+                .split_once(']')
+                .with_context(|| format!("unterminated version heading: {line}"))?;
+            if version.eq_ignore_ascii_case("unreleased") {
+                continue;
+            }
+            let date = tail.trim().strip_prefix("- ").map(str::trim).unwrap_or("");
+            let iso = date.len() == 10
+                && date.char_indices().all(|(i, c)| {
+                    if i == 4 || i == 7 {
+                        c == '-'
+                    } else {
+                        c.is_ascii_digit()
+                    }
+                });
+            if !iso {
+                bail!("release {version} needs a YYYY-MM-DD date: {line}");
+            }
+            current = Some((version.to_string(), date.to_string(), Vec::new()));
+        } else if is_link_reference(line) {
+            continue;
+        } else if let Some((_, _, lines)) = current.as_mut() {
+            lines.push(line);
+        }
+    }
+    finish(&mut current, &mut releases);
+
+    if releases.is_empty() {
+        bail!("no released versions found");
+    }
+    Ok(releases)
+}
+
+/// `[1.1.0]: https://...`, the link definitions Keep a Changelog ends with.
+fn is_link_reference(line: &str) -> bool {
+    line.starts_with('[') && line.contains("]: http")
+}
+
+/// `### Group` headings, `- ` items with indented continuation lines, and plain
+/// paragraphs: the subset of Markdown the changelog uses.
+fn render_changelog_body(lines: &[&str]) -> String {
+    let mut out = String::new();
+    let mut item: Option<String> = None;
+    let mut paragraph: Vec<&str> = Vec::new();
+    let mut list_open = false;
+
+    fn flush_item(out: &mut String, item: &mut Option<String>) {
+        if let Some(text) = item.take() {
+            writeln!(out, "<li>{}</li>", render_inline(&text)).expect("write to string");
+        }
+    }
+    fn flush_paragraph(out: &mut String, paragraph: &mut Vec<&str>) {
+        if !paragraph.is_empty() {
+            writeln!(out, "<p>{}</p>", render_inline(&paragraph.join(" ")))
+                .expect("write to string");
+            paragraph.clear();
+        }
+    }
+    fn close_list(out: &mut String, list_open: &mut bool) {
+        if *list_open {
+            out.push_str("</ul>\n");
+            *list_open = false;
+        }
+    }
+
+    for line in lines {
+        let trimmed = line.trim();
+        if let Some(heading) = line.strip_prefix("### ") {
+            flush_item(&mut out, &mut item);
+            flush_paragraph(&mut out, &mut paragraph);
+            close_list(&mut out, &mut list_open);
+            writeln!(out, "<h3>{}</h3>", render_inline(heading.trim())).expect("write to string");
+        } else if let Some(text) = line.strip_prefix("- ") {
+            flush_item(&mut out, &mut item);
+            flush_paragraph(&mut out, &mut paragraph);
+            if !list_open {
+                out.push_str("<ul>\n");
+                list_open = true;
+            }
+            item = Some(text.trim().to_string());
+        } else if trimmed.is_empty() {
+            flush_item(&mut out, &mut item);
+            flush_paragraph(&mut out, &mut paragraph);
+            close_list(&mut out, &mut list_open);
+        } else if let (Some(text), true) = (item.as_mut(), line.starts_with(' ')) {
+            text.push(' ');
+            text.push_str(trimmed);
+        } else {
+            flush_item(&mut out, &mut item);
+            close_list(&mut out, &mut list_open);
+            paragraph.push(trimmed);
+        }
+    }
+    flush_item(&mut out, &mut item);
+    flush_paragraph(&mut out, &mut paragraph);
+    close_list(&mut out, &mut list_open);
+    out
+}
+
+fn release_anchor(version: &str) -> String {
+    format!("v{}", version.replace('.', "-"))
+}
+
+fn render_changelog_page(releases: &[Release]) -> String {
+    let latest = &releases[0];
+    let description = format!(
+        "What changed in each GTFS Guru release: new validation rules, behaviour changes and \
+         fixes. Latest: {} ({}).",
+        latest.version, latest.date
+    );
+
+    let mut toc = String::new();
+    let mut sections = String::new();
+    for (index, release) in releases.iter().enumerate() {
+        let anchor = release_anchor(&release.version);
+        let version = escape_html(&release.version);
+        writeln!(
+            toc,
+            "        <a href=\"#{anchor}\"><code>{version}</code><span>{}</span></a>",
+            escape_html(&release.date)
+        )
+        .expect("write to string");
+        let latest_badge = if index == 0 {
+            "<span class=\"badge latest\">Latest</span>"
+        } else {
+            ""
+        };
+        write!(
+            sections,
+            r##"    <section class="compat-section release" id="{anchor}">
+      <div class="release-head">
+        <h2><a href="#{anchor}">{version}</a></h2>
+        <time datetime="{date}">{date}</time>
+        {latest_badge}
+        <a class="release-link" href="https://github.com/abasis-ltd/gtfs.guru/releases/tag/v{version}">Downloads and assets</a>
+      </div>
+      <div class="release-body">
+{body}      </div>
+    </section>
+"##,
+            date = escape_html(&release.date),
+            body = release.body,
+        )
+        .expect("write to string");
+    }
+
+    let json_ld = serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        "name": "GTFS Guru release notes",
+        "headline": "GTFS Guru release notes",
+        "description": description,
+        "url": format!("{BASE_URL}/changelog/"),
+        "author": author_ref(),
+        "publisher": organization_ref(),
+        "image": format!("{BASE_URL}/og-image.jpg"),
+        "isPartOf": {
+            "@type": "WebSite",
+            "@id": format!("{BASE_URL}/#website"),
+            "name": "GTFS Guru",
+            "url": format!("{BASE_URL}/")
+        },
+        "dateModified": latest.date,
+        "about": {
+            "@type": "SoftwareApplication",
+            "name": "GTFS Guru",
+            "softwareVersion": latest.version,
+            "url": format!("{BASE_URL}/")
+        }
+    });
+
+    format!(
+        r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release notes — GTFS Guru</title>
+  <meta name="description" content="{meta_description}">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="{BASE_URL}/changelog/">
+  <link rel="sitemap" type="application/xml" href="{BASE_URL}/sitemap.xml">
+  <link rel="alternate" type="application/atom+xml" title="GTFS Guru releases" href="https://github.com/abasis-ltd/gtfs.guru/releases.atom">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="GTFS Guru">
+  <meta property="og:title" content="GTFS Guru release notes">
+  <meta property="og:description" content="{meta_description}">
+  <meta property="og:url" content="{BASE_URL}/changelog/">
+  <meta property="og:image" content="{BASE_URL}/og-image.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="theme-color" content="#07111f">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <script type="application/ld+json">{json_ld}</script>
+</head>
+<body>
+{GENERATED_MARKER}
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <nav aria-label="Primary navigation">
+      <a href="/#validator">Validator</a>
+      <a href="/notices/">Notice codes</a>
+      <a href="/compatibility/">Compatibility</a>
+      <a href="/changelog/" aria-current="page">Release notes</a>
+      <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
+    </nav>
+  </header>
+  <main class="compat">
+    <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Release notes</span></div>
+    <section class="index-intro">
+      <p class="section-kicker">Latest: {latest_version} &middot; {latest_date}</p>
+      <h1>What&rsquo;s new<br>in GTFS Guru.</h1>
+      <p>Every release, newest first: new validation rules, changes in behaviour, and fixes.
+         Installers, CLI archives and checksums for each version are on its GitHub release.
+         Which GTFS specification revision and canonical validator a version answers for is on
+         the <a href="/compatibility/">compatibility page</a>.</p>
+      <nav class="release-toc" aria-label="Releases">
+{toc}      </nav>
+    </section>
+{sections}    <section class="compat-section">
+      <h2 id="generated">How this page is generated</h2>
+      <p>This page is built from <a href="https://github.com/abasis-ltd/gtfs.guru/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>
+         in the repository, and the build fails when the two disagree. Follow new releases
+         through the <a href="https://github.com/abasis-ltd/gtfs.guru/releases.atom">GitHub releases feed</a>.</p>
+    </section>
+  </main>
+  <footer>
+    <div><a class="brand" href="/">GTFS<span>.guru</span></a><p>Fast, private GTFS validation.</p></div>
+    <div><a href="/#validator">Validate a feed</a><a href="/notices/">Notice codes</a><a href="https://github.com/abasis-ltd/gtfs.guru">Source code</a><a href="/about.html">About</a></div>
+  </footer>
+</body>
+</html>
+"##,
+        meta_description = escape_html(&truncate_meta(&description)),
+        latest_version = escape_html(&latest.version),
+        latest_date = escape_html(&latest.date),
+    )
+}
+
 fn render_compatibility_page(
     schemas: &BTreeMap<String, NoticeSchema>,
     surface: &SpecSurface,
@@ -1414,6 +1705,7 @@ fn render_compatibility_page(
       <a href="/#validator">Validator</a>
       <a href="/notices/">Notice codes</a>
       <a href="/compatibility/" aria-current="page">Compatibility</a>
+      <a href="/changelog/">Release notes</a>
       <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
     </nav>
   </header>
@@ -1954,6 +2246,59 @@ mod tests {
                 "{code}: summary runs into the template: {description}"
             );
         }
+    }
+
+    #[test]
+    fn changelog_parses_releases_and_skips_unreleased_and_links() {
+        let text = "# Changelog\n\nIntro.\n\n## [Unreleased]\n\n### Added\n\n- Not shipped.\n\n\
+                    ## [1.1.0] - 2026-12-03\n\n### Added\n\n- New `licenses.txt` checks,\n  \
+                    wrapped onto a second line.\n- **Breaking:** renamed.\n\n### Fixed\n\n- A fix.\n\n\
+                    ## [1.0.0] - 2026-09-15\n\nFirst stable release.\n\n\
+                    [Unreleased]: https://example.com/compare\n[1.1.0]: https://example.com/1.1.0\n";
+        let releases = parse_changelog(text).unwrap();
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].version, "1.1.0");
+        assert_eq!(releases[0].date, "2026-12-03");
+        assert_eq!(
+            releases[0].body,
+            "<h3>Added</h3>\n<ul>\n<li>New <code>licenses.txt</code> checks, wrapped onto a second line.</li>\n\
+             <li><strong>Breaking:</strong> renamed.</li>\n</ul>\n<h3>Fixed</h3>\n<ul>\n<li>A fix.</li>\n</ul>\n"
+        );
+        assert_eq!(releases[1].body, "<p>First stable release.</p>\n");
+        assert!(!releases
+            .iter()
+            .any(|release| release.body.contains("Not shipped")));
+        assert!(!releases
+            .iter()
+            .any(|release| release.body.contains("example.com")));
+    }
+
+    #[test]
+    fn changelog_rejects_a_release_without_a_date() {
+        let error = parse_changelog("## [1.2.0]\n\n- Something.\n").unwrap_err();
+        assert!(error.to_string().contains("YYYY-MM-DD"), "{error}");
+    }
+
+    #[test]
+    fn changelog_page_marks_the_latest_release_and_links_its_assets() {
+        let changelog = fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../CHANGELOG.md"),
+        )
+        .unwrap();
+        let releases = parse_changelog(&changelog).unwrap();
+        let page = render_changelog_page(&releases);
+        let latest = &releases[0];
+        assert!(page.contains(&format!("Latest: {}", latest.version)));
+        assert!(page.contains(&format!(
+            "https://github.com/abasis-ltd/gtfs.guru/releases/tag/v{}",
+            latest.version
+        )));
+        assert_eq!(page.matches("class=\"badge latest\"").count(), 1);
+        assert_eq!(
+            page.matches("<section class=\"compat-section release\"")
+                .count(),
+            releases.len()
+        );
     }
 
     #[test]

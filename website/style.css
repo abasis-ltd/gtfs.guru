@@ -465,6 +465,23 @@ li a:not(.btn) {
     font-weight: 500;
 }
 
+.badge-new {
+    text-decoration: none;
+    background: rgba(74, 222, 128, 0.1);
+    color: var(--success);
+    border-color: rgba(74, 222, 128, 0.3);
+}
+
+.badge-new:hover {
+    border-color: rgba(74, 222, 128, 0.6);
+}
+
+.badge-new i,
+.badge-new svg {
+    width: 14px;
+    height: 14px;
+}
+
 .ml-2 {
     margin-left: 0.5rem;
 }
