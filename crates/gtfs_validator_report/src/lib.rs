@@ -22,7 +22,7 @@ use gtfs_guru_core::feed::{
     AGENCY_FILE, AREAS_FILE, ATTRIBUTIONS_FILE, BOOKING_RULES_FILE, CALENDAR_DATES_FILE,
     CALENDAR_FILE, FARE_ATTRIBUTES_FILE, FARE_LEG_JOIN_RULES_FILE, FARE_LEG_RULES_FILE,
     FARE_MEDIA_FILE, FARE_PRODUCTS_FILE, FARE_RULES_FILE, FARE_TRANSFER_RULES_FILE, FEED_INFO_FILE,
-    FREQUENCIES_FILE, LEVELS_FILE, LOCATIONS_GEOJSON_FILE, LOCATION_GROUPS_FILE,
+    FREQUENCIES_FILE, LEVELS_FILE, LICENSES_FILE, LOCATIONS_GEOJSON_FILE, LOCATION_GROUPS_FILE,
     LOCATION_GROUP_STOPS_FILE, NETWORKS_FILE, PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE,
     ROUTE_NETWORKS_FILE, SHAPES_FILE, STOPS_FILE, STOP_AREAS_FILE, STOP_TIMES_FILE,
     TIMEFRAMES_FILE, TRANSFERS_FILE, TRANSLATIONS_FILE, TRIPS_FILE,
@@ -803,6 +803,9 @@ fn build_files(feed: &GtfsFeed) -> Vec<String> {
     if feed.translations.is_some() {
         files.insert(TRANSLATIONS_FILE, ());
     }
+    if feed.licenses.is_some() {
+        files.insert(LICENSES_FILE, ());
+    }
 
     files.keys().map(|name| name.to_string()).collect()
 }
@@ -870,6 +873,12 @@ fn build_gtfs_features(feed: &GtfsFeed) -> Vec<String> {
     add(
         "Translations",
         has_rows(&feed.translations),
+        &mut ordered,
+        &mut index,
+    );
+    add(
+        "License Information",
+        has_rows(&feed.licenses),
         &mut ordered,
         &mut index,
     );
@@ -1407,11 +1416,11 @@ fn service_min_max(
 
     if let Some(row) = calendar {
         let start = gtfs_date_to_naive(row.start_date);
-        let mut end = gtfs_date_to_naive(row.end_date);
-        if !is_epoch(start) && !is_epoch(end) {
-            if start > end {
-                end = start;
-            }
+        let end = gtfs_date_to_naive(row.end_date);
+        // A row with start_date after end_date contributes no dates, as in the
+        // canonical v9 ServiceIntervalCache (it is reported separately as
+        // start_and_end_range_out_of_order).
+        if !is_epoch(start) && !is_epoch(end) && start <= end {
             let mut current = start;
             while current <= end {
                 if service_available_on_date(row, current) {
@@ -1674,6 +1683,46 @@ mod tests {
         let (start, end) = compute_service_window(&feed);
         assert_eq!(start, NaiveDate::from_ymd_opt(2026, 2, 12));
         assert_eq!(end, NaiveDate::from_ymd_opt(2026, 12, 12));
+    }
+
+    // A calendar row with start_date after end_date adds no dates (canonical v9
+    // ServiceIntervalCache skips it); calendar_dates of that service still count.
+    #[test]
+    fn service_window_skips_inverted_calendar_rows() {
+        let mut feed = GtfsFeed::default();
+        let service_a = feed.pool.intern("SA");
+        let service_b = feed.pool.intern("SB");
+
+        feed.trips = CsvTable {
+            rows: vec![
+                gtfs_guru_model::Trip {
+                    trip_id: feed.pool.intern("TA"),
+                    service_id: service_a,
+                    ..Default::default()
+                },
+                gtfs_guru_model::Trip {
+                    trip_id: feed.pool.intern("TB"),
+                    service_id: service_b,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        feed.calendar = Some(CsvTable {
+            rows: vec![
+                calendar_all_week(service_a, "20260601", "20260607"),
+                calendar_all_week(service_b, "20270105", "20260301"),
+            ],
+            ..Default::default()
+        });
+        feed.calendar_dates = Some(CsvTable {
+            rows: vec![calendar_date(service_b, "20260610", ExceptionType::Added)],
+            ..Default::default()
+        });
+
+        let (start, end) = compute_service_window(&feed);
+        assert_eq!(start, NaiveDate::from_ymd_opt(2026, 6, 1));
+        assert_eq!(end, NaiveDate::from_ymd_opt(2026, 6, 10));
     }
 
     // A removed day for one service must not shrink the global window when another

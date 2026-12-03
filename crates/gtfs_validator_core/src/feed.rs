@@ -3,8 +3,8 @@ use chrono::NaiveDate;
 use gtfs_guru_model::{
     Agency, Area, Attribution, BookingRules, Calendar, CalendarDate, FareAttribute,
     FareLegJoinRule, FareLegRule, FareMedia, FareProduct, FareRule, FareTransferRule, FeedInfo,
-    Frequency, Level, LocationGroup, LocationGroupStop, Network, Pathway, RiderCategory, Route,
-    RouteNetwork, Shape, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
+    Frequency, Level, License, LocationGroup, LocationGroupStop, Network, Pathway, RiderCategory,
+    Route, RouteNetwork, Shape, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
 };
 use std::collections::HashMap;
 
@@ -58,6 +58,7 @@ pub const ATTRIBUTIONS_FILE: &str = "attributions.txt";
 pub const LEVELS_FILE: &str = "levels.txt";
 pub const PATHWAYS_FILE: &str = "pathways.txt";
 pub const TRANSLATIONS_FILE: &str = "translations.txt";
+pub const LICENSES_FILE: &str = "licenses.txt";
 
 const REQUIRED_GTFS_FILES: &[&str] = &[
     AGENCY_FILE,
@@ -100,6 +101,7 @@ pub const GTFS_FILE_NAMES: &[&str] = &[
     LEVELS_FILE,
     PATHWAYS_FILE,
     TRANSLATIONS_FILE,
+    LICENSES_FILE,
 ];
 
 #[derive(Debug, Clone, Default)]
@@ -136,6 +138,7 @@ pub struct GtfsFeed {
     pub levels: Option<CsvTable<Level>>,
     pub pathways: Option<CsvTable<Pathway>>,
     pub translations: Option<CsvTable<Translation>>,
+    pub licenses: Option<CsvTable<License>>,
     pub stop_times_by_trip: HashMap<gtfs_guru_model::StringId, Vec<usize>>,
     pub pool: crate::StringPool,
     pub table_statuses: HashMap<&'static str, TableStatus>,
@@ -162,6 +165,25 @@ impl GtfsFeed {
         groups
     }
 
+    /// Trip groups from `stop_times_by_trip` in the order the canonical
+    /// validator iterates `GtfsStopTimeTableContainer.byTripIdAsMap()`: a Java
+    /// `HashMap` keyed by `trip_id`, filled in order of each trip's first
+    /// stop_times row. Rules ported from validators that loop over that map
+    /// use this so their notices come out in the canonical order.
+    pub fn stop_times_by_trip_java_order(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
+        let groups = self.stop_times_by_trip_ordered();
+        let hashes: HashMap<gtfs_guru_model::StringId, i32> = groups
+            .iter()
+            .map(|(trip_id, _)| {
+                (
+                    *trip_id,
+                    crate::java_order::java_string_hash(self.pool.resolve(*trip_id).as_str()),
+                )
+            })
+            .collect();
+        crate::java_order::java_hashmap_iteration_order(&groups, |(trip_id, _)| hashes[trip_id])
+    }
+
     pub fn table_status(&self, file_name: &str) -> TableStatus {
         self.table_statuses
             .get(file_name)
@@ -175,6 +197,25 @@ impl GtfsFeed {
             TableStatus::MissingFile => is_required_file(file_name),
             TableStatus::Ok => false,
         }
+    }
+
+    /// True when every table parsed and no required file is missing: the
+    /// canonical `GtfsFeedContainer.isParsedSuccessfully()`. The canonical
+    /// validator skips every validator that takes the whole feed as a
+    /// dependency when this is false.
+    ///
+    /// `stops.txt` is only conditionally required there (GTFS-Flex feeds may
+    /// use `locations.geojson` instead), so a missing one does not count.
+    pub fn parsed_successfully(&self) -> bool {
+        self.table_statuses
+            .iter()
+            .all(|(file, status)| match status {
+                TableStatus::Ok => true,
+                TableStatus::ParseError => false,
+                TableStatus::MissingFile => {
+                    !is_required_file(file) || file.eq_ignore_ascii_case(STOPS_FILE)
+                }
+            })
     }
 
     pub fn from_input(input: &GtfsInput) -> Result<Self, GtfsInputError> {
@@ -346,6 +387,7 @@ impl GtfsFeed {
         let levels = load_file!(LEVELS_FILE)?;
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
+        let licenses = load_file!(LICENSES_FILE)?;
 
         let stop_times_by_trip = Self::build_stop_times_index(&stop_times);
 
@@ -382,6 +424,7 @@ impl GtfsFeed {
             levels,
             pathways,
             translations,
+            licenses,
             stop_times_by_trip,
             pool,
             table_statuses,
@@ -986,6 +1029,11 @@ impl GtfsFeed {
         let levels = levels?;
         let pathways = pathways?;
         let translations = translations?;
+        // licenses.txt is tiny; load it after the parallel batches.
+        let (licenses, licenses_notices, licenses_status) = loader.load(LICENSES_FILE);
+        notices.merge(licenses_notices);
+        table_statuses.insert(LICENSES_FILE, licenses_status);
+        let licenses = licenses?;
         let pool = loader.pool;
 
         Ok(Self {
@@ -1021,6 +1069,7 @@ impl GtfsFeed {
             levels,
             pathways,
             translations,
+            licenses,
             stop_times_by_trip: index,
             pool,
             table_statuses,
@@ -1189,6 +1238,7 @@ impl GtfsFeed {
         let levels = load_file!(LEVELS_FILE)?;
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
+        let licenses = load_file!(LICENSES_FILE)?;
 
         let index_started = web_time::Instant::now();
         let stop_times_by_trip = Self::build_stop_times_index(&stop_times);
@@ -1233,6 +1283,7 @@ impl GtfsFeed {
             levels,
             pathways,
             translations,
+            licenses,
             stop_times_by_trip,
             pool,
             table_statuses,
@@ -1246,10 +1297,11 @@ fn status_from_load_result<T>(
 ) -> TableStatus {
     match result {
         Ok(Some(_)) => {
-            if notices
-                .iter()
-                .any(|notice| notice.severity == NoticeSeverity::Error)
-            {
+            // A bad line ending is an error, but Java still loads the table.
+            if notices.iter().any(|notice| {
+                notice.severity == NoticeSeverity::Error
+                    && notice.code != crate::csv_scan::NOTICE_CODE_INVALID_LINE_ENDING
+            }) {
                 TableStatus::ParseError
             } else {
                 TableStatus::Ok

@@ -1,4 +1,4 @@
 ERROR: empty_file
-Description: A required file has headers but no data rows.
-In this test case, stops.txt has only headers, no actual stops.
+Description: A file is completely empty (no header, no records).
+In this test case, stops.txt is a zero-byte file.
 Expected error: empty_file for stops.txt

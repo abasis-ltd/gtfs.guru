@@ -80,8 +80,8 @@
           <h2>Files to check and report fields</h2>
           <p>Use the file or input resource identified in the report. Check the message and available context fields; runtime failures may not identify a GTFS row.</p>
           <div class="table-wrap"><table><thead><tr><th>Report field</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
-            <tr><td><code>columnName</code></td><td>string</td><td>Name of the column where the error occurred.</td></tr>
             <tr><td><code>csvRowNumber</code></td><td>integer</td><td>Row number of the faulty record.</td></tr>
+            <tr><td><code>fieldName</code></td><td>string</td><td>The name of the faulty field.</td></tr>
             <tr><td><code>fieldValue</code></td><td>string</td><td>Faulty value.</td></tr>
             <tr><td><code>filename</code></td><td>string</td><td>Name of the faulty file.</td></tr>
           </tbody></table></div>
@@ -109,6 +109,7 @@
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/stop_headsign_invalid_char/"><code>stop_headsign_invalid_char</code><span>A stop headsign contains a Google-incompatible character</span></a>
+            <a href="/notices/stop_too_close_to_non_parent_station/"><code>stop_too_close_to_non_parent_station</code><span>A stop is less than 2 m from a station that is not its parent</span></a>
           </div>
           <p class="related-guides">Guides: <a href="/why-is-my-gtfs-rejected.html">Why is my GTFS feed rejected?</a> · <a href="/how-to-validate-gtfs.html">How to validate a GTFS feed</a></p>
         </section>

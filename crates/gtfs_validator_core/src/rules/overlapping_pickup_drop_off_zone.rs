@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::{
     validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer, NoticeSeverity,
     ValidationNotice, Validator,
@@ -22,39 +20,35 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
         }
         let locations = feed.locations.as_ref();
 
-        // Collect stops by trip (sequential grouping is fine as O(N)), keeping
-        // trip groups in first-appearance order: iterating the HashMap would
-        // emit notices in a run-dependent order and the capped sample would
-        // keep a different subset each run.
-        let mut by_trip: HashMap<gtfs_guru_model::StringId, Vec<(u64, &StopTime)>> = HashMap::new();
-        let mut trip_order: Vec<gtfs_guru_model::StringId> = Vec::new();
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            let trip_id = stop_time.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            match by_trip.entry(trip_id) {
-                std::collections::hash_map::Entry::Occupied(mut entry) => {
-                    entry.get_mut().push((row_number, stop_time))
-                }
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    trip_order.push(trip_id);
-                    entry.insert(vec![(row_number, stop_time)]);
-                }
-            }
-        }
+        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id,
+        // with each trip's stop times in stop_sequence order. A stable order
+        // also keeps the capped notice sample identical across runs.
+        let by_trip: Vec<Vec<(u64, &StopTime)>> = feed
+            .stop_times_by_trip_java_order()
+            .into_iter()
+            .map(|(_, indices)| {
+                indices
+                    .iter()
+                    .map(|&index| {
+                        (
+                            feed.stop_times.row_number(index),
+                            &feed.stop_times.rows[index],
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
 
         // Parallelize validation of trips
         #[cfg(feature = "parallel")]
         let results: Vec<NoticeContainer> = {
             use rayon::prelude::*;
             let ctx = crate::ValidationContextState::capture();
-            trip_order
+            by_trip
                 .par_iter()
-                .map(|trip_id| {
+                .map(|stop_times| {
                     let _guards = ctx.apply();
-                    validate_trip(&by_trip[trip_id], locations, feed)
+                    validate_trip(stop_times, locations, feed)
                 })
                 .collect()
         };
@@ -68,8 +62,8 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
 
         #[cfg(not(feature = "parallel"))]
         {
-            for trip_id in &trip_order {
-                let result = validate_trip(&by_trip[trip_id], locations, feed);
+            for stop_times in &by_trip {
+                let result = validate_trip(stop_times, locations, feed);
                 notices.merge(result);
             }
         }
@@ -257,6 +251,7 @@ mod tests {
         };
 
         let mut notices = NoticeContainer::new();
+        feed.rebuild_stop_times_index();
         OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -306,6 +301,7 @@ mod tests {
         };
 
         let mut notices = NoticeContainer::new();
+        feed.rebuild_stop_times_index();
         OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);

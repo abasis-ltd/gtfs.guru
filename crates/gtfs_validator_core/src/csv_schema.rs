@@ -2,9 +2,9 @@ use crate::feed::{
     AGENCY_FILE, AREAS_FILE, ATTRIBUTIONS_FILE, BOOKING_RULES_FILE, CALENDAR_DATES_FILE,
     CALENDAR_FILE, FARE_ATTRIBUTES_FILE, FARE_LEG_JOIN_RULES_FILE, FARE_LEG_RULES_FILE,
     FARE_MEDIA_FILE, FARE_PRODUCTS_FILE, FARE_RULES_FILE, FARE_TRANSFER_RULES_FILE, FEED_INFO_FILE,
-    FREQUENCIES_FILE, LEVELS_FILE, LOCATION_GROUPS_FILE, LOCATION_GROUP_STOPS_FILE, NETWORKS_FILE,
-    PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, ROUTE_NETWORKS_FILE, SHAPES_FILE,
-    STOPS_FILE, STOP_AREAS_FILE, STOP_TIMES_FILE, TIMEFRAMES_FILE, TRANSFERS_FILE,
+    FREQUENCIES_FILE, LEVELS_FILE, LICENSES_FILE, LOCATION_GROUPS_FILE, LOCATION_GROUP_STOPS_FILE,
+    NETWORKS_FILE, PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, ROUTE_NETWORKS_FILE,
+    SHAPES_FILE, STOPS_FILE, STOP_AREAS_FILE, STOP_TIMES_FILE, TIMEFRAMES_FILE, TRANSFERS_FILE,
     TRANSLATIONS_FILE, TRIPS_FILE,
 };
 
@@ -15,6 +15,7 @@ pub struct CsvSchema {
 }
 
 const NO_RECOMMENDED_FIELDS: &[&str] = &[];
+const NO_REQUIRED_FIELDS: &[&str] = &[];
 
 const AGENCY_RECOMMENDED_FIELDS: &[&str] = &[
     "agency_lang",
@@ -288,6 +289,11 @@ const TRANSLATIONS_FIELDS: &[&str] = &[
 ];
 const TRANSLATIONS_REQUIRED_FIELDS: &[&str] =
     &["table_name", "field_name", "language", "translation"];
+const LICENSES_FIELDS: &[&str] = &[
+    "licensed_table_name",
+    "license_spdx_id",
+    "custom_license_url",
+];
 const FARE_MEDIA_FIELDS: &[&str] = &["fare_media_id", "fare_media_name", "fare_media_type"];
 const FARE_MEDIA_REQUIRED_FIELDS: &[&str] = &["fare_media_id", "fare_media_type"];
 const FARE_PRODUCTS_FIELDS: &[&str] = &[
@@ -462,6 +468,11 @@ static TRANSLATIONS_SCHEMA: CsvSchema = CsvSchema {
     required_fields: TRANSLATIONS_REQUIRED_FIELDS,
     recommended_fields: NO_RECOMMENDED_FIELDS,
 };
+static LICENSES_SCHEMA: CsvSchema = CsvSchema {
+    fields: LICENSES_FIELDS,
+    required_fields: NO_REQUIRED_FIELDS,
+    recommended_fields: NO_RECOMMENDED_FIELDS,
+};
 static FARE_MEDIA_SCHEMA: CsvSchema = CsvSchema {
     fields: FARE_MEDIA_FIELDS,
     required_fields: FARE_MEDIA_REQUIRED_FIELDS,
@@ -552,6 +563,7 @@ pub fn schema_for_file(file_name: &str) -> Option<&'static CsvSchema> {
         ATTRIBUTIONS_FILE => Some(&ATTRIBUTIONS_SCHEMA),
         LEVELS_FILE => Some(&LEVELS_SCHEMA),
         TRANSLATIONS_FILE => Some(&TRANSLATIONS_SCHEMA),
+        LICENSES_FILE => Some(&LICENSES_SCHEMA),
         FARE_MEDIA_FILE => Some(&FARE_MEDIA_SCHEMA),
         FARE_PRODUCTS_FILE => Some(&FARE_PRODUCTS_SCHEMA),
         FARE_LEG_RULES_FILE => Some(&FARE_LEG_RULES_SCHEMA),

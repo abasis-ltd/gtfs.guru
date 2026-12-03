@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use crate::feed::STOP_TIMES_FILE;
-use crate::validation_context::thorough_mode_enabled;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{ServiceAvailability, StringId};
 
@@ -72,9 +71,9 @@ impl Validator for UnsortedStopTimesValidator {
             unsorted: bool,
         }
 
-        // `trip_order` keeps first-appearance order: iterating the HashMap
-        // would emit notices in a run-dependent order and the capped sample
-        // would keep a different subset each run.
+        // `trip_order` keeps first-appearance order, which is replayed below
+        // through Java's HashMap layout; iterating a Rust HashMap would emit
+        // notices in a run-dependent order.
         fn merge_group(
             stats_by_trip: &mut HashMap<StringId, Stats>,
             trip_order: &mut Vec<StringId>,
@@ -147,6 +146,11 @@ impl Validator for UnsortedStopTimesValidator {
                 current_stats,
             );
         }
+        // Canonical StopTimesTripBlockOrderValidator emits from a Java HashMap
+        // keyed by trip_id and filled in file order.
+        let trip_order = crate::java_order::java_hashmap_iteration_order(&trip_order, |trip_id| {
+            crate::java_order::java_string_hash(feed.pool.resolve(*trip_id).as_str())
+        });
         for trip_id in trip_order {
             let stats = &stats_by_trip[&trip_id];
             let span = stats.max_row.saturating_sub(stats.min_row) + 1;
@@ -180,11 +184,6 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        // The canonical validator (v8.0.1 TripHeadsignValidator) returns from
-        // the whole check on the first circular trip instead of skipping just
-        // that trip, so it stops reporting after one. Default runs reproduce
-        // that for output parity; `--thorough` checks every trip.
-        let scan_every_trip = thorough_mode_enabled();
         let stops: HashMap<_, _> = feed
             .stops
             .rows
@@ -207,11 +206,9 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
             }
             let first = &feed.stop_times.rows[stop_time_indices[0]];
             let last = &feed.stop_times.rows[*stop_time_indices.last().unwrap()];
+            // Circular trips are skipped (canonical v9 TripHeadsignValidator).
             if first.stop_id == last.stop_id {
-                if scan_every_trip {
-                    continue;
-                }
-                return;
+                continue;
             }
             for &stop_time_index in &stop_time_indices[..stop_time_indices.len() - 1] {
                 let stop_time = &feed.stop_times.rows[stop_time_index];
@@ -278,24 +275,21 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
                 entry.1 += 1;
             }
         }
-        let trips: HashMap<_, _> = feed
-            .trips
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(index, trip)| (trip.trip_id, (index, trip)))
-            .collect();
-        // Vec of (trip, first row with a distance) in file order: iterating a
-        // HashMap here would emit notices in a run-dependent order and the
-        // capped sample would keep a different subset each run.
-        let mut seen_trips = std::collections::HashSet::new();
-        let mut first_distance_by_trip: Vec<(StringId, usize)> = Vec::new();
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            if stop_time.shape_dist_traveled.is_some() && seen_trips.insert(stop_time.trip_id) {
-                first_distance_by_trip.push((stop_time.trip_id, index));
-            }
+        // The first row wins for a duplicated trip_id, as in the canonical index.
+        let mut trips: HashMap<StringId, (usize, &gtfs_guru_model::Trip)> = HashMap::new();
+        for (index, trip) in feed.trips.rows.iter().enumerate() {
+            trips.entry(trip.trip_id).or_insert((index, trip));
         }
-        for (trip_id, first_with_distance) in first_distance_by_trip {
+        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id;
+        // the first stop time with a distance is taken in stop_sequence order.
+        for (trip_id, indices) in feed.stop_times_by_trip_java_order() {
+            let Some(first_with_distance) = indices
+                .iter()
+                .copied()
+                .find(|&index| feed.stop_times.rows[index].shape_dist_traveled.is_some())
+            else {
+                continue;
+            };
             let Some((trip_index, trip)) = trips.get(&trip_id).copied() else {
                 continue;
             };
@@ -490,5 +484,66 @@ mod tests {
         assert!(notices.iter().any(|notice| {
             notice.code == "trip_with_shape_dist_traveled_but_no_shape_distances"
         }));
+    }
+
+    #[test]
+    fn headsign_check_continues_after_a_circular_trip() {
+        let mut feed = GtfsFeed::default();
+        let (loop_trip, line_trip) = (feed.pool.intern("LOOP"), feed.pool.intern("LINE"));
+        let (stop_1, stop_2, stop_3) = (
+            feed.pool.intern("S1"),
+            feed.pool.intern("S2"),
+            feed.pool.intern("S3"),
+        );
+        feed.trips = CsvTable {
+            headers: vec!["trip_id".into(), "trip_headsign".into()],
+            rows: vec![
+                Trip {
+                    trip_id: loop_trip,
+                    trip_headsign: Some("Middle".into()),
+                    ..Default::default()
+                },
+                Trip {
+                    trip_id: line_trip,
+                    trip_headsign: Some("Middle".into()),
+                    ..Default::default()
+                },
+            ],
+            row_numbers: vec![2, 3],
+        };
+        feed.stops.rows = [(stop_1, "Start"), (stop_2, "Middle"), (stop_3, "End")]
+            .into_iter()
+            .map(|(stop_id, name)| Stop {
+                stop_id,
+                stop_name: Some(name.into()),
+                ..Default::default()
+            })
+            .collect();
+        let stop_time = |trip_id, stop_id, stop_sequence| StopTime {
+            trip_id,
+            stop_id,
+            stop_sequence,
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into(), "stop_id".into(), "stop_sequence".into()],
+            rows: vec![
+                stop_time(loop_trip, stop_1, 1),
+                stop_time(loop_trip, stop_2, 2),
+                stop_time(loop_trip, stop_1, 3),
+                stop_time(line_trip, stop_1, 1),
+                stop_time(line_trip, stop_2, 2),
+                stop_time(line_trip, stop_3, 3),
+            ],
+            row_numbers: (2..8).collect(),
+        };
+        feed.rebuild_stop_times_index();
+
+        let mut notices = NoticeContainer::new();
+        TripHeadsignMatchesIntermediateStopValidator.validate(&feed, &mut notices);
+
+        let notices = notices.into_vec();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].context["tripId"], serde_json::json!("LINE"));
     }
 }

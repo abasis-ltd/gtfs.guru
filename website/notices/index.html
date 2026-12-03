@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GTFS validation notice codes — GTFS Guru</title>
-  <meta name="description" content="Browse 191 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.">
+  <meta name="description" content="Browse 210 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://gtfs.guru/notices/">
   <link rel="sitemap" type="application/xml" href="https://gtfs.guru/sitemap.xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="GTFS Guru">
   <meta property="og:title" content="GTFS validation notice codes">
-  <meta property="og:description" content="Browse 191 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.">
+  <meta property="og:description" content="Browse 210 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.">
   <meta property="og:url" content="https://gtfs.guru/notices/">
   <meta property="og:image" content="https://gtfs.guru/og-image.jpg">
   <meta property="og:image:width" content="1200">
@@ -19,7 +19,7 @@
   <meta name="theme-color" content="#07111f">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
   <link rel="stylesheet" href="/notices/notice.css?v=2">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","description":"Browse 191 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS validation notice codes","numberOfItems":191,"url":"https://gtfs.guru/notices/"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","description":"Browse 210 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS validation notice codes","numberOfItems":210,"url":"https://gtfs.guru/notices/"}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
@@ -38,14 +38,14 @@
     <section class="index-intro">
       <p class="section-kicker">Validator reference</p>
       <h1>Every GTFS notice,<br>one place to fix it.</h1>
-      <p>Browse 191 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.</p>
+      <p>Browse 210 GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.</p>
       <div class="index-controls">
         <label><span>Search notice codes</span><input id="notice-search" type="search" placeholder="Try missing_required_field" autocomplete="off"></label>
         <div class="severity-filters" aria-label="Filter by severity">
-          <button class="active" type="button" data-filter="all">All <span>191</span></button>
-          <button type="button" data-filter="error">Errors <span>111</span></button>
-          <button type="button" data-filter="warning">Warnings <span>63</span></button>
-          <button type="button" data-filter="info">Info <span>17</span></button>
+          <button class="active" type="button" data-filter="all">All <span>210</span></button>
+          <button type="button" data-filter="error">Errors <span>116</span></button>
+          <button type="button" data-filter="warning">Warnings <span>74</span></button>
+          <button type="button" data-filter="info">Info <span>20</span></button>
         </div>
       </div>
     </section>
@@ -76,6 +76,16 @@
           <span><code>block_trips_with_overlapping_stop_times</code><strong>One vehicle is assigned to overlapping trips</strong></span>
           <span>trips.txt</span>
         </a>
+        <a class="notice-row" href="/notices/child_stop_far_from_parent_station/" data-code="child_stop_far_from_parent_station" data-severity="info" data-search="child_stop_far_from_parent_station A stop is more than 1 km from its station">
+          <span class="severity info">INFO</span>
+          <span><code>child_stop_far_from_parent_station</code><strong>A stop is more than 1 km from its station</strong></span>
+          <span>stops.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/child_stop_too_far_from_parent_station/" data-code="child_stop_too_far_from_parent_station" data-severity="warning" data-search="child_stop_too_far_from_parent_station A stop is more than 10 km from its station">
+          <span class="severity warning">WARNING</span>
+          <span><code>child_stop_too_far_from_parent_station</code><strong>A stop is more than 10 km from its station</strong></span>
+          <span>stops.txt</span>
+        </a>
         <a class="notice-row" href="/notices/csv_parsing_failed/" data-code="csv_parsing_failed" data-severity="error" data-search="csv_parsing_failed A file could not be read as CSV">
           <span class="severity error">ERROR</span>
           <span><code>csv_parsing_failed</code><strong>A file could not be read as CSV</strong></span>
@@ -90,6 +100,11 @@
           <span class="severity error">ERROR</span>
           <span><code>decreasing_shape_distance</code><strong>Distance goes backwards along a shape</strong></span>
           <span>shapes.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/deprecated_license_spdx_id/" data-code="deprecated_license_spdx_id" data-severity="warning" data-search="deprecated_license_spdx_id A license uses a deprecated SPDX identifier">
+          <span class="severity warning">WARNING</span>
+          <span><code>deprecated_license_spdx_id</code><strong>A license uses a deprecated SPDX identifier</strong></span>
+          <span>licenses.txt</span>
         </a>
         <a class="notice-row" href="/notices/duplicate_fare_media/" data-code="duplicate_fare_media" data-severity="warning" data-search="duplicate_fare_media Two fare media have the same name and type">
           <span class="severity warning">WARNING</span>
@@ -121,6 +136,11 @@
           <span><code>duplicate_trip</code><strong>Two records describe the same scheduled trip</strong></span>
           <span>stop_times.txt, trips.txt</span>
         </a>
+        <a class="notice-row" href="/notices/duplicate_trips/" data-code="duplicate_trips" data-severity="warning" data-search="duplicate_trips Two trips look like duplicates">
+          <span class="severity warning">WARNING</span>
+          <span><code>duplicate_trips</code><strong>Two trips look like duplicates</strong></span>
+          <span>trips.txt, stop_times.txt</span>
+        </a>
         <a class="notice-row" href="/notices/duplicated_column/" data-code="duplicated_column" data-severity="error" data-search="duplicated_column A column name appears twice">
           <span class="severity error">ERROR</span>
           <span><code>duplicated_column</code><strong>A column name appears twice</strong></span>
@@ -134,6 +154,11 @@
         <a class="notice-row" href="/notices/empty_file/" data-code="empty_file" data-severity="error" data-search="empty_file A GTFS file has no usable content">
           <span class="severity error">ERROR</span>
           <span><code>empty_file</code><strong>A GTFS file has no usable content</strong></span>
+          <span>See report</span>
+        </a>
+        <a class="notice-row" href="/notices/empty_required_file/" data-code="empty_required_file" data-severity="error" data-search="empty_required_file A required file has a header but no records">
+          <span class="severity error">ERROR</span>
+          <span><code>empty_required_file</code><strong>A required file has a header but no records</strong></span>
           <span>See report</span>
         </a>
         <a class="notice-row" href="/notices/empty_row/" data-code="empty_row" data-severity="warning" data-search="empty_row A file contains a blank row">
@@ -240,6 +265,11 @@
           <span class="severity error">ERROR</span>
           <span><code>forbidden_geography_id</code><strong>A stop-time row identifies more than one location</strong></span>
           <span>stop_times.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/forbidden_license_spdx_id_or_custom_license_url/" data-code="forbidden_license_spdx_id_or_custom_license_url" data-severity="error" data-search="forbidden_license_spdx_id_or_custom_license_url A license sets both an SPDX ID and a custom URL">
+          <span class="severity error">ERROR</span>
+          <span><code>forbidden_license_spdx_id_or_custom_license_url</code><strong>A license sets both an SPDX ID and a custom URL</strong></span>
+          <span>licenses.txt</span>
         </a>
         <a class="notice-row" href="/notices/forbidden_pickup_type/" data-code="forbidden_pickup_type" data-severity="error" data-search="forbidden_pickup_type The pickup type conflicts with a service window">
           <span class="severity error">ERROR</span>
@@ -396,6 +426,16 @@
           <span><code>invalid_language_code</code><strong>A language tag is invalid</strong></span>
           <span>See report</span>
         </a>
+        <a class="notice-row" href="/notices/invalid_license_spdx_id/" data-code="invalid_license_spdx_id" data-severity="error" data-search="invalid_license_spdx_id A license identifier is not an SPDX ID">
+          <span class="severity error">ERROR</span>
+          <span><code>invalid_license_spdx_id</code><strong>A license identifier is not an SPDX ID</strong></span>
+          <span>licenses.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/invalid_line_ending/" data-code="invalid_line_ending" data-severity="error" data-search="invalid_line_ending A file uses an unsupported line ending">
+          <span class="severity error">ERROR</span>
+          <span><code>invalid_line_ending</code><strong>A file uses an unsupported line ending</strong></span>
+          <span>See report</span>
+        </a>
         <a class="notice-row" href="/notices/invalid_phone_number/" data-code="invalid_phone_number" data-severity="error" data-search="invalid_phone_number A phone number does not pass the regional format check">
           <span class="severity error">ERROR</span>
           <span><code>invalid_phone_number</code><strong>A phone number does not pass the regional format check</strong></span>
@@ -431,10 +471,20 @@
           <span><code>invalid_url</code><strong>A web address has an invalid format</strong></span>
           <span>See report</span>
         </a>
+        <a class="notice-row" href="/notices/irrelevant_max_slope_set_for_pathway_mode/" data-code="irrelevant_max_slope_set_for_pathway_mode" data-severity="warning" data-search="irrelevant_max_slope_set_for_pathway_mode max_slope is set on a pathway that cannot slope">
+          <span class="severity warning">WARNING</span>
+          <span><code>irrelevant_max_slope_set_for_pathway_mode</code><strong>max_slope is set on a pathway that cannot slope</strong></span>
+          <span>pathways.txt</span>
+        </a>
         <a class="notice-row" href="/notices/leading_or_trailing_whitespaces/" data-code="leading_or_trailing_whitespaces" data-severity="warning" data-search="leading_or_trailing_whitespaces A value has extra spaces at its edges">
           <span class="severity warning">WARNING</span>
           <span><code>leading_or_trailing_whitespaces</code><strong>A value has extra spaces at its edges</strong></span>
           <span>See report</span>
+        </a>
+        <a class="notice-row" href="/notices/licenses_unknown_table_name/" data-code="licenses_unknown_table_name" data-severity="warning" data-search="licenses_unknown_table_name A license names an unknown file">
+          <span class="severity warning">WARNING</span>
+          <span><code>licenses_unknown_table_name</code><strong>A license names an unknown file</strong></span>
+          <span>licenses.txt</span>
         </a>
         <a class="notice-row" href="/notices/location_with_unexpected_stop_time/" data-code="location_with_unexpected_stop_time" data-severity="error" data-search="location_with_unexpected_stop_time A scheduled stop refers to the wrong location type">
           <span class="severity error">ERROR</span>
@@ -475,6 +525,11 @@
           <span class="severity error">ERROR</span>
           <span><code>missing_level_id</code><strong>An elevator endpoint has no station level</strong></span>
           <span>stops.txt, pathways.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/missing_license_spdx_id_or_custom_license_url/" data-code="missing_license_spdx_id_or_custom_license_url" data-severity="error" data-search="missing_license_spdx_id_or_custom_license_url A license has neither an SPDX ID nor a custom URL">
+          <span class="severity error">ERROR</span>
+          <span><code>missing_license_spdx_id_or_custom_license_url</code><strong>A license has neither an SPDX ID nor a custom URL</strong></span>
+          <span>licenses.txt</span>
         </a>
         <a class="notice-row" href="/notices/missing_pickup_drop_off_booking_rule_id/" data-code="missing_pickup_drop_off_booking_rule_id" data-severity="warning" data-search="missing_pickup_drop_off_booking_rule_id A bookable service does not link to booking instructions">
           <span class="severity warning">WARNING</span>
@@ -605,6 +660,11 @@
           <span class="severity error">ERROR</span>
           <span><code>overlapping_zone_and_pickup_drop_off_window</code><strong>Flexible service areas overlap at the same time</strong></span>
           <span>stop_times.txt, locations.geojson</span>
+        </a>
+        <a class="notice-row" href="/notices/parent_station_missing_timezone/" data-code="parent_station_missing_timezone" data-severity="info" data-search="parent_station_missing_timezone A stop has a timezone but its station does not">
+          <span class="severity info">INFO</span>
+          <span><code>parent_station_missing_timezone</code><strong>A stop has a timezone but its station does not</strong></span>
+          <span>stops.txt</span>
         </a>
         <a class="notice-row" href="/notices/pathway_dangling_generic_node/" data-code="pathway_dangling_generic_node" data-severity="warning" data-search="pathway_dangling_generic_node An internal station node connects to only one location">
           <span class="severity warning">WARNING</span>
@@ -756,6 +816,11 @@
           <span><code>station_with_parent_station</code><strong>A station is nested under another location</strong></span>
           <span>stops.txt</span>
         </a>
+        <a class="notice-row" href="/notices/stations_too_close/" data-code="stations_too_close" data-severity="warning" data-search="stations_too_close Two stations are less than 2 m apart">
+          <span class="severity warning">WARNING</span>
+          <span><code>stations_too_close</code><strong>Two stations are less than 2 m apart</strong></span>
+          <span>stops.txt</span>
+        </a>
         <a class="notice-row" href="/notices/stop_access_specified_for_incorrect_location/" data-code="stop_access_specified_for_incorrect_location" data-severity="error" data-search="stop_access_specified_for_incorrect_location The access flag is set on the wrong location type">
           <span class="severity error">ERROR</span>
           <span><code>stop_access_specified_for_incorrect_location</code><strong>The access flag is set on the wrong location type</strong></span>
@@ -791,6 +856,11 @@
           <span><code>stop_time_with_only_arrival_or_departure_time</code><strong>A stop has only an arrival time or only a departure time</strong></span>
           <span>stop_times.txt</span>
         </a>
+        <a class="notice-row" href="/notices/stop_too_close_to_non_parent_station/" data-code="stop_too_close_to_non_parent_station" data-severity="warning" data-search="stop_too_close_to_non_parent_station A stop is less than 2 m from a station that is not its parent">
+          <span class="severity warning">WARNING</span>
+          <span><code>stop_too_close_to_non_parent_station</code><strong>A stop is less than 2 m from a station that is not its parent</strong></span>
+          <span>stops.txt</span>
+        </a>
         <a class="notice-row" href="/notices/stop_too_far_from_shape/" data-code="stop_too_far_from_shape" data-severity="warning" data-search="stop_too_far_from_shape A stop is too far from the trip&#39;s route line">
           <span class="severity warning">WARNING</span>
           <span><code>stop_too_far_from_shape</code><strong>A stop is too far from the trip&#39;s route line</strong></span>
@@ -821,6 +891,11 @@
           <span><code>stops_match_shape_out_of_order</code><strong>The stop order disagrees with the route shape</strong></span>
           <span>stop_times.txt, stops.txt</span>
         </a>
+        <a class="notice-row" href="/notices/stops_too_close/" data-code="stops_too_close" data-severity="warning" data-search="stops_too_close Two stops are less than 2 m apart">
+          <span class="severity warning">WARNING</span>
+          <span><code>stops_too_close</code><strong>Two stops are less than 2 m apart</strong></span>
+          <span>stops.txt, stop_times.txt</span>
+        </a>
         <a class="notice-row" href="/notices/thread_execution_error/" data-code="thread_execution_error" data-severity="error" data-search="thread_execution_error A background validation task failed">
           <span class="severity error">ERROR</span>
           <span><code>thread_execution_error</code><strong>A background validation task failed</strong></span>
@@ -841,6 +916,11 @@
           <span><code>timeframe_start_or_end_time_greater_than_twenty_four_hours</code><strong>A fare timeframe uses a time after 24:00:00</strong></span>
           <span>timeframes.txt</span>
         </a>
+        <a class="notice-row" href="/notices/too_many_consecutive_stop_times_with_same_time/" data-code="too_many_consecutive_stop_times_with_same_time" data-severity="info" data-search="too_many_consecutive_stop_times_with_same_time Many consecutive stops have the same time">
+          <span class="severity info">INFO</span>
+          <span><code>too_many_consecutive_stop_times_with_same_time</code><strong>Many consecutive stops have the same time</strong></span>
+          <span>stop_times.txt</span>
+        </a>
         <a class="notice-row" href="/notices/too_many_days_without_service/" data-code="too_many_days_without_service" data-severity="warning" data-search="too_many_days_without_service The whole feed has a long gap with no service">
           <span class="severity warning">WARNING</span>
           <span><code>too_many_days_without_service</code><strong>The whole feed has a long gap with no service</strong></span>
@@ -860,6 +940,11 @@
           <span class="severity warning">WARNING</span>
           <span><code>transfer_distance_too_large</code><strong>A transfer connects stops more than 10 km apart</strong></span>
           <span>stops.txt, transfers.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/transfer_walking_speed_too_fast/" data-code="transfer_walking_speed_too_fast" data-severity="info" data-search="transfer_walking_speed_too_fast A transfer is too short to walk">
+          <span class="severity info">INFO</span>
+          <span><code>transfer_walking_speed_too_fast</code><strong>A transfer is too short to walk</strong></span>
+          <span>transfers.txt, stops.txt</span>
         </a>
         <a class="notice-row" href="/notices/transfer_with_invalid_stop_location_type/" data-code="transfer_with_invalid_stop_location_type" data-severity="error" data-search="transfer_with_invalid_stop_location_type A transfer endpoint is not a stop or station">
           <span class="severity error">ERROR</span>
@@ -889,6 +974,16 @@
         <a class="notice-row" href="/notices/translation_unexpected_value/" data-code="translation_unexpected_value" data-severity="error" data-search="translation_unexpected_value A translation contains a field that must be empty">
           <span class="severity error">ERROR</span>
           <span><code>translation_unexpected_value</code><strong>A translation contains a field that must be empty</strong></span>
+          <span>translations.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/translation_unknown_field_name/" data-code="translation_unknown_field_name" data-severity="warning" data-search="translation_unknown_field_name A translation names a field the table does not have">
+          <span class="severity warning">WARNING</span>
+          <span><code>translation_unknown_field_name</code><strong>A translation names a field the table does not have</strong></span>
+          <span>translations.txt</span>
+        </a>
+        <a class="notice-row" href="/notices/translation_unknown_field_value/" data-code="translation_unknown_field_value" data-severity="warning" data-search="translation_unknown_field_value A translation&#39;s value matches no record">
+          <span class="severity warning">WARNING</span>
+          <span><code>translation_unknown_field_value</code><strong>A translation&#39;s value matches no record</strong></span>
           <span>translations.txt</span>
         </a>
         <a class="notice-row" href="/notices/translation_unknown_table_name/" data-code="translation_unknown_table_name" data-severity="warning" data-search="translation_unknown_table_name A translation names an unknown or missing table">
@@ -986,8 +1081,8 @@
           <span><code>unused_shape</code><strong>No trip uses this route shape</strong></span>
           <span>shapes.txt, trips.txt</span>
         </a>
-        <a class="notice-row" href="/notices/unused_station/" data-code="unused_station" data-severity="info" data-search="unused_station A station has no child locations">
-          <span class="severity info">INFO</span>
+        <a class="notice-row" href="/notices/unused_station/" data-code="unused_station" data-severity="warning" data-search="unused_station A station has no child locations">
+          <span class="severity warning">WARNING</span>
           <span><code>unused_station</code><strong>A station has no child locations</strong></span>
           <span>stops.txt</span>
         </a>

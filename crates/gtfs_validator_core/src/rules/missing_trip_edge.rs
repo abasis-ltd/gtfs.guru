@@ -11,7 +11,8 @@ impl Validator for MissingTripEdgeValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let trip_groups = feed.stop_times_by_trip_ordered();
+        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
+        let trip_groups = feed.stop_times_by_trip_java_order();
 
         #[cfg(feature = "parallel")]
         {

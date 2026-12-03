@@ -10,7 +10,12 @@ impl Validator for MissingStopsFileValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.table_status(STOPS_FILE) == TableStatus::MissingFile {
+        // A stops.txt that failed to parse (an empty file included) has its
+        // own notice; the canonical validator is skipped then.
+        if matches!(
+            feed.table_status(STOPS_FILE),
+            TableStatus::MissingFile | TableStatus::ParseError
+        ) {
             return;
         }
         if !feed.stops.headers.is_empty() || !feed.stops.rows.is_empty() {

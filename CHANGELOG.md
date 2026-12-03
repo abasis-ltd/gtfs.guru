@@ -7,8 +7,53 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Parity with the canonical MobilityData validator v9.0.1, which is now the
+  baseline (`summary.canonicalBaseline`), along with GTFS reference
+  `google/transit@9e5344c`. The golden suite compares against 9.0.1 output.
+- `licenses.txt` is read and validated: `missing_license_spdx_id_or_custom_license_url`,
+  `forbidden_license_spdx_id_or_custom_license_url`, `invalid_license_spdx_id`,
+  `deprecated_license_spdx_id` (SPDX License List 3.29.0, refreshed with
+  `scripts/update_spdx_licenses.py`), `licenses_unknown_table_name`, and
+  `duplicate_key` for two licenses on one table or two feed-wide licenses.
+  The summary lists the "License Information" feature.
+- Stop and station checks: `parent_station_missing_timezone`,
+  `child_stop_far_from_parent_station` (over 1 km),
+  `child_stop_too_far_from_parent_station` (over 10 km), `stations_too_close`,
+  `stops_too_close` and `stop_too_close_to_non_parent_station` (under 2 m).
+- Trip checks: `duplicate_trips`, `too_many_consecutive_stop_times_with_same_time`,
+  and `trips.shape_id` required when a trip's stop times or route use
+  continuous pickup or drop-off.
+- Transfer, pathway and translation checks: `transfer_walking_speed_too_fast`,
+  `min_transfer_time` required for `transfer_type=2`, stop ids required when
+  `transfer_type` is empty, `length`/`stair_count`/`traversal_time` recommended
+  by pathway mode, `irrelevant_max_slope_set_for_pathway_mode`,
+  `translation_unknown_field_name` and `translation_unknown_field_value`.
+- File-level checks: `empty_required_file` for a required file with a header
+  and no records (in every mode), `invalid_line_ending` for CR or CR CR LF line
+  endings, and `csv_parsing_failed` with univocity's message for a stray
+  character after a closing quote, which drops the table as in Java.
+- `shapes.txt` is a recommended file unless the feed only describes
+  demand-responsive service, and `trip_headsign` is a recommended field.
+
 ### Changed
 
+- **Breaking:** `non_ascii_or_non_printable_char` reports the column as
+  `fieldName` instead of `columnName`, as the canonical validator does since
+  v9.0. Consumers that read `columnName` must switch.
+- `unused_station` is a warning instead of info.
+- `fare_products.amount` may be negative.
+- Checks that walk stop times trip by trip report in the canonical
+  validator's trip order, and calendars whose `start_date` is after their
+  `end_date` no longer count towards the service window.
+- Validators that the canonical validator runs on the whole feed (licenses,
+  missing shapes, translations) are skipped when a table failed to parse, and
+  an empty `stops.txt` no longer also reports `missing_required_file`.
+- Translations of every canonical table are recognised, and the legacy
+  translation-format checks are gone, as in v9.
+- In `--thorough` mode, `length` is no longer asked for on stairs,
+  escalators, elevators or moving sidewalks.
 - Notice pages open with one sentence naming the code, its severity and the
   files to check. Related notices must share a file or a word of the code
   (severity alone used to fill the list, so `bidirectional_exit_gate` showed

@@ -19,9 +19,8 @@ impl Validator for TransferStopIdsConditionalValidator {
 
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let row_number = transfers.row_number(index);
-            if transfer.transfer_type.is_none() {
-                continue;
-            }
+            // An empty transfer_type means a recommended transfer point (same as
+            // transfer_type=0), so both stop ids are required for it as well.
             if is_in_seat_transfer(transfer.transfer_type) {
                 continue;
             }
@@ -104,6 +103,43 @@ mod tests {
                 .filter(|n| n.code == CODE_MISSING_REQUIRED_FIELD)
                 .count(),
             2
+        );
+    }
+
+    #[test]
+    fn detects_missing_stop_ids_for_empty_transfer_type() {
+        let feed = GtfsFeed {
+            transfers: Some(CsvTable {
+                headers: vec![
+                    "from_stop_id".into(),
+                    "to_stop_id".into(),
+                    "transfer_type".into(),
+                ],
+                rows: vec![Transfer {
+                    from_stop_id: None,
+                    to_stop_id: None,
+                    transfer_type: None,
+                    ..Default::default()
+                }],
+                row_numbers: vec![2],
+            }),
+            ..Default::default()
+        };
+
+        let mut notices = NoticeContainer::new();
+        TransferStopIdsConditionalValidator.validate(&feed, &mut notices);
+
+        let fields: Vec<_> = notices
+            .iter()
+            .filter(|n| n.code == CODE_MISSING_REQUIRED_FIELD)
+            .map(|n| n.context.get("fieldName").cloned())
+            .collect();
+        assert_eq!(
+            fields,
+            vec![
+                Some(serde_json::json!("from_stop_id")),
+                Some(serde_json::json!("to_stop_id"))
+            ]
         );
     }
 

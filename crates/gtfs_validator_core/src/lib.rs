@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 pub mod csv_reader;
+pub mod csv_scan;
 mod csv_schema;
 pub mod csv_univocity;
 mod csv_validation;
@@ -34,10 +35,12 @@ pub mod fix;
 mod fix_suggest;
 pub mod geojson;
 pub mod input;
+mod java_order;
 pub mod notice;
 pub mod notice_schema;
 pub mod progress;
 pub mod rules;
+pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;
 pub mod spec_surface;

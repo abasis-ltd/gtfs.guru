@@ -229,7 +229,7 @@ def main() -> int:
         "--strip-runtime-fields",
         action="store_true",
         help=(
-            "Ignore validatedAt, validationTimeSeconds, memoryUsageRecords, "
+            "Ignore validatedAt, validationTimeSeconds, memoryUsageRecords, performanceMetrics, "
             "outputDirectory, and gtfs.guru report extensions (specRevision, "
             "canonicalBaseline, feedInfo.feedVersion)."
         ),
@@ -285,6 +285,7 @@ def main() -> int:
                 "validatedAt",
                 "validationTimeSeconds",
                 "memoryUsageRecords",
+                "performanceMetrics",
                 "outputDirectory",
             ]
         )

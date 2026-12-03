@@ -67,7 +67,7 @@
           <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>empty_file</code> is an error in a GTFS Schedule validation report: a GTFS file has no usable content. The report row names the file to check.</p>
-          <p>The file has no header, or a required file has no data rows.</p>
+          <p>The file is completely empty: it has no header row.</p>
 
         </section>
         <section id="impact">
@@ -87,8 +87,8 @@
           <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
-            <li><span>1</span><div><p>Open the reported file and check whether the export produced a header and records.</p></div></li>
-            <li><span>2</span><div><p>Regenerate the missing content from the source. Remove an optional empty file only if no feature or reference requires it.</p></div></li>
+            <li><span>1</span><div><p>Open the reported file and check whether the export wrote anything at all.</p></div></li>
+            <li><span>2</span><div><p>Regenerate the content from the source, or remove an optional file that the feed does not need.</p></div></li>
             <li><span>3</span><div><strong>Check the result</strong><p>After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data.</p></div></li>
           </ol>
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
@@ -105,10 +105,10 @@
           <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
+            <a href="/notices/empty_required_file/"><code>empty_required_file</code><span>A required file has a header but no records</span></a>
             <a href="/notices/empty_column_name/"><code>empty_column_name</code><span>A column has no name</span></a>
             <a href="/notices/missing_required_file/"><code>missing_required_file</code><span>The archive is missing a required GTFS file</span></a>
             <a href="/notices/route_networks_specified_in_more_than_one_file/"><code>route_networks_specified_in_more_than_one_file</code><span>Route-network membership uses conflicting sources</span></a>
-            <a href="/notices/empty_row/"><code>empty_row</code><span>A file contains a blank row</span></a>
           </div>
           <p class="related-guides">Guides: <a href="/why-is-my-gtfs-rejected.html">Why is my GTFS feed rejected?</a> · <a href="/how-to-validate-gtfs.html">How to validate a GTFS feed</a></p>
         </section>

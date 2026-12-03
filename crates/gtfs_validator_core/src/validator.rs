@@ -358,6 +358,7 @@ mod tests {
             levels: None,
             pathways: None,
             translations: None,
+            licenses: None,
             networks: None,
             stop_times_by_trip: std::collections::HashMap::new(),
             route_networks: None,

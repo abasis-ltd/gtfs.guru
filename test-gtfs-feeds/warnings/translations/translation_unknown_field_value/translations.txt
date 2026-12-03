@@ -1,0 +1,4 @@
+table_name,field_name,language,translation,field_value
+stops,stop_name,fr,Premier arret,First Stop
+stops,stop_name,fr,Premier arret,First Stp
+stops,wheelchair_boarding,fr,inconnu,7

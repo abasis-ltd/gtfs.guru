@@ -84,7 +84,8 @@ const NON_ZERO_INTEGER_FIELDS: &[&str] = &["stair_count"];
 const NON_NEGATIVE_FLOAT_FIELDS: &[&str] = &["length", "shape_dist_traveled"];
 const POSITIVE_FLOAT_FIELDS: &[&str] = &["min_width"];
 
-const NON_NEGATIVE_DECIMAL_FIELDS: &[&str] = &["amount", "price"];
+// `fare_products.amount` may be negative since canonical v9.0 (a discount).
+const NON_NEGATIVE_DECIMAL_FIELDS: &[&str] = &["price"];
 
 const DATE_FIELDS: &[&str] = &[
     "date",
@@ -118,6 +119,7 @@ const URL_FIELDS: &[&str] = &[
     "agency_url",
     "attribution_url",
     "booking_url",
+    "custom_license_url",
     "eligibility_url",
     "feed_contact_url",
     "feed_publisher_url",
@@ -1227,13 +1229,15 @@ fn non_ascii_notice(
         NoticeSeverity::Warning,
         "value contains non-ascii or non-printable characters",
     );
-    notice.insert_context_field("columnName", column_name);
+    // Canonical v9.0 renamed `columnName` to `fieldName`, the key every other
+    // notice uses for the same thing.
     notice.insert_context_field("csvRowNumber", row_number);
+    notice.insert_context_field("fieldName", column_name);
     notice.insert_context_field("fieldValue", value);
     notice.insert_context_field("filename", file);
     notice.field_order = vec![
-        "columnName".into(),
         "csvRowNumber".into(),
+        "fieldName".into(),
         "fieldValue".into(),
         "filename".into(),
     ];
@@ -1911,12 +1915,13 @@ fn is_phone_field(field: &str) -> bool {
     PHONE_FIELDS.contains(&field)
 }
 
-/// Fields whose name ends in `_id` but which gtfs-validator 8.0.1 does not
+/// Fields whose name ends in `_id` but which gtfs-validator 9.0.1 does not
 /// annotate `@FieldType(ID)`, so `non_ascii_or_non_printable_char` never
 /// fires on them there (Gtfs*Schema.java). `direction_id` is an enum.
 const NON_ID_TYPED_ID_FIELDS: &[(&str, &str)] = &[
     ("booking_rules.txt", "prior_notice_service_id"),
     ("frequencies.txt", "trip_id"),
+    ("licenses.txt", "license_spdx_id"),
     ("location_group_stops.txt", "location_group_id"),
     ("location_group_stops.txt", "stop_id"),
     ("timeframes.txt", "service_id"),
@@ -2926,7 +2931,7 @@ mod tests_non_ascii {
             .iter()
             .filter(|n| n.code == "non_ascii_or_non_printable_char")
             .map(|n| {
-                n.context["columnName"]
+                n.context["fieldName"]
                     .as_str()
                     .unwrap_or_default()
                     .to_string()

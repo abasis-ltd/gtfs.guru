@@ -159,6 +159,106 @@
     },
     "shortSummary": "Trips with the same block id have overlapping stop times."
   },
+  "child_stop_far_from_parent_station": {
+    "deprecated": false,
+    "description": "A child stop is more than 1km away from the location of its parent station.",
+    "properties": {
+      "childStopId": {
+        "description": "The `stops.stop_id` of the child stop.",
+        "fieldName": "childStopId",
+        "type": "string"
+      },
+      "childStopLat": {
+        "description": "The `stops.stop_lat` of the child stop.",
+        "fieldName": "childStopLat",
+        "type": "number"
+      },
+      "childStopLon": {
+        "description": "The `stops.stop_lon` of the child stop.",
+        "fieldName": "childStopLon",
+        "type": "number"
+      },
+      "distance": {
+        "description": "The distance in meters between the child stop and its parent station.",
+        "fieldName": "distance",
+        "type": "number"
+      },
+      "parentStationId": {
+        "description": "The `stops.stop_id` of the parent station.",
+        "fieldName": "parentStationId",
+        "type": "string"
+      },
+      "parentStationLat": {
+        "description": "The `stops.stop_lat` of the parent station.",
+        "fieldName": "parentStationLat",
+        "type": "number"
+      },
+      "parentStationLon": {
+        "description": "The `stops.stop_lon` of the parent station.",
+        "fieldName": "parentStationLon",
+        "type": "number"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A child stop is more than 1km away from the location of its parent station."
+  },
+  "child_stop_too_far_from_parent_station": {
+    "deprecated": false,
+    "description": "A child stop is more than 10km away from the location of its parent station.",
+    "properties": {
+      "childStopId": {
+        "description": "The `stops.stop_id` of the child stop.",
+        "fieldName": "childStopId",
+        "type": "string"
+      },
+      "childStopLat": {
+        "description": "The `stops.stop_lat` of the child stop.",
+        "fieldName": "childStopLat",
+        "type": "number"
+      },
+      "childStopLon": {
+        "description": "The `stops.stop_lon` of the child stop.",
+        "fieldName": "childStopLon",
+        "type": "number"
+      },
+      "distance": {
+        "description": "The distance in meters between the child stop and its parent station.",
+        "fieldName": "distance",
+        "type": "number"
+      },
+      "parentStationId": {
+        "description": "The `stops.stop_id` of the parent station.",
+        "fieldName": "parentStationId",
+        "type": "string"
+      },
+      "parentStationLat": {
+        "description": "The `stops.stop_lat` of the parent station.",
+        "fieldName": "parentStationLat",
+        "type": "number"
+      },
+      "parentStationLon": {
+        "description": "The `stops.stop_lon` of the parent station.",
+        "fieldName": "parentStationLon",
+        "type": "number"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A child stop is more than 10km away from the location of its parent station."
+  },
   "csv_parsing_failed": {
     "deprecated": false,
     "description": "One common case of the problem is when a cell value contains more than 4096 characters.",
@@ -305,6 +405,41 @@
       ]
     },
     "shortSummary": "Decreasing `shape_dist_traveled` in `shapes.txt`."
+  },
+  "deprecated_license_spdx_id": {
+    "deprecated": false,
+    "description": "The value is in the <a href=\"https://spdx.org/licenses/\">SPDX License List</a> but is marked\ndeprecated. It should be replaced with its current identifier (e.g. `GPL-3.0` with\n`GPL-3.0-only` or `GPL-3.0-or-later`).",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fieldName": {
+        "description": "The name of the faulty field.",
+        "fieldName": "fieldName",
+        "type": "string"
+      },
+      "fieldValue": {
+        "description": "The value of the faulty field.",
+        "fieldName": "fieldValue",
+        "type": "string"
+      },
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "licenses.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "`license_spdx_id` is a deprecated SPDX identifier."
   },
   "duplicate_fare_media": {
     "deprecated": false,
@@ -524,6 +659,42 @@
     },
     "shortSummary": "Two or more trips have the same route, service, and stop times."
   },
+  "duplicate_trips": {
+    "deprecated": false,
+    "description": "Such trips are likely to be duplicates.\n\nExample of bad data. In `trips.txt`, two trips have the same `service_id`:\n\n<table style=\"table-layout:auto; width:auto;\">\n  <tr>\n    <th><code>trip_id</code></th>\n    <th><code>service_id</code></th>\n  </tr>\n  <tr><td>trip1</td><td>WEEKDAY</td></tr>\n  <tr><td>trip2</td><td>WEEKDAY</td></tr>\n</table>\n\nIn `stop_times.txt`, they serve the same stops in the same order at the same times:\n\n<table style=\"table-layout:auto; width:auto;\">\n  <tr>\n    <th><code>trip_id</code></th>\n    <th><code>arrival_time</code></th>\n    <th><code>departure_time</code></th>\n    <th><code>stop_id</code></th>\n    <th><code>stop_sequence</code></th>\n  </tr>\n  <tr><td>trip1</td><td>08:00:00</td><td>08:00:00</td><td>stopA</td><td>1</td></tr>\n  <tr><td>trip1</td><td>08:10:00</td><td>08:10:00</td><td>stopB</td><td>2</td></tr>\n  <tr><td>trip2</td><td>08:00:00</td><td>08:00:00</td><td>stopA</td><td>1</td></tr>\n  <tr><td>trip2</td><td>08:10:00</td><td>08:10:00</td><td>stopB</td><td>2</td></tr>\n</table>",
+    "properties": {
+      "csvRowNumberTripId1FirstStopTime": {
+        "description": "The row number from `stop_times.txt` of the first stop time of the first trip.",
+        "fieldName": "csvRowNumberTripId1FirstStopTime",
+        "type": "integer"
+      },
+      "csvRowNumberTripId2FirstStopTime": {
+        "description": "The row number from `stop_times.txt` of the first stop time of the duplicate trip.",
+        "fieldName": "csvRowNumberTripId2FirstStopTime",
+        "type": "integer"
+      },
+      "tripId1": {
+        "description": "The id of the first trip.",
+        "fieldName": "tripId1",
+        "type": "string"
+      },
+      "tripId2": {
+        "description": "The id of the duplicate trip.",
+        "fieldName": "tripId2",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "trips.txt",
+        "stop_times.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "Two trips have the same `service_id`, the same stops in the same order and the same arrival and departure times."
+  },
   "duplicated_column": {
     "deprecated": false,
     "description": "The input file CSV header has the same column name repeated.",
@@ -586,7 +757,7 @@
   },
   "empty_file": {
     "deprecated": false,
-    "description": "Empty csv file found in the archive: file does not have any headers, or is a required file and\ndoes not have any data. The GTFS specification requires the first line of each file to contain\nfield names and required files must have data.",
+    "description": "Empty csv file found in the archive: file does not have any headers. The GTFS specification\nrequires the first line of each file to contain field names.",
     "properties": {
       "filename": {
         "description": "The name of the faulty file.",
@@ -603,6 +774,26 @@
       "urlReferences": []
     },
     "shortSummary": "A CSV file is empty."
+  },
+  "empty_required_file": {
+    "deprecated": false,
+    "description": "Required GTFS files must contain data.",
+    "properties": {
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [],
+      "sectionReferences": [
+        "file-requirements"
+      ],
+      "urlReferences": []
+    },
+    "shortSummary": "A required file contains headers but no data rows."
   },
   "empty_row": {
     "deprecated": false,
@@ -1271,7 +1462,7 @@
   },
   "feed_info_lang_and_agency_lang_mismatch": {
     "deprecated": false,
-    "description": "Files `agency.txt` and `feed_info.txt` should define matching `agency.agency_lang` and\n`feed_info.feed_lang`. The default language may be multilingual for datasets with the original\ntext in multiple languages. In such cases, the `feed_lang` field should contain the language\ncode `mul` defined by the norm ISO 639-2.\n\n- If `feed_lang` is not `mul` and does not match with `agency_lang`, that's an error.\n- If there is more than one `agency_lang` and `feed_lang` isn't `mul`, that's an error.\n- If `feed_lang` is `mul` and there isn't more than one `agency_lang`, that's an error.",
+    "description": "Files `agency.txt` and `feed_info.txt` should define matching `agency.agency_lang` and\n`feed_info.feed_lang`. Language codes follow IETF BCP 47. The default language may be\nmultilingual for datasets with the original text in multiple languages. In such cases, the\n`feed_lang` field should contain the BCP 47 language tag `mul`.\n\n- If `feed_lang` is not `mul` and does not match with `agency_lang`, that's an error.\n- If there is more than one `agency_lang` and `feed_lang` isn't `mul`, that's an error.\n- If `feed_lang` is `mul` and there isn't more than one `agency_lang`, that's an error.",
     "properties": {
       "agencyId": {
         "description": "The agency id of the faulty record.",
@@ -1495,6 +1686,31 @@
       "urlReferences": []
     },
     "shortSummary": "A stop_time entry has more than one geographical id defined."
+  },
+  "forbidden_license_spdx_id_or_custom_license_url": {
+    "deprecated": false,
+    "description": "A `licenses.txt` record contains both `license_spdx_id` and `custom_license_url`.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "licenses.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A `licenses.txt` record contains both `license_spdx_id` and `custom_license_url`."
   },
   "forbidden_pickup_type": {
     "deprecated": false,
@@ -2361,7 +2577,7 @@
   },
   "invalid_language_code": {
     "deprecated": false,
-    "description": "Language codes must follow <a href=\"http://www.rfc-editor.org/rfc/bcp/bcp47.txt\">IETF BCP\n47</a>.\n\nExample: `en` for English, `en-US` for American English or `de` for German.",
+    "description": "Language codes must follow <a href=\"https://www.rfc-editor.org/info/rfc5646/\">IETF BCP 47</a>.\n\nExample: `en` for English, `en-US` for American English or `de` for German.",
     "properties": {
       "csvRowNumber": {
         "description": "The row of the faulty record.",
@@ -2393,6 +2609,71 @@
       "urlReferences": []
     },
     "shortSummary": "A field contains a wrong language code."
+  },
+  "invalid_license_spdx_id": {
+    "deprecated": false,
+    "description": "The value is not a license identifier in the <a href=\"https://spdx.org/licenses/\">SPDX\nLicense List</a>, so it does not correspond to any known license. Identifiers are matched\ncase-insensitively.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fieldName": {
+        "description": "The name of the faulty field.",
+        "fieldName": "fieldName",
+        "type": "string"
+      },
+      "fieldValue": {
+        "description": "The value of the faulty field.",
+        "fieldName": "fieldValue",
+        "type": "string"
+      },
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "licenses.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "`license_spdx_id` is not a recognized SPDX identifier."
+  },
+  "invalid_line_ending": {
+    "deprecated": false,
+    "description": "This typically happens when files are exported from spreadsheet software or older\napplications. Re-save the file with LF or CRLF line endings using a text editor with line ending\ncontrols.",
+    "properties": {
+      "filename": {
+        "description": "The name of the file containing an invalid line ending.",
+        "fieldName": "filename",
+        "type": "string"
+      },
+      "lineEnding": {
+        "description": "The detected line ending (`CR` or `CRCRLF`).",
+        "fieldName": "lineEnding",
+        "type": "string"
+      },
+      "rowNumber": {
+        "description": "The 1-based line number containing the first invalid line ending.",
+        "fieldName": "rowNumber",
+        "type": "integer"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [],
+      "sectionReferences": [
+        "file-requirements"
+      ],
+      "urlReferences": []
+    },
+    "shortSummary": "A GTFS text file contains a line ending other than LF (\\n) or CRLF (\\r\\n)."
   },
   "invalid_phone_number": {
     "deprecated": false,
@@ -2639,6 +2920,41 @@
     },
     "shortSummary": "A field contains a malformed URL."
   },
+  "irrelevant_max_slope_set_for_pathway_mode": {
+    "deprecated": false,
+    "description": "The GTFS specification states that `max_slope` should only be used with walkways\n(`pathway_mode=1`) and moving sidewalks (`pathway_mode=3`). A `max_slope` of `0` means no slope\nand is not reported.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "maxSlope": {
+        "description": "The `max_slope` defined on the faulty record.",
+        "fieldName": "maxSlope",
+        "type": "number"
+      },
+      "pathwayId": {
+        "description": "The `pathway_id` of the faulty record.",
+        "fieldName": "pathwayId",
+        "type": "string"
+      },
+      "pathwayMode": {
+        "description": "The `pathway_mode` of the faulty record.",
+        "fieldName": "pathwayMode",
+        "type": "integer"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "pathways.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A pathway that is not a walkway or a moving sidewalk defines `max_slope`."
+  },
   "leading_or_trailing_whitespaces": {
     "deprecated": false,
     "description": "This notice is emitted for values protected with double quotes since whitespaces for\nnon-protected values are trimmed automatically by CSV parser.\n\nThe validator strips whitespaces from protected values. We do not see any use case when such a\nwhitespace may be needed. On the other hand, some real-world feeds use trailing whitespaces for\nsome values and omit them for the others. This is causing the largest problem when a primary key\nand a foreign key differ just by a whitespace: it is clear that they are intended to be the same,\nthat is why we always strip whitespaces.",
@@ -2673,6 +2989,41 @@
       "urlReferences": []
     },
     "shortSummary": "The value in CSV file has leading or trailing whitespaces."
+  },
+  "licenses_unknown_table_name": {
+    "deprecated": false,
+    "description": "`licensed_table_name` should be the name of a GTFS file, omitting the `.txt` extension.\n`locations.geojson` may be referred to as `locations` or `locations.geojson`.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fieldName": {
+        "description": "The name of the faulty field.",
+        "fieldName": "fieldName",
+        "type": "string"
+      },
+      "fieldValue": {
+        "description": "The value of the faulty field.",
+        "fieldName": "fieldValue",
+        "type": "string"
+      },
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "licenses.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A `licenses.txt` table name does not match any known GTFS file."
   },
   "location_with_unexpected_stop_time": {
     "deprecated": false,
@@ -2876,6 +3227,31 @@
       "urlReferences": []
     },
     "shortSummary": "`stops.level_id` is conditionally required."
+  },
+  "missing_license_spdx_id_or_custom_license_url": {
+    "deprecated": false,
+    "description": "`licenses.txt` requires exactly one of `license_spdx_id` or `custom_license_url` and both are empty.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "filename": {
+        "description": "The name of the faulty file.",
+        "fieldName": "filename",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "licenses.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "`licenses.txt` requires exactly one of `license_spdx_id` or `custom_license_url` and both are empty."
   },
   "missing_pickup_drop_off_booking_rule_id": {
     "deprecated": false,
@@ -3395,7 +3771,7 @@
   },
   "mixed_case_recommended_field": {
     "deprecated": false,
-    "description": "This field contains customer-facing text and should use Mixed Case (upper and lower case\nletters) to ensure good readability when displayed to riders. Avoid the use of abbreviations\nthroughout the feed (e.g. St. for Street) unless a location is called by its abbreviated name\n(e.g. “JFK Airport”). Abbreviations may be problematic for accessibility by screen reader\nsoftware and voice user interfaces.\n\n<table style=\"table-layout:auto; width:auto;\">\n  <caption>Good examples:</caption>\n  <tr>\n    <th><code>Field Text</code></th>\n    <th><code>Dataset</code></th>\n  </tr>\n  <tr>\n    <td>\"Schwerin, Hauptbahnhof\"</td>\n    <td><a href=\"http://vbb.de/vbbgtfs\">Verkehrsverbund Berlin-Brandenburg</a></td>\n  </tr>\n   <tr>\n    <td>\"Red Hook/Atlantic Basin\"</td>\n    <td><a href=\"http://nycferry.connexionz.net/rtt/public/utility/gtfs.aspx\">NYC Ferry</a></td>\n  </tr>\n  <tr>\n    <td>\"Campo Grande Norte\"</td>\n    <td><a href=\"https://gateway.carris.pt/gateway/gtfs/api/v2.8/GTFS\">Carris</a></td>\n  </tr>\n</table>\n\n<table style=\"table-layout:auto; width:auto;\">\n  <caption>Bad examples:</caption>\n  <tr>\n    <th><code>Field Text</code></th>\n  </tr>\n  <tr>\n    <td>\"GALLERIA MALL\"</td>\n  </tr>\n  <tr>\n    <td>\"3427 GG 17\"</td>\n  </tr>\n  <tr>\n    <td>\"21 Clark Rd Est\"</td>\n  </tr>\n</table>",
+    "description": "This field contains customer-facing text and should use Mixed Case (upper and lower case\nletters) to ensure good readability when displayed to riders. The validator splits the text into\nletter-only tokens, treating spaces, digits and punctuation as separators, and ignores\nsingle-letter tokens.\n\n- If there is only one token, the notice is raised only if it is all lowercase (e.g. `main`).\n  All uppercase single tokens are accepted (e.g. `MAIN`).\n- If there are two or more tokens, the notice is raised if none of them are Mixed Case\n\nAvoid the use of abbreviations throughout the feed (e.g. St. for Street) unless a location is\ncalled by its abbreviated name (e.g. “JFK Airport”). Abbreviations may be problematic for\naccessibility by screen reader software and voice user interfaces.\n\n<table style=\"table-layout:auto; width:auto;\">\n  <caption>Good examples:</caption>\n  <tr>\n    <th><code>Field Text</code></th>\n    <th><code>Dataset</code></th>\n  </tr>\n  <tr>\n    <td>\"Schwerin, Hauptbahnhof\"</td>\n    <td><a href=\"http://vbb.de/vbbgtfs\">Verkehrsverbund Berlin-Brandenburg</a></td>\n  </tr>\n   <tr>\n    <td>\"Red Hook/Atlantic Basin\"</td>\n    <td><a href=\"http://nycferry.connexionz.net/rtt/public/utility/gtfs.aspx\">NYC Ferry</a></td>\n  </tr>\n  <tr>\n    <td>\"Campo Grande Norte\"</td>\n    <td><a href=\"https://gateway.carris.pt/gateway/gtfs/api/v2.8/GTFS\">Carris</a></td>\n  </tr>\n</table>\n\n<table style=\"table-layout:auto; width:auto;\">\n  <caption>Bad examples:</caption>\n  <tr>\n    <th><code>Field Text</code></th>\n    <th><code>Reason</code></th>\n  </tr>\n  <tr>\n    <td>\"GALLERIA mall\"</td>\n    <td>Tokens: [GALLERIA, mall]. Does not contain at least 1 mixed case token</td>\n  </tr>\n  <tr>\n    <td>\"main\"</td>\n    <td>Tokens: [main]. Contains a single all-lowercase token</td>\n  </tr>\n</table>",
     "properties": {
       "csvRowNumber": {
         "description": "The row number of the faulty record.",
@@ -3495,15 +3871,15 @@
     "deprecated": false,
     "description": "A value of a field with type ID contains non ASCII or non printable characters. This is not\nrecommended.",
     "properties": {
-      "columnName": {
-        "description": "Name of the column where the error occurred.",
-        "fieldName": "columnName",
-        "type": "string"
-      },
       "csvRowNumber": {
         "description": "Row number of the faulty record.",
         "fieldName": "csvRowNumber",
         "type": "integer"
+      },
+      "fieldName": {
+        "description": "The name of the faulty field.",
+        "fieldName": "fieldName",
+        "type": "string"
       },
       "fieldValue": {
         "description": "Faulty value.",
@@ -3651,6 +4027,46 @@
       }
     },
     "shortSummary": "Two entities have overlapping pickup/drop-off windows and zones."
+  },
+  "parent_station_missing_timezone": {
+    "deprecated": false,
+    "description": "A location with a `parent_station` inherits the timezone of its parent and ignores its own\n`stop_timezone`. When the location defines `stop_timezone` but its parent does not, the\nlocation's timezone is not applied, which may not be what the producer intended.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "parentCsvRowNumber": {
+        "description": "The row number of the faulty record's parent.",
+        "fieldName": "parentCsvRowNumber",
+        "type": "integer"
+      },
+      "parentStation": {
+        "description": "The id of the faulty record's parent station.",
+        "fieldName": "parentStation",
+        "type": "string"
+      },
+      "stopId": {
+        "description": "The id of the faulty record.",
+        "fieldName": "stopId",
+        "type": "string"
+      },
+      "stopTimezone": {
+        "description": "The faulty record's `stops.stop_timezone`.",
+        "fieldName": "stopTimezone",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A location has a timezone but its parent station does not."
   },
   "pathway_dangling_generic_node": {
     "deprecated": false,
@@ -4674,6 +5090,61 @@
     },
     "shortSummary": "A station has `parent_station` field set."
   },
+  "stations_too_close": {
+    "deprecated": false,
+    "description": "They are less than 2 meters apart.",
+    "properties": {
+      "csvRowNumber1": {
+        "description": "The row number of the first station.",
+        "fieldName": "csvRowNumber1",
+        "type": "integer"
+      },
+      "csvRowNumber2": {
+        "description": "The row number of the second station.",
+        "fieldName": "csvRowNumber2",
+        "type": "integer"
+      },
+      "stopId1": {
+        "description": "The `stops.stop_id` of the first station.",
+        "fieldName": "stopId1",
+        "type": "string"
+      },
+      "stopId2": {
+        "description": "The `stops.stop_id` of the second station.",
+        "fieldName": "stopId2",
+        "type": "string"
+      },
+      "stopLat1": {
+        "description": "The `stops.stop_lat` of the first station.",
+        "fieldName": "stopLat1",
+        "type": "number"
+      },
+      "stopLat2": {
+        "description": "The `stops.stop_lat` of the second station.",
+        "fieldName": "stopLat2",
+        "type": "number"
+      },
+      "stopLon1": {
+        "description": "The `stops.stop_lon` of the first station.",
+        "fieldName": "stopLon1",
+        "type": "number"
+      },
+      "stopLon2": {
+        "description": "The `stops.stop_lon` of the second station.",
+        "fieldName": "stopLon2",
+        "type": "number"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "Stations are too close to each other."
+  },
   "stop_access_specified_for_incorrect_location": {
     "deprecated": false,
     "description": "Stops.stop_access is forbidden for locations that are stations, entrances, generic nodes or\nboarding areas. It can only be specific when a stop is associated with a parent station.",
@@ -4945,6 +5416,61 @@
       "urlReferences": []
     },
     "shortSummary": "Missing `stop_times.arrival_time` or `stop_times.departure_time`."
+  },
+  "stop_too_close_to_non_parent_station": {
+    "deprecated": false,
+    "description": "They are less than 2m apart. Potential reasons for this notice could be either a stop with\nincorrect coordinates, or a child stop of the station that does not have `parent_station`\nassigned.",
+    "properties": {
+      "stationCsvRowNumber": {
+        "description": "The row number of the station.",
+        "fieldName": "stationCsvRowNumber",
+        "type": "integer"
+      },
+      "stationId": {
+        "description": "The `stops.stop_id` of the station.",
+        "fieldName": "stationId",
+        "type": "string"
+      },
+      "stationLat": {
+        "description": "The `stops.stop_lat` of the station.",
+        "fieldName": "stationLat",
+        "type": "number"
+      },
+      "stationLon": {
+        "description": "The `stops.stop_lon` of the station.",
+        "fieldName": "stationLon",
+        "type": "number"
+      },
+      "stopCsvRowNumber": {
+        "description": "The row number of the stop.",
+        "fieldName": "stopCsvRowNumber",
+        "type": "integer"
+      },
+      "stopId": {
+        "description": "The `stops.stop_id` of the stop.",
+        "fieldName": "stopId",
+        "type": "string"
+      },
+      "stopLat": {
+        "description": "The `stops.stop_lat` of the stop.",
+        "fieldName": "stopLat",
+        "type": "number"
+      },
+      "stopLon": {
+        "description": "The `stops.stop_lon` of the stop.",
+        "fieldName": "stopLon",
+        "type": "number"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A stop is too close to a station that is not its parent station."
   },
   "stop_too_far_from_shape": {
     "deprecated": false,
@@ -5265,6 +5791,61 @@
     },
     "shortSummary": "Two stop entries are different than their arrival-departure order defined by `shapes.txt`."
   },
+  "stops_too_close": {
+    "deprecated": false,
+    "description": "They are less than 2 meters apart.",
+    "properties": {
+      "csvRowNumber1": {
+        "description": "The row number of the first stop.",
+        "fieldName": "csvRowNumber1",
+        "type": "integer"
+      },
+      "csvRowNumber2": {
+        "description": "The row number of the second stop.",
+        "fieldName": "csvRowNumber2",
+        "type": "integer"
+      },
+      "stopId1": {
+        "description": "The `stops.stop_id` of the first stop.",
+        "fieldName": "stopId1",
+        "type": "string"
+      },
+      "stopId2": {
+        "description": "The `stops.stop_id` of the second stop.",
+        "fieldName": "stopId2",
+        "type": "string"
+      },
+      "stopLat1": {
+        "description": "The `stops.stop_lat` of the first stop.",
+        "fieldName": "stopLat1",
+        "type": "number"
+      },
+      "stopLat2": {
+        "description": "The `stops.stop_lat` of the second stop.",
+        "fieldName": "stopLat2",
+        "type": "number"
+      },
+      "stopLon1": {
+        "description": "The `stops.stop_lon` of the first stop.",
+        "fieldName": "stopLon1",
+        "type": "number"
+      },
+      "stopLon2": {
+        "description": "The `stops.stop_lon` of the second stop.",
+        "fieldName": "stopLon2",
+        "type": "number"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "Stops are too close to each other."
+  },
   "thread_execution_error": {
     "deprecated": false,
     "description": "An\n[ExecutionException](https://docs.oracle.com/javase/8/docs/api/java/util/concurrent/ExecutionException.html)\noccurred during multithreaded validation.",
@@ -5377,6 +5958,36 @@
     },
     "shortSummary": "A time in `timeframes.txt` is greater than `24:00:00`."
   },
+  "too_many_consecutive_stop_times_with_same_time": {
+    "deprecated": false,
+    "description": "This is a community rule inherited from the historical Google Python validator rather than a\nGTFS specification requirement.",
+    "properties": {
+      "entityCount": {
+        "description": "Number of consecutive stop-time records in the run.",
+        "fieldName": "entityCount",
+        "type": "integer"
+      },
+      "time": {
+        "description": "Shared arrival/departure time for the fully specified records in the run.",
+        "fieldName": "time",
+        "type": "string"
+      },
+      "tripId": {
+        "description": "The affected trip_id.",
+        "fieldName": "tripId",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "stop_times.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "More than five consecutive stop-time records have the same fully specified time."
+  },
   "too_many_days_without_service": {
     "deprecated": false,
     "description": "No active service was found between two dates separated by 14 days or more. Confirm that calendar coverage is continuous for the publication period.",
@@ -5485,6 +6096,47 @@
       "urlReferences": []
     },
     "shortSummary": "The transfer distance from stop to stop in `transfers.txt` is larger than 10 km."
+  },
+  "transfer_walking_speed_too_fast": {
+    "deprecated": false,
+    "description": "The straight-line distance divided by 2 m/s exceeds `min_transfer_time`. This is a\ndata-quality heuristic rather than a required GTFS walking speed.\n\nStraight-line distance ignores barriers, crossings, and platform-to-platform routing.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the transfer in `transfers.txt`.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fromStopId": {
+        "description": "The original stop ID in `from_stop_id`.",
+        "fieldName": "fromStopId",
+        "type": "string"
+      },
+      "minTransferTime": {
+        "description": "The provided `min_transfer_time` in seconds.",
+        "fieldName": "minTransferTime",
+        "type": "integer"
+      },
+      "stopDistance": {
+        "description": "The distance between the resolved stop coordinates in meters.",
+        "fieldName": "stopDistance",
+        "type": "number"
+      },
+      "toStopId": {
+        "description": "The original stop ID in `to_stop_id`.",
+        "fieldName": "toStopId",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "transfers.txt",
+        "stops.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A transfer requires walking faster than 2 m/s."
   },
   "transfer_with_invalid_stop_location_type": {
     "deprecated": false,
@@ -5718,6 +6370,71 @@
     },
     "shortSummary": "A field in a translations row has value but must be empty."
   },
+  "translation_unknown_field_name": {
+    "deprecated": false,
+    "description": "`field_name` must be the name of a field of the table given in `table_name`.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fieldName": {
+        "description": "`field_name` of the faulty record.",
+        "fieldName": "fieldName",
+        "type": "string"
+      },
+      "tableName": {
+        "description": "`table_name` of the faulty record.",
+        "fieldName": "tableName",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "translations.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A translation references a field that is not defined for the referenced table."
+  },
+  "translation_unknown_field_value": {
+    "deprecated": false,
+    "description": "No row of the table given in `table_name` has exactly `field_value` in the field given by\n`field_name`, so the translation is never applied.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty record.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "fieldName": {
+        "description": "`field_name` of the faulty record.",
+        "fieldName": "fieldName",
+        "type": "string"
+      },
+      "fieldValue": {
+        "description": "`field_value` of the faulty record.",
+        "fieldName": "fieldValue",
+        "type": "string"
+      },
+      "tableName": {
+        "description": "`table_name` of the faulty record.",
+        "fieldName": "tableName",
+        "type": "string"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "translations.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "A translation references an unknown or missing GTFS field value."
+  },
   "translation_unknown_table_name": {
     "deprecated": false,
     "description": "A translation references an unknown or missing GTFS table.",
@@ -5778,8 +6495,13 @@
   },
   "trip_distance_exceeds_shape_distance": {
     "deprecated": false,
-    "description": "The distance between the last shape point and last stop point is greater than or equal to the 11.1m threshold.",
+    "description": "Ensure stop time distances do not exceed the shape's total distance.",
     "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty trip in `trips.txt`.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
       "geoDistanceToShape": {
         "description": "The distance in meters between the shape and the stop.",
         "fieldName": "geoDistanceToShape",
@@ -5821,12 +6543,17 @@
         }
       ]
     },
-    "shortSummary": "The distance between the last shape point and last stop point is greater than or equal to the 11.1m threshold."
+    "shortSummary": "`stop_times.shape_dist_traveled` for a trip exceeds the maximum `shapes.shape_dist_traveled` for the referenced shape, with 11.1m or more between the last shape point and last stop."
   },
   "trip_distance_exceeds_shape_distance_below_threshold": {
     "deprecated": false,
-    "description": "The distance between the last shape point and last stop point is greater than 0 but less than the 11.1m threshold.",
+    "description": "Ensure stop time distances do not exceed the shape's total distance.",
     "properties": {
+      "csvRowNumber": {
+        "description": "The row number of the faulty trip in `trips.txt`.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
       "geoDistanceToShape": {
         "description": "The distance in meters between the shape and the stop.",
         "fieldName": "geoDistanceToShape",
@@ -5868,7 +6595,7 @@
         }
       ]
     },
-    "shortSummary": "The distance between the last shape point and last stop point is greater than 0 but less than the 11.1m threshold."
+    "shortSummary": "`stop_times.shape_dist_traveled` for a trip exceeds the maximum `shapes.shape_dist_traveled` for the referenced shape, with less than 11.1m between the last shape point and last stop."
   },
   "trip_headsign_matches_intermediate_stop": {
     "deprecated": false,

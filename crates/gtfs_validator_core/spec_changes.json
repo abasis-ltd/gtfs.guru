@@ -6,6 +6,254 @@
   },
   "entries": [
     {
+      "kind": "file",
+      "id": "licenses.txt",
+      "title": "licenses.txt",
+      "summary": "`licenses.txt` is read and checked as in the canonical validator: one of `license_spdx_id` or `custom_license_url` per record, SPDX identifiers against the SPDX License List 3.29.0 (deprecated ones warned), table names against the GTFS files, and one license per table or feed.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "deprecated_license_spdx_id",
+        "forbidden_license_spdx_id_or_custom_license_url",
+        "invalid_license_spdx_id",
+        "licenses_unknown_table_name",
+        "missing_license_spdx_id_or_custom_license_url"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "parent_station_missing_timezone",
+      "title": "parent_station_missing_timezone",
+      "summary": "A stop that sets `stop_timezone` under a parent station that does not is reported, since the stop inherits its parent's timezone and its own is ignored.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "parent_station_missing_timezone"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "child_stop_far_from_parent_station",
+      "title": "Child stops far from their station",
+      "summary": "A stop more than 1 km from its parent station is reported as info, and more than 10 km as a warning.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "child_stop_far_from_parent_station",
+        "child_stop_too_far_from_parent_station"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "stops_too_close",
+      "title": "Stops and stations too close together",
+      "summary": "Two stops, two stations, or a stop and a station that is not its parent, less than 2 m apart are reported; locations on different levels are exempt.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "stations_too_close",
+        "stop_too_close_to_non_parent_station",
+        "stops_too_close"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "unused_station",
+      "title": "unused_station is a warning",
+      "summary": "The canonical validator raised `unused_station` from info to warning; gtfs.guru follows.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "unused_station"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "duplicate_trips",
+      "title": "duplicate_trips",
+      "summary": "Two trips with the same `service_id`, the same stops in the same order and the same arrival and departure times are reported as likely duplicates.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "duplicate_trips"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "too_many_consecutive_stop_times_with_same_time",
+      "title": "too_many_consecutive_stop_times_with_same_time",
+      "summary": "A trip with more than five consecutive stop times at the same fully specified time is reported.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "too_many_consecutive_stop_times_with_same_time"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "transfer_walking_speed_too_fast",
+      "title": "transfer_walking_speed_too_fast",
+      "summary": "A transfer whose `min_transfer_time` would need a walking speed above 2 m/s between the stops is reported.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "transfer_walking_speed_too_fast"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "irrelevant_max_slope_set_for_pathway_mode",
+      "title": "Pathway fields by mode",
+      "summary": "`max_slope` on a pathway mode it does not apply to is reported, and `length`, `stair_count` and `traversal_time` are recommended for the modes that use them.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "irrelevant_max_slope_set_for_pathway_mode",
+        "missing_recommended_field"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "translation_unknown_field_name",
+      "title": "Translations of unknown fields",
+      "summary": "A translation that names a field the table does not have, or translates a value no record holds, is reported.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "translation_unknown_field_name",
+        "translation_unknown_field_value"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "empty_required_file",
+      "title": "empty_required_file",
+      "summary": "A required file with a header but no records is reported as `empty_required_file` in every mode.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "empty_required_file"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "invalid_line_ending",
+      "title": "invalid_line_ending",
+      "summary": "A CSV file that ends a line with a bare CR or with CR CR LF is reported; the file is still read.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "invalid_line_ending"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "non_ascii_or_non_printable_char",
+      "title": "non_ascii_or_non_printable_char names the field",
+      "summary": "The notice's column is now reported as `fieldName` instead of `columnName`, as in the canonical validator. Consumers reading `columnName` must switch.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "non_ascii_or_non_printable_char"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
+      "kind": "rule",
+      "id": "missing_recommended_file",
+      "title": "shapes.txt and trip_headsign are recommended",
+      "summary": "A feed without `shapes.txt` (unless it only describes demand-responsive service) and a trip without `trip_headsign` are reported.",
+      "status": "supported",
+      "guruVersion": "1.1.0",
+      "notices": [
+        "missing_recommended_field",
+        "missing_recommended_file"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.0",
+        "url": "https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.0",
+        "date": "2026-11-30"
+      }
+    },
+    {
       "kind": "field",
       "id": "transfers.txt/min_transfer_time",
       "title": "min_transfer_time became Conditionally Required",
@@ -34,8 +282,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -49,8 +297,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -64,8 +312,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -79,8 +327,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -94,8 +342,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -109,8 +357,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -124,8 +372,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -139,8 +387,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -154,8 +402,8 @@
       "notices": [],
       "upstream": {
         "kind": "spec",
-        "ref": "google/transit@3215f98f",
-        "url": "https://github.com/google/transit/blob/3215f98f26615f1b925dca1bf2205311b747e308/gtfs/spec/en/reference.md"
+        "ref": "google/transit@9e5344c2",
+        "url": "https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"
       }
     },
     {
@@ -171,7 +419,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -189,7 +437,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -207,7 +455,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -225,7 +473,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -243,7 +491,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -261,7 +509,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       }
     },
@@ -278,7 +526,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--thorough"
@@ -296,7 +544,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       }
     },
@@ -313,7 +561,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -331,7 +579,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--google-rules"
@@ -349,7 +597,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--thorough"
@@ -367,7 +615,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       }
     },
@@ -384,7 +632,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--thorough"
@@ -402,7 +650,7 @@
       ],
       "upstream": {
         "kind": "canonical",
-        "ref": "MobilityData/gtfs-validator@v8.0.1",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
         "url": "https://gtfs-validator.mobilitydata.org/rules.html"
       },
       "requires": "--thorough"

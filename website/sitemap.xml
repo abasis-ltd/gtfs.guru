@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://gtfs.guru/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/about.html</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/compatibility/</loc><lastmod>2026-11-25</lastmod></url>
+  <url><loc>https://gtfs.guru/compatibility/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/contact.html</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/faq.html</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/gtfs-guru-vs-mobilitydata-validator.html</loc><lastmod>2026-11-12</lastmod></url>
@@ -15,25 +15,30 @@
   <url><loc>https://gtfs.guru/how-to-get-my-bus-on-google-maps.html</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/how-to-validate-gtfs.html</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/is-gtfs-free.html</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/agency_phone_invalid/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/attribution_without_role/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/bidirectional_exit_gate/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/big_gap_in_service/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/block_trips_with_overlapping_stop_times/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/block_trips_with_overlapping_stop_times/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/child_stop_far_from_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/child_stop_too_far_from_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/csv_parsing_failed/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/decreasing_or_equal_stop_time_distance/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/decreasing_shape_distance/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/duplicate_fare_media/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/deprecated_license_spdx_id/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/duplicate_fare_media/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/duplicate_geo_json_key/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/duplicate_geography_id/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/duplicate_key/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/duplicate_route_name/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/duplicate_trip/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/duplicate_trip/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/duplicate_trips/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/duplicated_column/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/empty_column_name/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/empty_file/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/empty_row/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/empty_column_name/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/empty_file/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/empty_required_file/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/empty_row/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/equal_shape_distance_diff_coordinates/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/equal_shape_distance_diff_coordinates_distance_below_threshold/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/equal_shape_distance_same_coordinates/</loc><lastmod>2026-11-12</lastmod></url>
@@ -54,6 +59,7 @@
   <url><loc>https://gtfs.guru/notices/forbidden_continuous_pickup_drop_off/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/forbidden_drop_off_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/forbidden_geography_id/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/forbidden_license_spdx_id_or_custom_license_url/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/forbidden_pickup_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/forbidden_prior_day_booking_field_value/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/forbidden_prior_notice_start_day/</loc><lastmod>2026-11-12</lastmod></url>
@@ -85,22 +91,27 @@
   <url><loc>https://gtfs.guru/notices/invalid_input_files_in_subfolder/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_integer/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_language_code/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/invalid_license_spdx_id/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/invalid_line_ending/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_phone_number/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_pickup_drop_off_window/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_prior_notice_duration_min/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_row_length/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/invalid_time/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/invalid_timezone/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/invalid_url/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/invalid_timezone/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/invalid_url/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/irrelevant_max_slope_set_for_pathway_mode/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/leading_or_trailing_whitespaces/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/licenses_unknown_table_name/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/location_with_unexpected_stop_time/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/location_without_parent_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/location_without_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/malformed_json/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_bike_allowance/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_calendar_and_calendar_date_files/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_feed_contact_email_and_url/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_feed_info_date/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_level_id/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_license_spdx_id_or_custom_license_url/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_pickup_drop_off_booking_rule_id/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_pickup_or_drop_off_window/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_prior_day_booking_field_value/</loc><lastmod>2026-11-12</lastmod></url>
@@ -109,31 +120,32 @@
   <url><loc>https://gtfs.guru/notices/missing_prior_notice_last_time/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_prior_notice_start_time/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_recommended_column/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_recommended_field/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_recommended_field/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_recommended_file/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_required_agency_id/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_required_column/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_required_column/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_required_element/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_required_field/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_required_file/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_required_field/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_required_file/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_stop_name/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_stop_times_record/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/missing_timepoint_value/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_stop_times_record/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/missing_timepoint_value/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/missing_trip_edge/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/mixed_case_recommended_field/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/mixed_case_recommended_field/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/more_than_one_entity/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/new_line_in_value/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/non_ascii_or_non_printable_char/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/new_line_in_value/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/non_ascii_or_non_printable_char/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/number_out_of_range/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/overlapping_frequency/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/overlapping_zone_and_pickup_drop_off_window/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/pathway_dangling_generic_node/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/pathway_loop/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/pathway_to_platform_with_boarding_areas/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/parent_station_missing_timezone/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/pathway_dangling_generic_node/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/pathway_loop/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/pathway_to_platform_with_boarding_areas/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/pathway_to_stop_with_access_outside_of_station_pathways/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/pathway_to_wrong_location_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/pathway_unreachable_location/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/platform_without_parent_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/platform_without_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/point_near_origin/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/point_near_pole/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/prior_notice_last_day_after_start_day/</loc><lastmod>2026-11-12</lastmod></url>
@@ -145,7 +157,7 @@
   <url><loc>https://gtfs.guru/notices/runtime_exception_in_loader_error/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/runtime_exception_in_validator_error/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/same_name_and_description_for_route/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/same_name_and_description_for_stop/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/same_name_and_description_for_stop/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/same_route_and_agency_url/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/same_stop_and_agency_url/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/same_stop_and_route_url/</loc><lastmod>2026-11-12</lastmod></url>
@@ -156,54 +168,61 @@
   <url><loc>https://gtfs.guru/notices/single_shape_point/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/start_and_end_range_equal/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/start_and_end_range_out_of_order/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/station_with_parent_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/station_with_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/stations_too_close/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_access_specified_for_incorrect_location/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/stop_access_specified_for_stop_with_no_parent_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/stop_access_specified_for_stop_with_no_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_has_too_many_matches_for_shape/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_headsign_invalid_char/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/stop_time_timepoint_without_times/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/stop_time_timepoint_without_times/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_time_with_arrival_before_previous_departure_time/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_time_with_only_arrival_or_departure_time/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/stop_too_close_to_non_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_too_far_from_shape/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_too_far_from_shape_using_user_distance/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_without_location/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_without_stop_time/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stop_without_zone_id/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/stops_match_shape_out_of_order/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/stops_too_close/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/thread_execution_error/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/timeframe_only_start_or_end_time_specified/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/timeframe_overlap/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/timeframe_start_or_end_time_greater_than_twenty_four_hours/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/too_many_consecutive_stop_times_with_same_time/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/too_many_days_without_service/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/too_many_rows/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/transfer_distance_above_2_km/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/transfer_distance_too_large/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/too_many_rows/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/transfer_distance_above_2_km/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/transfer_distance_too_large/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/transfer_walking_speed_too_fast/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/transfer_with_invalid_stop_location_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/transfer_with_invalid_trip_and_route/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/transfer_with_invalid_trip_and_stop/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/transfer_with_suspicious_mid_trip_in_seat/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/translation_foreign_key_violation/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/translation_unexpected_value/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/translation_unknown_table_name/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/transfer_with_suspicious_mid_trip_in_seat/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/translation_foreign_key_violation/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/translation_unexpected_value/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/translation_unknown_field_name/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/translation_unknown_field_value/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/translation_unknown_table_name/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/trip_coverage_not_active_for_next7_days/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/trip_distance_exceeds_shape_distance/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/trip_distance_exceeds_shape_distance_below_threshold/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/trip_distance_exceeds_shape_distance/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/trip_distance_exceeds_shape_distance_below_threshold/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/trip_headsign_matches_intermediate_stop/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/trip_with_shape_dist_traveled_but_no_shape_distances/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/u_r_i_syntax_error/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/unexpected_enum_value/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/unexpected_enum_value/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unknown_column/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/unknown_file/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/unsorted_stop_times/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/unknown_file/</loc><lastmod>2026-12-03</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/unsorted_stop_times/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unsupported_feature_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unsupported_geo_json_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unsupported_geometry_type/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unusable_trip/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unused_agency/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/unused_parent_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/unused_parent_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unused_route/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unused_shape/</loc><lastmod>2026-11-12</lastmod></url>
-  <url><loc>https://gtfs.guru/notices/unused_station/</loc><lastmod>2026-11-12</lastmod></url>
+  <url><loc>https://gtfs.guru/notices/unused_station/</loc><lastmod>2026-12-03</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unused_stop/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/unused_trip/</loc><lastmod>2026-11-12</lastmod></url>
   <url><loc>https://gtfs.guru/notices/wrong_parent_location_type/</loc><lastmod>2026-11-12</lastmod></url>

@@ -2,16 +2,16 @@
   "specRevision": {
     "repository": "google/transit",
     "ref": "master",
-    "commit": "3215f98f26615f1b925dca1bf2205311b747e308",
-    "committedAt": "2026-08-17T19:34:59Z",
+    "commit": "9e5344c220525ede6815d941ce0f14d64810fb7d",
+    "committedAt": "2026-11-24T07:59:15Z",
     "specPaths": [
       "gtfs/spec/en/reference.md"
     ]
   },
   "canonicalBaseline": {
     "repository": "MobilityData/gtfs-validator",
-    "version": "v8.0.1",
-    "publishedAt": "2026-05-12T13:35:43Z",
+    "version": "v9.0.1",
+    "publishedAt": "2026-12-01T19:36:21Z",
     "rulesAsset": "rules.json"
   },
   "acknowledged": {
@@ -64,5 +64,5 @@
       "unused_stop"
     ]
   },
-  "updatedAt": "2026-08-18T10:08:48Z"
+  "updatedAt": "2026-12-03T10:11:20Z"
 }

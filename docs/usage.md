@@ -129,8 +129,8 @@ gtfs-guru -i feed.zip --stdout | jq '.summary | {validatorVersion, specRevision,
 ```json
 {
   "validatorVersion": "1.0.0",
-  "specRevision": "google/transit@3215f98f26615f1b925dca1bf2205311b747e308",
-  "canonicalBaseline": "MobilityData/gtfs-validator@v8.0.1"
+  "specRevision": "google/transit@9e5344c220525ede6815d941ce0f14d64810fb7d",
+  "canonicalBaseline": "MobilityData/gtfs-validator@v9.0.1"
 }
 ```
 
