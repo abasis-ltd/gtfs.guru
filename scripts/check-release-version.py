@@ -76,6 +76,18 @@ def main() -> int:
     if npm_template["version"] != expected:
         fail(f"npm template version {npm_template['version']} does not match {expected}")
 
+    # 1.0.2 shipped with its notes still under [Unreleased]; the release notes
+    # page is built from these sections, so a release without one has no notes.
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    heading = rf"^## \[{re.escape(expected)}\] - \d{{4}}-\d{{2}}-\d{{2}}$"
+    if not re.search(heading, changelog, re.MULTILINE):
+        fail(f"CHANGELOG.md has no dated [{expected}] section; move the Unreleased entries under it")
+
+    homepage = (ROOT / "website/index.html").read_text(encoding="utf-8")
+    badge = f'data-release-version="{expected}">New in v{expected} '
+    if badge not in homepage:
+        fail(f"the homepage release badge in website/index.html does not name {expected}")
+
     lock = load_toml(ROOT / "Cargo.lock")
     locked_internal = {
         package["name"]: package["version"]
