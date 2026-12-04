@@ -1,0 +1,5 @@
+{
+  "default": "../../../website/favicon.svg",
+  "bg_color": "#141414",
+  "android_fg": "android-foreground.svg"
+}

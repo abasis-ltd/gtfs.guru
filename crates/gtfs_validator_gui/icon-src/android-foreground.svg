@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- Android adaptive icon foreground on the 108dp canvas. The 64px grid of
+       website/favicon.svg maps onto the 72dp viewport, which keeps the mark
+       inside the 66dp safe zone under every launcher mask. -->
+  <path
+    transform="translate(18 18) scale(1.125)"
+    d="M46 20c-4-5-10-8-17-7-11 2-18 12-16 23s12 18 23 16c9-2 15-10 15-19H35"
+    fill="none"
+    stroke="#f6c300"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="7"
+  />
+</svg>

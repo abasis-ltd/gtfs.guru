@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- macOS icon grid: an 824px tile centred on a 1024px canvas with 100px of
+       transparent margin and continuous corners (radius 185.4). -->
+  <path
+    d="M383.41 100H640.59C722.19 100 763 100 806.92 113.89C854.88 131.34 892.66 169.12 910.11 217.08C924 261 924 301.81 924 383.41V640.59C924 722.19 924 763 910.11 806.92C892.66 854.88 854.88 892.66 806.92 910.11C763 924 722.19 924 640.59 924H383.41C301.81 924 261 924 217.08 910.11C169.12 892.66 131.34 854.88 113.89 806.92C100 763 100 722.19 100 640.59V383.41C100 301.81 100 261 113.89 217.08C131.34 169.12 169.12 131.34 217.08 113.89C261 100 301.81 100 383.41 100Z"
+    fill="#141414"
+  />
+  <!-- The mark from website/favicon.svg, scaled from its 64px grid to the tile. -->
+  <path
+    transform="translate(100 100) scale(12.875)"
+    d="M46 20c-4-5-10-8-17-7-11 2-18 12-16 23s12 18 23 16c9-2 15-10 15-19H35"
+    fill="none"
+    stroke="#f6c300"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    stroke-width="7"
+  />
+</svg>
