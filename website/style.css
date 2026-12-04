@@ -64,47 +64,13 @@
 }
 
 body {
-    /* The two blurred orbs used to wash the top of the page in blue and
-       indigo; that ambient colour was the only thing keeping the page from
-       reading as grey text on near-black. This does the same job honestly:
-       one linear stop, no circles, no blur, no animation, painted once on the
-       body layer instead of forcing a full repaint above a z-index:-1 element. */
+    /* Flat. The gradient wash and the 40px grid that used to sit behind the
+       hero are gone with the rest of the decoration. */
     background-color: var(--bg-dark);
-    background-image: linear-gradient(158deg, #14213f 0, #0a1026 45%, var(--bg-dark) 75%);
-    background-repeat: no-repeat;
-    /* Constrained to the first screenful. Percentage stops on body resolve
-       against the whole document height, so without this the wash would still
-       be tinting the footer 5000px down. */
-    background-size: 100% 1100px;
-    /* So the grid layer below resolves its height against the document rather
-       than the viewport. Does not affect position:fixed descendants. */
-    position: relative;
     color: var(--text-primary);
     font-family: var(--font-body);
     line-height: 1.6;
     overflow-x: hidden;
-}
-/* The 40px grid, on a pseudo-element instead of a <div> repeated in 16 files.
-   It covers the first screenful and is masked out below it, rather than tiling
-   the whole page: a uniform full-bleed techno-grid is the part that reads as
-   stock, the texture near the headline is the part that reads as an
-   instrument. Absolute rather than fixed on purpose -- a viewport-anchored
-   layer would fade at the bottom of every screenful instead of once. */
-body::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    /* Never taller than the document, or the layer would add scroll height of
-       its own on the short pages (privacy, terms, contact). */
-    height: min(1500px, 100%);
-    z-index: -1;
-    pointer-events: none;
-    background-image:
-        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-    background-size: 40px 40px;
-    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 40%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0, #000 40%, transparent 100%);
 }
 
 
@@ -419,24 +385,15 @@ li a:not(.btn) {
     display: grid;
     grid-template-columns: 1fr;
     gap: 3rem;
-    text-align: center;
 }
 
-.hero-sub {
-    margin-left: auto;
-    margin-right: auto;
-}
-
-.badge-row,
-.hero-actions,
-.stats-row {
-    justify-content: center;
+.hero-content {
+    max-width: 760px;
 }
 
 .hero-visual {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 2.5rem;
 }
 
@@ -445,45 +402,23 @@ li a:not(.btn) {
     min-width: 0;
 }
 
-.badge-row {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 1.5rem;
-    flex-wrap: wrap;
+/* One plain line under the buttons instead of a row of pills above the
+   headline. scripts/check-release-version.py reads the release link. */
+.hero-meta {
+    margin-top: 1.5rem;
+    font-size: 0.95rem;
+    color: var(--text-secondary);
 }
 
-.badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0.25rem 0.75rem;
-    background: var(--accent-tint);
-    color: var(--accent-primary);
-    border: 1px solid var(--accent-tint-strong);
-    border-radius: 999px;
-    font-size: 0.85rem;
-    font-weight: 500;
+.hero-meta a {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
 }
 
-.badge-new {
-    text-decoration: none;
-    background: rgba(74, 222, 128, 0.1);
-    color: var(--success);
-    border-color: rgba(74, 222, 128, 0.3);
-}
-
-.badge-new:hover {
-    border-color: rgba(74, 222, 128, 0.6);
-}
-
-.badge-new i,
-.badge-new svg {
-    width: 14px;
-    height: 14px;
-}
-
-.ml-2 {
-    margin-left: 0.5rem;
+.hero-meta a:hover {
+    text-decoration-color: var(--accent-primary);
 }
 
 h1 {
@@ -513,63 +448,6 @@ h1 {
     flex-wrap: wrap;
 }
 
-/* Below the validator, not above it. These numbers are context for a reader
-   who has already seen what the tool does; in front of the file picker they
-   were a paragraph of stats between the promise and the product. */
-.stats-row {
-    display: flex;
-    gap: clamp(1.5rem, 5vw, 4rem);
-    flex-wrap: wrap;
-    padding-top: 2rem;
-    border-top: 1px solid var(--border);
-    width: 100%;
-    max-width: 940px;
-}
-
-.stat-item {
-    text-align: left;
-}
-
-.stat-number {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    letter-spacing: -0.03em;
-}
-
-.stat-suffix {
-    font-size: 1.5rem;
-    font-family: var(--font-mono);
-    color: var(--accent-primary);
-}
-
-.stat-prefix {
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-}
-
-.stat-label {
-    display: block;
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-    margin-top: -5px;
-}
-
-/* The rule count links through to the reference that explains the two
-   numbers: 110 checks, which between them emit 191 distinct notice codes. */
-.stat-label a {
-    color: inherit;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-}
-
-.stat-label a:hover {
-    color: var(--text-primary);
-    text-decoration-color: var(--accent-primary);
-}
-
 /* Panel. Named .glass-card for history; there is no glass left in it.
    Opaque fill plus a hairline border, which is all the separation a panel on
    a flat background needs. */
@@ -582,10 +460,7 @@ h1 {
 /* Validator UI */
 .validator-ui {
     width: 100%;
-    max-width: 940px;
     min-height: 380px;
-    /* The hero centres its copy; the panel is a UI and stays left-aligned. */
-    text-align: left;
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -604,17 +479,6 @@ h1 {
     font-size: 0.9rem;
     font-weight: 600;
     color: var(--text-secondary);
-}
-
-.secure-badge {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.75rem;
-    color: var(--success);
-    background: rgba(74, 222, 128, 0.1);
-    padding: 2px 8px;
-    border-radius: var(--radius-md);
 }
 
 .validator-body {
@@ -724,8 +588,6 @@ h1 {
     color: var(--accent-primary);
     font-size: 0.7rem;
     font-weight: 750;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 .diff-run-btn {
@@ -1007,7 +869,6 @@ h1 {
 
 .score-label {
     font-size: 0.7rem;
-    text-transform: uppercase;
     color: var(--text-secondary);
     letter-spacing: 1px;
 }
@@ -1071,14 +932,17 @@ h1 {
     padding: 80px 0;
 }
 
+/* A two-column list split by hairlines, not a grid of boxes. */
 .checks-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 1.25rem;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    column-gap: 3rem;
+    border-bottom: 1px solid var(--border);
 }
 
 .check-card {
-    padding: 1.5rem;
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--border);
 }
 
 .check-card h3 {
@@ -1100,8 +964,7 @@ h1 {
 }
 
 .checks-footnote {
-    margin: 2rem 0 0;
-    text-align: center;
+    margin: 1.5rem 0 0;
     font-size: 0.9rem;
     color: var(--text-secondary);
 }
@@ -1111,8 +974,8 @@ h1 {
 }
 
 .section-header {
-    text-align: center;
-    margin-bottom: 3rem;
+    max-width: 760px;
+    margin-bottom: 2.5rem;
 }
 
 .section-header h2 {
@@ -1125,6 +988,7 @@ h1 {
 .section-header p {
     font-size: 1.1rem;
     color: var(--text-secondary);
+    text-wrap: pretty;
 }
 
 /* Screen-reader-only: keeps the table caption available to assistive tech and
@@ -1168,9 +1032,7 @@ h1 {
     background: var(--surface-raised);
     font-weight: 600;
     color: var(--text-secondary);
-    text-transform: uppercase;
-    font-size: 0.85rem;
-    letter-spacing: 1px;
+    font-size: 0.9rem;
 }
 
 .col-feature {
@@ -1236,41 +1098,43 @@ h1 {
     padding: 80px 0;
 }
 
-.download-grid {
+/* One row per platform: name, package, download links. */
+.download-list {
+    border-bottom: 1px solid var(--border);
+}
+
+.download-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 2rem;
+    grid-template-columns: minmax(8rem, 12rem) 1fr auto;
+    align-items: center;
+    gap: 1rem 2rem;
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--border);
 }
 
-.download-card {
-    padding: 2.5rem;
-    text-align: center;
-    transition: transform 0.3s;
+.download-row h3 {
+    font-size: 1.15rem;
 }
 
-.download-card:hover {
-    transform: translateY(-5px);
-    background: rgba(30, 41, 59, 0.8);
+.download-row .sub-text {
+    margin: 0;
 }
 
-.os-icon {
-    font-size: 2rem;
-    color: var(--text-secondary);
-    margin-bottom: 1rem;
+.download-links {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
 }
 
-.download-card h3 {
-    margin-bottom: 0.5rem;
-}
-
-.download-card .sub-text {
-    margin-bottom: 2rem;
+@media (max-width: 640px) {
+    .download-row {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* Tech Section */
 .tech-section {
     padding: 80px 0;
-    background: rgba(0, 0, 0, 0.2);
 }
 
 .tech-grid {
@@ -1279,15 +1143,8 @@ h1 {
     gap: 3rem;
 }
 
-.tech-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+.tech-col h3 {
     margin-bottom: 1rem;
-}
-
-.tech-icon {
-    color: var(--accent-primary);
 }
 
 .code-block {
@@ -1414,17 +1271,14 @@ pre {
 
 .notice-group-header.error {
     color: var(--error);
-    border-left: 3px solid var(--error);
 }
 
 .notice-group-header.warning {
     color: var(--warning);
-    border-left: 3px solid var(--warning);
 }
 
 .notice-group-header.info {
     color: var(--info);
-    border-left: 3px solid var(--info);
 }
 
 .notice-item {
@@ -1451,51 +1305,6 @@ pre {
     color: var(--warning);
 }
 
-/* Documentation Cards */
-.glass-doc-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 1.5rem;
-    border-radius: var(--radius-md);
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-    display: block;
-    text-decoration: none;
-}
-
-/* On the guides index these sit inside a panel that already uses the surface
-   fill, so they need the next step up or they vanish into their container. */
-.glass-card .glass-doc-card {
-    background: var(--surface-raised);
-}
-
-.glass-card .glass-doc-card:hover {
-    background: #1c2942;
-}
-
-.glass-doc-card:hover {
-    background: var(--surface-raised);
-    border-color: var(--accent-primary);
-}
-
-.glass-doc-card i {
-    color: var(--accent-primary);
-    margin-bottom: 1rem;
-    width: 24px;
-    height: 24px;
-}
-
-.glass-doc-card h3 {
-    color: var(--text-primary);
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-}
-
-.glass-doc-card p {
-    color: var(--text-secondary);
-    font-size: 0.9rem;
-    margin-bottom: 0;
-    line-height: 1.5;
-}
 
 .notice-message {
     margin-bottom: 0.5rem;
@@ -1635,25 +1444,6 @@ footer {
 
 /* Responsive */
 @media (max-width: 900px) {
-    .hero-container {
-        grid-template-columns: 1fr;
-        text-align: center;
-    }
-
-    .hero-container .hero-content {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .hero-actions {
-        justify-content: center;
-    }
-
-    .stats-row {
-        justify-content: center;
-    }
-
     /* .nav-links: see the consolidated mobile nav block at the end of this file */
 
     .tech-grid {
@@ -1714,11 +1504,11 @@ footer {
         grid-template-columns: 1fr;
         flex-direction: column;
         gap: 3rem;
-        text-align: center;
     }
 
-    .hero-actions {
-        justify-content: center;
+    .footer-container {
+        align-items: flex-start;
+        gap: 2rem;
     }
 
     /* .nav-links: see the consolidated mobile nav block at the end of this file */
@@ -1730,10 +1520,6 @@ footer {
 
     h1 {
         font-size: 2.5rem;
-    }
-
-    .stats-row {
-        justify-content: center;
     }
 
     .agency-content {
@@ -1855,18 +1641,6 @@ footer {
     background: rgba(255, 255, 255, 0.05);
 }
 
-.notice-group-header.error {
-    border-left: 4px solid var(--error);
-}
-
-.notice-group-header.warning {
-    border-left: 4px solid var(--warning);
-}
-
-.notice-group-header.info {
-    border-left: 4px solid var(--info);
-}
-
 .notice-group-title {
     font-weight: 500;
     display: flex;
@@ -1950,8 +1724,6 @@ footer {
     font-weight: 500;
     text-align: left;
     font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
 }
 
 .report-table td code {
@@ -2083,42 +1855,6 @@ footer {
     color: var(--warning);
 }
 
-/* Documentation Cards */
-.glass-doc-card {
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border);
-    padding: 1.5rem;
-    border-radius: var(--radius-md);
-    transition: all 0.3s ease;
-    display: block;
-    text-decoration: none;
-}
-
-.glass-doc-card:hover {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: var(--accent-primary);
-    transform: translateY(-2px);
-}
-
-.glass-doc-card i {
-    color: var(--accent-primary);
-    margin-bottom: 1rem;
-    width: 24px;
-    height: 24px;
-}
-
-.glass-doc-card h3 {
-    color: var(--text-primary);
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-}
-
-.glass-doc-card p {
-    color: var(--text-secondary);
-    font-size: 0.9rem;
-    margin-bottom: 0;
-    line-height: 1.5;
-}
 
 /* FAQ Article Generic Styles */
 .faq-article {
@@ -2140,7 +1876,7 @@ footer {
 
 .faq-article h2 {
     font-size: 1.8rem;
-    color: var(--accent-primary);
+    color: var(--text-primary);
     margin-top: 3rem;
     margin-bottom: 1rem;
 }
@@ -2188,9 +1924,8 @@ footer {
 .faq-article .short-answer {
     font-size: 1.2rem;
     padding: 1.5rem;
-    background: var(--accent-tint);
-    border-left: 4px solid var(--accent-primary);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
     margin-bottom: 2.5rem;
     color: var(--text-primary);
 }
@@ -2313,8 +2048,6 @@ footer {
 .result-issues-title {
     font-size: 0.78rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--text-secondary);
     margin-bottom: 0.75rem;
 }
@@ -2330,17 +2063,16 @@ footer {
 .issue-card {
     padding: 0.9rem 1rem;
     border: 1px solid var(--border);
-    border-left: 3px solid var(--border-strong);
     border-radius: var(--radius-sm);
     background: rgba(255, 255, 255, 0.03);
 }
 
 .issue-card.error {
-    border-left-color: var(--error);
+    border-color: rgba(248, 113, 113, 0.45);
 }
 
 .issue-card.warning {
-    border-left-color: var(--warning);
+    border-color: rgba(251, 191, 36, 0.4);
 }
 
 .issue-topline {
@@ -2354,8 +2086,6 @@ footer {
 .issue-severity {
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
     padding: 0.15rem 0.45rem;
     border-radius: 4px;
 }
@@ -2557,8 +2287,6 @@ footer {
     color: var(--text-secondary);
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
 }
 
 .map-stage {
@@ -2714,15 +2442,8 @@ footer {
         max-width: calc(100% - 20px);
     }
 
-    .stats-row {
-        width: 100%;
-        justify-content: space-between;
-        gap: 1rem;
-    }
-
     /* On a 390px screen the file picker used to start around 1035px, well
-       below the fold. Tightening the intro and dropping the badge row brings
-       it into the first screen. */
+       below the fold. Tightening the intro brings it into the first screen. */
     .hero-section {
         padding-top: 84px;
         padding-bottom: 48px;
@@ -2730,10 +2451,6 @@ footer {
 
     .hero-container {
         gap: 1.75rem;
-    }
-
-    .hero-container .badge-row {
-        display: none;
     }
 
     .hero-sub {
@@ -2789,12 +2506,6 @@ footer {
         margin-bottom: 0.6rem;
     }
 
-    .stat-item {
-        flex: 1;
-        min-width: 0;
-        text-align: center;
-    }
-
     .code-block {
         padding: 1rem;
     }
@@ -2805,7 +2516,6 @@ footer {
 
     .footer-links {
         flex-wrap: wrap;
-        justify-content: center;
         gap: 1rem 1.25rem;
     }
 }
@@ -2998,8 +2708,6 @@ footer {
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 .mcp-local-label {
@@ -3032,13 +2740,8 @@ footer {
 }
 
 .mcp-example {
-    padding: 0.72rem 0 0.72rem 0.75rem;
-    border-left: 2px solid var(--warning);
+    padding: 0.72rem 0;
     border-bottom: 1px solid var(--border);
-}
-
-.mcp-example.error {
-    border-left-color: var(--error);
 }
 
 .mcp-example:last-child {
@@ -3061,7 +2764,6 @@ footer {
     flex: 0 0 auto;
     color: var(--text-secondary);
     font-size: 0.72rem;
-    text-transform: uppercase;
 }
 
 .mcp-example > p {
@@ -3147,8 +2849,7 @@ footer {
     gap: 2rem;
     margin-top: 3rem;
     padding: 1.6rem 0;
-    border-top: 1px solid var(--accent-tint-strong);
-    border-bottom: 1px solid var(--accent-tint);
+    border-top: 1px solid var(--border);
 }
 
 .mcp-developer-strip h3 {
@@ -3527,4 +3228,75 @@ input:focus-visible,
     margin: -0.5rem 0 1.5rem;
     color: var(--text-secondary);
     font-size: 0.9rem;
+}
+
+/* Home page FAQ: questions in a list split by hairlines. */
+.faq-list {
+    max-width: 760px;
+    border-bottom: 1px solid var(--border);
+}
+
+.faq-item {
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.faq-item h3 {
+    margin-bottom: 0.5rem;
+    font-size: 1.15rem;
+    text-wrap: balance;
+}
+
+.faq-item p {
+    color: var(--text-secondary);
+    font-size: 1.05rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+
+.faq-more {
+    margin-top: 1.5rem;
+    color: var(--text-secondary);
+}
+
+/* Guides index: groups of links in a hairline list, no cards or icons. */
+.guide-group + .guide-group {
+    margin-top: 3rem;
+}
+
+.guide-group h2 {
+    margin-bottom: 1rem;
+    font-size: 1.5rem;
+}
+
+.guide-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    column-gap: 3rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.glass-doc-card {
+    display: block;
+    padding: 1.1rem 0;
+    border-top: 1px solid var(--border);
+    text-decoration: none;
+}
+
+.glass-doc-card h3 {
+    color: var(--text-primary);
+    margin-bottom: 0.25rem;
+    font-size: 1.1rem;
+    transition: color 0.15s ease;
+}
+
+.glass-doc-card:hover h3 {
+    color: var(--accent-primary);
+}
+
+.glass-doc-card p {
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+    margin-bottom: 0;
+    line-height: 1.5;
 }

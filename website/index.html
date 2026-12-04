@@ -119,7 +119,7 @@
             "name": "Is GTFS Guru free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. GTFS Guru is free and open source under the Apache 2.0 licence. Whether you're using the web validator, the desktop app, or our libraries, there are no costs, no usage limits, and no hidden \"premium\" versions."
+              "text": "Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator, the desktop app and the libraries have no fees, no usage limits and no paid tier."
             }
           },
           {
@@ -127,7 +127,7 @@
             "name": "Is my transit data safe when I validate it?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "A file you choose or drop is read by your browser and validated there by WebAssembly — it is never uploaded, and we never see it. The desktop app and CLI work the same way. One case differs: if you validate by URL and the feed host blocks your browser's direct download, the page retries through gtfs.guru, so the archive passes through our server in memory for that one request before your browser validates it. The privacy policy spells both paths out."
+              "text": "A file you choose or drop is read by your browser and validated there by WebAssembly. It is never uploaded, and we never see it. The desktop app and CLI work the same way. One case differs: if you validate by URL and the feed host blocks your browser's direct download, the page retries through gtfs.guru, so the archive passes through our server in memory for that one request before your browser validates it. The privacy policy spells both paths out."
             }
           },
           {
@@ -135,7 +135,7 @@
             "name": "How is GTFS Guru different from the canonical Java validator?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "It is a separate Rust implementation inspired by the canonical Java validator, not a port of it. The report shape and the notice codes are closely compatible, but the rule sets are not identical — the compatibility page lists exactly where they diverge. On speed, published benchmarks on an Apple M3 Pro with a warm page cache measure 4.6–6.7x faster than the canonical Java validator on large feeds: 2.32s versus 10.60s on the MBTA feed and 9.75s versus 65.18s on the OVapi Netherlands feed, using roughly 150 MB of memory instead of 1.5 GB. On small feeds the gap is much wider, because JVM startup is most of the run: across the project's 295-feed test corpus the median speed-up is 88x, 43% of cases exceed 100x and the widest is 196x. Rule sets and report formats differ between the two, so these are whole-run comparisons rather than per-rule ones. It also runs where the Java validator cannot: in a web browser and as a native Python package."
+              "text": "It is a separate Rust implementation inspired by the canonical Java validator, not a port of it. The report shape and the notice codes are closely compatible, but the rule sets are not identical: the compatibility page lists exactly where they diverge. On speed, published benchmarks on an Apple M3 Pro with a warm page cache measure 4.6–6.7x faster than the canonical Java validator on large feeds: 2.32s versus 10.60s on the MBTA feed and 9.75s versus 65.18s on the OVapi Netherlands feed, using roughly 150 MB of memory instead of 1.5 GB. On small feeds the gap is much wider, because JVM startup is most of the run: across the project's 295-feed test corpus the median speed-up is 88x, 43% of cases exceed 100x and the widest is 196x. Rule sets and report formats differ between the two, so these are whole-run comparisons rather than per-rule ones. It also runs where the Java validator cannot: in a web browser and as a native Python package."
             }
           },
           {
@@ -143,7 +143,7 @@
             "name": "How do I get my routes on Google Maps?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "It's a three-step process: Create a GTFS feed, use GTFS Guru to make sure it's error-free, and then submit it through the Google Transit Partner Dashboard. Having a clean, validated file is the best way to speed up publication."
+              "text": "Create a GTFS feed, check it with GTFS Guru and fix what the report lists, then submit it through the Google Transit Partner Dashboard. Validation errors are a common reason a feed is held back."
             }
           },
           {
@@ -181,7 +181,7 @@
             if (window.location.protocol === 'file:') {
                 const warning = document.createElement('div');
                 warning.id = 'protocol-warning';
-                warning.innerHTML = '⚠️ Running in file mode. For the validator to work, please <a href="#download" style="text-decoration: underline;">download the Desktop App</a> or run a local server.';
+                warning.innerHTML = 'Running in file mode. For the validator to work, please <a href="#download" style="text-decoration: underline;">download the Desktop App</a> or run a local server.';
                 document.body.prepend(warning);
             }
         });
@@ -231,37 +231,34 @@
     <header class="hero-section">
         <div class="container hero-container">
             <div class="hero-content">
-                <div class="badge-row">
-                    <!-- scripts/check-release-version.py keeps this on the current release. -->
-                    <a class="badge badge-new" href="changelog/" data-release-version="1.1.0">New in v1.1.0 <i data-lucide="arrow-right"></i></a>
-                    <div class="badge">Free &amp; open source</div>
-                    <div class="badge ml-2"><i data-lucide="shield"></i> Files you pick stay in your browser</div>
-                </div>
-                <h1>Validate your GTFS feed. <span class="gradient-text">Know what to fix.</span></h1>
+                <h1>Validate your GTFS feed. Know what to fix.</h1>
                 <p class="hero-sub">
                     Check schedules, stops and routes for errors before publication. You get a report that
-                    names the affected file, row and field for every issue — and what to change.
+                    names the affected file, row and field for every issue, and what to change.
                 </p>
 
                 <div class="hero-actions">
                     <a href="#validator" class="btn btn-primary btn-lg">
-                        <i data-lucide="check-circle"></i> Validate a feed
+                        Validate a feed
                     </a>
                     <button type="button" class="btn btn-secondary btn-lg" id="hero-demo-btn">
-                        <i data-lucide="play-circle"></i> Try an example
+                        Try an example
                     </button>
                     <a href="#download" class="btn btn-ghost btn-lg">
-                        <i data-lucide="download"></i> Download desktop app
+                        Download desktop app
                     </a>
                 </div>
+                <!-- scripts/check-release-version.py keeps this link on the current release. -->
+                <p class="hero-meta">
+                    <a href="changelog/" data-release-version="1.1.0">Version 1.1.0 release notes</a>.
+                    Free and open source. Files you pick stay in your browser.
+                </p>
             </div>
 
             <div class="hero-visual" id="validator">
                 <div class="validator-ui glass-card" id="drop-zone">
                     <div class="validator-header">
                         <span class="window-title">Validate in your browser</span>
-                        <div class="secure-badge" title="A file you pick is read and validated inside this tab"><i data-lucide="lock"
-                                style="width:12px"></i> Local</div>
                     </div>
                     <div class="validator-body">
                         <div id="error-container" class="error-container hidden">
@@ -312,7 +309,7 @@
                                 </div>
                                 <p class="sub-text url-hint" id="url-input-hint">
                                     The browser downloads the archive first. If the host blocks that, gtfs.guru fetches
-                                    it for you — so a URL feed passes through our server, unlike a file you pick.
+                                    it for you, so a URL feed passes through our server, unlike a file you pick.
                                     <a href="privacy.html">How URL validation handles data</a>.
                                 </p>
                             </div>
@@ -380,7 +377,7 @@
                                 <button class="btn btn-outline" id="download-json-btn">
                                     <i data-lucide="download"></i> JSON
                                 </button>
-                                <button class="btn btn-outline" id="share-btn" title="Copy a link to this report. The link carries the report itself — nothing is uploaded.">
+                                <button class="btn btn-outline" id="share-btn" title="Copy a link to this report. The link carries the report itself; nothing is uploaded.">
                                     <i data-lucide="share-2"></i> Share
                                 </button>
                                 <button class="btn btn-ghost" id="reset-btn">
@@ -433,20 +430,6 @@
                     </div>
                 </div>
 
-                <div class="stats-row">
-                    <div class="stat-item">
-                        <span class="stat-number">110</span>
-                        <span class="stat-label"><a href="notices/">checks, 191 notice codes</a></span>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-number">0</span><span class="stat-suffix">kb</span>
-                        <span class="stat-label">uploaded for a file you pick</span>
-                    </div>
-                    <div class="stat-item">
-                        <span class="stat-number">88</span><span class="stat-suffix">x</span>
-                        <span class="stat-label"><a href="#comparison">median speed-up on a small feed</a></span>
-                    </div>
-                </div>
             </div>
 
             <!-- Report Modal -->
@@ -562,32 +545,32 @@
                 <p>110 validators over the whole feed, each finding reported with the file, row and field behind it.</p>
             </div>
             <div class="checks-grid">
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>Structure</h3>
                     <p>Required files and columns are present, the archive parses as CSV, and no required value is
                         blank.</p>
                 </div>
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>References</h3>
                     <p>Every <code>trip_id</code>, <code>stop_id</code>, <code>route_id</code> and
                         <code>service_id</code> resolves to a row that actually exists.</p>
                 </div>
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>Schedules</h3>
                     <p>Times are valid and move forward along each trip, service periods are the right way round,
                         and calendars still cover the dates you publish.</p>
                 </div>
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>Geography</h3>
                     <p>Coordinates are plausible, stops sit near the shape that serves them, and travel between
                         consecutive stops is physically possible.</p>
                 </div>
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>Presentation</h3>
                     <p>Route names, colours, contrast, URLs and phone numbers are the ones riders will actually
                         see in an app.</p>
                 </div>
-                <div class="check-card glass-card">
+                <div class="check-card">
                     <h3>Fares and pathways</h3>
                     <p>Fares&nbsp;v2 products and transfer rules, station hierarchies and in-station pathways hold
                         together.</p>
@@ -604,8 +587,8 @@
         <div class="container">
             <div class="section-header">
                 <h2>How it compares with the canonical Java validator</h2>
-                <p>A separate Rust implementation with closely compatible notice codes — the rule sets are
-                    not identical. <a href="compatibility/">See exactly where they differ</a>.</p>
+                <p>A separate Rust implementation with closely compatible notice codes. The rule sets are
+                    not identical: <a href="compatibility/">see where they differ</a>.</p>
             </div>
             <!-- A real <table>: "X vs Y" answers are extracted from table markup,
                  and a CSS grid of <div>s carries none of that structure. -->
@@ -614,7 +597,7 @@
                 <thead>
                     <tr class="comparison-row header">
                         <th scope="col" class="col-feature">Feature</th>
-                        <th scope="col" class="col-old">Canonical Java Validator</th>
+                        <th scope="col" class="col-old">Canonical Java validator</th>
                         <th scope="col" class="col-new">GTFS Guru (Rust)</th>
                     </tr>
                 </thead>
@@ -665,10 +648,10 @@
                 Large-feed rows: Apple&nbsp;M3&nbsp;Pro, warm page cache, both tools running their full pipeline
                 with 8 threads and writing their normal report files (gtfs.guru n=5, canonical validator 8.0.1 n=3
                 under OpenJDK&nbsp;21). Small-feed row: every one of the 295 feeds in the project's test corpus, 3
-                runs each, median kept — across them the speed-up ranges from 28x to 196x, and 43% of the cases are
+                runs each, median kept. Across them the speed-up ranges from 28x to 196x, and 43% of the cases are
                 at or above 100x, because on a feed this size the JVM's startup is most of the run. Rule sets and
-                report formats differ between the two tools, so these are whole-run comparisons, not per-rule ones —
-                your own numbers will depend on your feed and machine.
+                report formats differ between the two tools, so these are whole-run comparisons, not per-rule ones.
+                Your own numbers will depend on your feed and machine.
                 <a href="https://abasis-ltd.github.io/gtfs.guru/benchmarks/">Full method and commands to reproduce</a>.
             </p>
         </div>
@@ -677,44 +660,37 @@
     <section id="download" class="download-section">
         <div class="container">
             <div class="section-header">
-                <h2>Get the Desktop App</h2>
-                <p>The easiest way to validate feeds on your machine.</p>
+                <h2>Desktop app</h2>
+                <p>The same validator as a native app. It is not limited by browser memory, so it suits
+                    feeds too large to check in a tab.</p>
             </div>
 
-            <div class="download-grid">
-                <!-- Mac -->
-                <div class="download-card glass-card">
-                    <div class="os-icon"><i data-lucide="apple"></i></div>
+            <div class="download-list">
+                <div class="download-row">
                     <h3>macOS</h3>
-                    <p class="sub-text">Universal (Intel & Apple Silicon)</p>
-                    <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-macos.dmg"
-                        class="btn btn-primary width-full">
-                        <i data-lucide="download"></i> Download DMG
-                    </a>
+                    <p class="sub-text">Universal (Intel and Apple Silicon)</p>
+                    <div class="download-links">
+                        <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-macos.dmg"
+                            class="btn btn-primary"><i data-lucide="download"></i> Download DMG</a>
+                    </div>
                 </div>
-                <!-- Windows -->
-                <div class="download-card glass-card">
-                    <div class="os-icon"><i data-lucide="monitor"></i></div>
+                <div class="download-row">
                     <h3>Windows</h3>
-                    <p class="sub-text">x64 Installer</p>
-                    <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-windows-x64-setup.exe"
-                        class="btn btn-primary width-full">
-                        <i data-lucide="download"></i> Download EXE
-                    </a>
+                    <p class="sub-text">x64 installer</p>
+                    <div class="download-links">
+                        <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-windows-x64-setup.exe"
+                            class="btn btn-primary"><i data-lucide="download"></i> Download EXE</a>
+                    </div>
                 </div>
-                <!-- Linux -->
-                <div class="download-card glass-card">
-                    <div class="os-icon"><i data-lucide="server"></i></div>
+                <div class="download-row">
                     <h3>Linux</h3>
-                    <p class="sub-text">Debian / AppImage</p>
-                    <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-linux-amd64.deb"
-                        class="btn btn-primary width-full">
-                        <i data-lucide="download"></i> Download DEB
-                    </a>
-                    <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-linux-amd64.AppImage"
-                        class="btn btn-secondary width-full" style="margin-top: 0.6rem;">
-                        <i data-lucide="download"></i> Download AppImage
-                    </a>
+                    <p class="sub-text">Debian package or AppImage</p>
+                    <div class="download-links">
+                        <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-linux-amd64.deb"
+                            class="btn btn-primary"><i data-lucide="download"></i> Download DEB</a>
+                        <a href="https://github.com/abasis-ltd/gtfs.guru/releases/latest/download/gtfs-guru-linux-amd64.AppImage"
+                            class="btn btn-secondary"><i data-lucide="download"></i> Download AppImage</a>
+                    </div>
                 </div>
             </div>
         </div>
@@ -723,15 +699,12 @@
     <section id="developers" class="tech-section">
         <div class="container">
             <div class="section-header">
-                <h2>For Developers</h2>
+                <h2>For developers</h2>
                 <p>Validate feeds from Python, the command line, or CI.</p>
             </div>
             <div class="tech-grid">
                 <div class="tech-col">
-                    <div class="tech-header">
-                        <i data-lucide="code-2" class="tech-icon"></i>
-                        <h3>Python Package</h3>
-                    </div>
+                    <h3>Python package</h3>
                     <div class="code-block glass-card">
                         <div class="install-cmd-row">
                             <code>pip install gtfs-guru</code>
@@ -747,10 +720,7 @@ if not report.is_valid:
                     <p class="sub-text"><a href="gtfs-validator-python.html">Python guide</a></p>
                 </div>
                 <div class="tech-col">
-                    <div class="tech-header">
-                        <i data-lucide="terminal" class="tech-icon"></i>
-                        <h3>Rust CLI</h3>
-                    </div>
+                    <h3>Rust CLI</h3>
                     <div class="code-block glass-card">
                         <div class="install-cmd-row">
                             <code>cargo install gtfs-guru</code>
@@ -767,7 +737,6 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
             </div>
             <div class="mcp-developer-strip">
                 <div>
-                    <span class="mcp-preview-kicker">Specification coverage</span>
                     <h3>Which GTFS revision this validator answers for</h3>
                     <p>The compatibility page names the exact GTFS reference revision and the
                         MobilityData validator release this version is aligned with, lists what
@@ -779,8 +748,7 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
             </div>
             <div class="mcp-developer-strip">
                 <div>
-                    <span class="mcp-preview-kicker">ChatGPT + MCP</span>
-                    <h3>Ask questions about a checked feed</h3>
+                    <h3>Ask an AI assistant about a checked feed</h3>
                     <p>GTFS Guru returns exact totals and concrete examples with available file, row, field, and
                         context, so the answer stays grounded in the validator report.</p>
                 </div>
@@ -797,48 +765,41 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
     <section id="faq" class="comparison-section">
         <div class="container">
             <div class="section-header">
-                <h2>Frequently Asked Questions</h2>
-                <p>Everything you need to know about GTFS Guru.</p>
+                <h2>Frequently asked questions</h2>
             </div>
 
-
-            <div class="glass-card" style="padding: 3rem; max-width: 800px; margin: 0 auto;">
-                <div style="display: grid; grid-template-columns: 1fr; gap: 2.5rem;">
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">What is a GTFS validator?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            Think of it as a spell-checker for transit data. A validator catches errors in your feed
+            <div class="faq-list">
+                <div class="faq-item">
+                    <h3>What is a GTFS validator?</h3>
+                    <p>
+                        Think of it as a spell-checker for transit data. A validator catches errors in your feed
                             before you submit it to apps like Google Maps or Apple Maps. GTFS Guru reports them with the
                             file, row and field so you can go straight to the fix.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">Is GTFS Guru free?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            Yes. GTFS Guru is free and open source under the Apache 2.0 licence. Whether
-                            you're using the web validator, the desktop app, or our libraries, there are no costs, no
-                            usage limits, and no hidden "premium" versions.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">Is my transit data safe when
-                            I validate it?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            A file you choose or drop is read by your browser and validated there by WebAssembly —
-                            it is never uploaded, and we never see it. The desktop app and CLI work the same way.
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>Is GTFS Guru free?</h3>
+                    <p>
+                        Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator, the desktop app and the libraries have no fees, no usage limits and no paid tier.
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>Is my transit data safe when I validate it?</h3>
+                    <p>
+                        A file you choose or drop is read by your browser and validated there by WebAssembly.
+                            It is never uploaded, and we never see it. The desktop app and CLI work the same way.
                             One case differs: if you validate <em>by URL</em> and the feed host blocks your browser's
                             direct download, the page retries through gtfs.guru, so the archive passes through our
                             server in memory for that one request before your browser validates it.
-                            <a href="privacy.html" style="color: var(--accent-primary);">Both paths, in detail</a>.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">How is GTFS Guru different
-                            from the canonical Java validator?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            It is a separate Rust implementation inspired by the canonical Java validator, not a port
+                            <a href="privacy.html">Both paths, in detail</a>.
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>How is GTFS Guru different from the canonical Java validator?</h3>
+                    <p>
+                        It is a separate Rust implementation inspired by the canonical Java validator, not a port
                             of it. The report shape and the notice codes are closely compatible, but the rule sets are
-                            not identical — <a href="compatibility/" style="color: var(--accent-primary);">the
+                            not identical: <a href="compatibility/">the
                             compatibility page</a> lists where they diverge. On speed, published benchmarks
                             (Apple&nbsp;M3&nbsp;Pro, warm page cache, 8 threads) measure 4.6–6.7x faster than the
                             canonical validator 8.0.1 on large feeds: 2.32s versus 10.60s on the MBTA feed and 9.75s
@@ -847,48 +808,34 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
                             run: across the project's 295-feed test corpus the median speed-up is 88x, 43% of cases
                             exceed 100x and the widest is 196x. It also runs where the Java validator cannot: in a
                             web browser and as a native Python package.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">Can I run GTFS validation in
-                            CI?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            Yes. The GitHub Action
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>Can I run GTFS validation in CI?</h3>
+                    <p>
+                        Yes. The GitHub Action
                             <code>abasis-ltd/gtfs.guru/action</code> validates a feed on every push, uploads SARIF so
                             findings appear in the GitHub Security tab, and fails the job when the feed reaches a
                             chosen severity. The CLI supports the same gate with <code>--fail-on error</code>, and can
                             emit a shields.io status badge with <code>--badge</code>.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">How do I get my routes on
-                            Google Maps?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            It's a three-step process: Create a GTFS feed, use GTFS Guru to make sure it's error-free,
-                            and then submit it through the Google Transit Partner Dashboard. Having a clean, validated
-                            file is the best way to speed up publication.
-                        </p>
-                    </div>
-                    <div>
-                        <h3 style="margin-bottom: 0.5rem; color: var(--accent-primary);">Is there a file size limit
-                            for the browser validator?</h3>
-                        <p style="color: var(--text-secondary); font-size: 1.05rem; line-height: 1.6;">
-                            The browser validator handles feeds up to 150&nbsp;MB zipped (700&nbsp;MB unpacked) directly in your browser.
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>How do I get my routes on Google Maps?</h3>
+                    <p>
+                        Create a GTFS feed, check it with GTFS Guru and fix what the report lists, then submit it through the Google Transit Partner Dashboard. Validation errors are a common reason a feed is held back.
+                    </p>
+                </div>
+                <div class="faq-item">
+                    <h3>Is there a file size limit for the browser validator?</h3>
+                    <p>
+                        The browser validator handles feeds up to 150&nbsp;MB zipped (700&nbsp;MB unpacked) directly in your browser.
                             Larger files can hit browser memory limits, so for those, use the desktop app or
                             the CLI, which are not bound by browser memory.
-                        </p>
-                    </div>
-                </div>
-
-                <div
-                    style="margin-top: 3rem; text-align: center; border-top: 1px solid rgba(255, 255, 255, 0.05); padding-top: 2rem;">
-                    <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">Need more technical details or
-                        step-by-step guides?</p>
-                    <a href="faq.html" class="btn btn-secondary">
-                        <i data-lucide="book-open"></i> View In-Depth Guides
-                    </a>
+                    </p>
                 </div>
             </div>
+            <p class="faq-more">More detail in the <a href="faq.html">guides</a>.</p>
         </div>
     </section>
     </main>
@@ -912,7 +859,7 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

@@ -39,7 +39,7 @@
         "name": "What is GTFS used for?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "When you open Google Maps and check for bus directions, you're seeing GTFS in action. Trip planning is the largest use, but the same feed also drives arrival displays, accessibility tools, service planning and academic research."
+          "text": "Bus directions in Google Maps come from GTFS data. Trip planning is the largest use, but the same feed also drives arrival displays, accessibility tools, service planning and academic research."
         }
       }
     ]
@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "What is GTFS Used For?",
+          "name": "What is GTFS used for?",
           "item": "https://gtfs.guru/what-is-gtfs-used-for.html"
         }
       ]
@@ -151,78 +151,80 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">What is GTFS Used For?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">What is GTFS used for?</span></nav>
 
-        <h1>What is GTFS Used For?</h1>
+        <h1>What is GTFS used for?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
-        <p class="short-answer">When you open Google Maps and check for bus directions, you're seeing GTFS in
-            action. Trip planning is the largest use, but the same feed also drives arrival displays, accessibility
+        <p class="short-answer">Bus directions in Google Maps come from GTFS data. Trip planning is the largest use, but the same feed also drives arrival displays, accessibility
             tools, service planning and academic research.</p>
 
-        <h2>Primary Uses of GTFS</h2>
+        <h2>Primary uses of GTFS</h2>
 
-        <h3>1. Trip Planning Apps</h3>
-        <p>The most visible use of GTFS is powering transit directions in consumer apps. When you search "how to get to
+        <h3>1. Trip planning apps</h3>
+        <p>The most visible use of GTFS is transit directions in consumer apps. When you search "how to get to
             the airport by bus," apps like Google Maps, Apple Maps, Citymapper, Transit, and Moovit use GTFS data to
             show you which routes to take, where to board, when to transfer, and what time you'll arrive.</p>
 
-        <h3>2. Real-Time Arrival Info</h3>
-        <p>When combined with live GPS data (GTFS-Realtime), static schedules help apps show you those "Arriving in 4
-            mins" predictions. The app compares the planned schedule with the bus's actual position to keep you updated.
-        </p>
+        <h3>2. Real-time arrival info</h3>
+        <p>Combined with live GPS data (GTFS-Realtime), static schedules let apps show "Arriving in 4 mins"
+            predictions. The app compares the planned schedule with the bus's actual position.</p>
 
-        <h3>3. Transit Agency Websites</h3>
+        <h3>3. Transit agency websites</h3>
         <p>Many agencies use their own GTFS data to power schedule lookups and trip planners on their websites. Rather
             than maintaining separate databases, they publish GTFS and use tools that consume it.</p>
 
-        <h3>4. Accessibility Tools</h3>
-        <p>GTFS can include details on wheelchair accessibility for both stops and vehicles. This helps riders with
-            limited mobility plan trips that they know will be safe and accessible.</p>
+        <h3>4. Accessibility tools</h3>
+        <p>GTFS can include details on wheelchair accessibility for both stops and vehicles. Riders with limited mobility
+            use it to plan trips on accessible stops and vehicles.</p>
 
-        <h3>5. City Planning and Research</h3>
-        <p>Urban planners and researchers use GTFS to study how well a city's transit system is performing. They can
-            identify gaps in service, measure equity, and plan for future improvements using standardized data.</p>
+        <h3>5. City planning and research</h3>
+        <p>Urban planners and researchers use GTFS to study how a city's transit system performs. They use
+            it to find gaps in service, measure equity, and plan improvements.</p>
 
-        <h3>6. Data Visualization</h3>
+        <h3>6. Data visualization</h3>
         <p>Developers create visualizations showing transit networks, service frequency, coverage gaps, and travel time
             maps. GTFS provides the raw data for these projects.</p>
 
-        <h3>7. Integration with Other Services</h3>
+        <h3>7. Integration with other services</h3>
         <p>Ride-sharing apps, bike-share systems, and mobility-as-a-service platforms integrate GTFS to show public
             transit as one option alongside other transportation modes.</p>
 
-        <h2>Who Benefits from GTFS?</h2>
+        <h2>Who benefits from GTFS?</h2>
 
-        <p><strong>Riders</strong> get reliable info in the apps they already use, without having to hunt down
-            individual schedules on different websites.</p>
+        <p><strong>Riders</strong> get schedule information in the apps they already use, instead of looking up
+            schedules on separate websites.</p>
 
-        <p><strong>Transit Agencies</strong> get their services in front of millions of people for free, which often
-            leads to more riders and fewer confused phone calls to customer service.</p>
+        <p><strong>Transit agencies</strong> get their services in front of millions of people for free, which
+            often leads to more riders and fewer calls to customer service.</p>
 
-        <p><strong>Developers</strong> can build transit apps without having to negotiate separate data deals with every
-            single bus company in the country.</p>
+        <p><strong>Developers</strong> can build transit apps without negotiating a separate data deal with each bus
+            company.</p>
 
-        <p><strong>Cities</strong> benefit from better transit information leading to higher ridership and more
-            efficient transportation systems.</p>
+        <p><strong>Cities</strong> benefit from better transit information, which can raise ridership and make
+            transport more efficient.</p>
 
-        <h2>What Data Does GTFS Contain?</h2>
+        <h2>What data does GTFS contain?</h2>
 
         <p>A GTFS feed includes:</p>
-        <p>• Stop locations (names, coordinates, accessibility)</p>
-        <p>• Route definitions (names, types, colors)</p>
-        <p>• Complete timetables (arrival/departure times at every stop)</p>
-        <p>• Service calendars (which days routes operate)</p>
-        <p>• Route shapes (geographic paths for map display)</p>
-        <p>• Fare information (prices, payment rules)</p>
+        <ul>
+            <li>Stop locations (names, coordinates, accessibility)</li>
+            <li>Route definitions (names, types, colors)</li>
+            <li>Complete timetables (arrival/departure times at every stop)</li>
+            <li>Service calendars (which days routes operate)</li>
+            <li>Route shapes (geographic paths for map display)</li>
+            <li>Fare information (prices, payment rules)</li>
+        </ul>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="what-does-gtfs-stand-for.html">What does GTFS stand for?</a></p>
-        <p>• <a href="is-gtfs-free.html">Is GTFS free to use?</a></p>
-        <p>• <a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus routes on Google Maps?</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="what-does-gtfs-stand-for.html">What does GTFS stand for?</a></li>
+            <li><a href="is-gtfs-free.html">Is GTFS free to use?</a></li>
+            <li><a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus routes on Google Maps?</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Creating a GTFS feed? <a href="https://gtfs.guru">Validate it for free</a> before publishing.</p>
+            <p>If you are creating a GTFS feed, <a href="https://gtfs.guru">validate it for free</a> before publishing.</p>
         </div>
 
     </article>
@@ -245,7 +247,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

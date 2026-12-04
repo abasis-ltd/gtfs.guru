@@ -65,19 +65,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>foreign_key_violation</code> is an error in a GTFS Schedule validation report: a record refers to an ID that does not exist. The report row names the file to check.</p>
           <p>The value in <code>childFieldName</code> cannot be found in the referenced file and field named by the report.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>An app may reject or omit the affected stop, trip, route, or other record.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <p>Use the file or input resource identified in the report. Check the message and available context fields; runtime failures may not identify a GTFS row.</p>
           <div class="table-wrap"><table><thead><tr><th>Report field</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
@@ -90,7 +87,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Open <code>childFilename</code> at <code>csvRowNumber</code>, then search for the exact <code>fieldValue</code> in <code>parentFilename</code> and <code>parentFieldName</code>.</p></div></li>
@@ -100,7 +96,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="example">
-          <p class="section-kicker">Worked example</p>
           <h2>Example correction</h2>
           <p>Assume the source timetable confirms that this trip serves STOP_41. These are field-level excerpts, not a complete feed.</p>
           <div class="example-grid">
@@ -112,7 +107,6 @@ stop_times.stop_id: STOP_41</code></pre></div>
           <p class="example-note">Illustrative excerpt, not a complete GTFS feed. Keep all other required records and fields.</p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#foreign_key_violation-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -120,7 +114,6 @@ stop_times.stop_id: STOP_41</code></pre></div>
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/translation_foreign_key_violation/"><code>translation_foreign_key_violation</code><span>A translation refers to a record that cannot be found</span></a>

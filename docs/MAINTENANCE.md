@@ -145,11 +145,11 @@ workflow manually only builds artifacts; it does not publish or deploy anything.
 
 1. Update every package version and the Tauri version. Move the `[Unreleased]`
    entries in `CHANGELOG.md` under a dated `## [X.Y.Z] - YYYY-MM-DD` heading,
-   point the homepage badge in `website/index.html` (`data-release-version`) at
+   point the homepage release-notes link in `website/index.html` (`data-release-version`) at
    the new version, and run `cargo run -p gtfs-guru-web --bin generate-notice-pages`
    so `/changelog/` and `/compatibility/` pick it up.
 2. Run `python3 scripts/check-release-version.py --tag vX.Y.Z`. It fails when the
-   changelog section or the homepage badge is missing.
+   changelog section or the homepage release-notes link is missing.
 3. Run the normal Rust, golden, WASM, and browser checks and merge to `main`.
 4. Build the signed Windows installers (see `docs/agents/gui.md`) and upload
    `gtfs-guru-windows-signed-build.zip` to a draft release for the version:

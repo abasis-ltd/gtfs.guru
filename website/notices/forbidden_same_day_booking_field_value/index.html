@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>forbidden_same_day_booking_field_value</code> is an error in a GTFS Schedule validation report: a same-day booking rule contains incompatible fields. Start with <code>booking_rules.txt</code>.</p>
           <p>A same-day booking rule includes fields that are not allowed for that booking type.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>The booking instructions mix different deadline models.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#bookingrulestxt"><code>booking_rules.txt</code><span>Open GTFS specification</span></a></li>
@@ -88,7 +85,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Use <code>fieldNames</code> to find the offending fields in the reported rule.</p></div></li>
@@ -98,7 +94,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#forbidden_same_day_booking_field_value-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -106,7 +101,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/forbidden_prior_day_booking_field_value/"><code>forbidden_prior_day_booking_field_value</code><span>An advance-booking rule contains incompatible fields</span></a>

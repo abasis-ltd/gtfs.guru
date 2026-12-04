@@ -482,13 +482,11 @@ fn render_notice_page(
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           {}
           {}
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>{}</p>
         </section>
@@ -531,7 +529,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
 "#,
     );
@@ -580,7 +577,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
 "#,
@@ -609,7 +605,6 @@ fn render_notice_page(
         write!(
             out,
             r#"        <section id="example">
-          <p class="section-kicker">Worked example</p>
           <h2>Example correction</h2>
           <p>{}</p>
           <div class="example-grid">
@@ -628,7 +623,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
 "#,
@@ -661,7 +655,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
 "#,
@@ -800,7 +793,6 @@ fn render_index(
   <main class="notice-index">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Notice codes</span></div>
     <section class="index-intro">
-      <p class="section-kicker">Validator reference</p>
       <h1>Every GTFS notice,<br>one place to fix it.</h1>
       <p>{description}</p>
       <div class="index-controls">

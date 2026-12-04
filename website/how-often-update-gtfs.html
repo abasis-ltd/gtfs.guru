@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "How Often Should I Update My GTFS Feed?",
+          "name": "How often should I update my GTFS feed?",
           "item": "https://gtfs.guru/how-often-update-gtfs.html"
         }
       ]
@@ -151,37 +151,40 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How Often Should I Update My GTFS Feed?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How often should I update my GTFS feed?</span></nav>
 
-        <h1>How Often Should I Update My GTFS Feed?</h1>
+        <h1>How often should I update my GTFS feed?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
         <p class="short-answer"><strong>Update your feed whenever your schedules change, and at least once a month to
                 keep the dates fresh and avoid expiring.</strong></p>
 
-        <h2>When to Update</h2>
+        <h2>When to update</h2>
 
-        <h3>Required Updates</h3>
-        <p>You definitely need to publish a new version when:</p>
-        <p>• <strong>Schedules change:</strong> New times or seasonal adjustments.</p>
-        <p>• <strong>Routes change:</strong> New lines added or old ones removed.</p>
-        <p>• <strong>Stops change:</strong> Moving a bus stop even a few meters matters.</p>
-        <p>• <strong>Calendars expire:</strong> You reach the "end_date" in your files.</p>
+        <h3>Required updates</h3>
+        <p>Publish a new version when:</p>
+        <ul>
+            <li><strong>Schedules change:</strong> New times or seasonal adjustments.</li>
+            <li><strong>Routes change:</strong> New lines added or old ones removed.</li>
+            <li><strong>Stops change:</strong> A stop moved by even a few meters counts.</li>
+            <li><strong>Calendars expire:</strong> You reach the "end_date" in your files.</li>
+        </ul>
 
-        <h3>Recommended Updates</h3>
+        <h3>Recommended updates</h3>
         <p>Even without major changes, update regularly:</p>
-        <p>• <strong>Monthly:</strong> Extend calendar dates, incorporate minor fixes</p>
-        <p>• <strong>After issues reported:</strong> When riders report incorrect information</p>
-        <p>• <strong>Quality improvements:</strong> Adding shapes, fixing coordinates</p>
+        <ul>
+            <li><strong>Monthly:</strong> Extend calendar dates, incorporate minor fixes</li>
+            <li><strong>After issues reported:</strong> When riders report incorrect information</li>
+            <li><strong>Quality improvements:</strong> Adding shapes, fixing coordinates</li>
+        </ul>
 
         <p>The most common reason a feed "breaks" is an expired calendar. Your <code>calendar.txt</code> has an
-            <code>end_date</code> – if that date passes, your buses will simply disappear from apps like Google Maps.
+            <code>end_date</code>. If that date passes, your buses disappear from apps like Google Maps.
         </p>
 
-        <p><strong>Best practice:</strong> Keep your calendar dates extending at least 3-6 months into the future. It
-            gives you a comfortable buffer.</p>
+        <p><strong>Best practice:</strong> Keep your calendar dates extending at least 3-6 months into the future.</p>
 
-        <h2>How Updates Work</h2>
+        <h2>How updates work</h2>
 
         <p><strong>1. You publish:</strong> Replace the ZIP file at your URL with the new version.</p>
 
@@ -189,7 +192,7 @@
 
         <p><strong>3. Apps refresh:</strong> The new data usually shows up for riders within 24–48 hours.</p>
 
-        <h2>Update Frequency by Agency Type</h2>
+        <h2>Update frequency by agency type</h2>
 
         <p><strong>Large metro systems:</strong> Often weekly or even daily, due to frequent service changes.</p>
 
@@ -198,31 +201,35 @@
 
         <p><strong>Small operators:</strong> Monthly or quarterly may be sufficient if schedules are stable.</p>
 
-        <h2>Tips for Smooth Updates</h2>
+        <h2>Tips for smooth updates</h2>
 
-        <p><strong>Validate every time.</strong> Never publish a new version without validating it first. A "stale" feed
-            is bad, but a "broken" feed is much worse.</p>
+        <p><strong>Validate every time.</strong> Validate each new version before you publish it. A broken feed does
+            more harm than an outdated one.</p>
 
         <p><strong>Keep your URL the same.</strong> Don't change the web address of your ZIP file. Google expects it to
             stay in one place.</p>
 
-        <p><strong>Watch the Dashboard.</strong> Check your Google Transit Partner Dashboard after an update to catch
+        <p><strong>Watch the dashboard.</strong> Check your Google Transit Partner Dashboard after an update to catch
             any new warnings.</p>
 
-        <h2>What Happens If You Don't Update?</h2>
+        <h2>What happens if you don't update?</h2>
 
-        <p>• Routes may disappear when calendar dates expire</p>
-        <p>• Riders see incorrect schedules</p>
-        <p>• Google may flag your feed as stale</p>
-        <p>• User complaints increase</p>
+        <ul>
+            <li>Routes may disappear when calendar dates expire</li>
+            <li>Riders see incorrect schedules</li>
+            <li>Google may flag your feed as stale</li>
+            <li>User complaints increase</li>
+        </ul>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></p>
-        <p>• <a href="how-to-validate-gtfs.html">How do I validate my GTFS feed?</a></p>
-        <p>• <a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></li>
+            <li><a href="how-to-validate-gtfs.html">How do I validate my GTFS feed?</a></li>
+            <li><a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Updating your feed? <a href="https://gtfs.guru">Validate the new version</a> before publishing.</p>
+            <p><a href="https://gtfs.guru">Validate each new version</a> of your feed before publishing.</p>
         </div>
 
     </article>
@@ -245,7 +252,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

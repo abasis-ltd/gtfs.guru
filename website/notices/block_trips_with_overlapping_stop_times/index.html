@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>block_trips_with_overlapping_stop_times</code> is an error in a GTFS Schedule validation report: one vehicle is assigned to overlapping trips. Start with <code>trips.txt</code>.</p>
           <p>Two trips share a <code>block_id</code> and overlap on a date when both services operate.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>The block cannot describe a single vehicle&#39;s actual work, and stay-on-board connections may be misleading.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#tripstxt"><code>trips.txt</code><span>Open GTFS specification</span></a></li>
@@ -93,7 +90,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Use <code>tripIdA</code>, <code>tripIdB</code>, and <code>intersection</code> to compare both trips&#39; stop times on the reported service date.</p></div></li>
@@ -103,7 +99,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#block_trips_with_overlapping_stop_times-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -111,7 +106,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/duplicate_trips/"><code>duplicate_trips</code><span>Two trips look like duplicates</span></a>

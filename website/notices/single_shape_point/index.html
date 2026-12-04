@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>single_shape_point</code> is a warning in a GTFS Schedule validation report: a route shape contains only one point. Start with <code>shapes.txt</code>.</p>
           <p>The reported <code>shape_id</code> has only one point in <code>shapes.txt</code>.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>One point cannot draw a route line.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#shapestxt"><code>shapes.txt</code><span>Open GTFS specification</span></a></li>
@@ -87,7 +84,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Check whether the shape export was truncated or assigned the wrong ID.</p></div></li>
@@ -97,7 +93,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#single_shape_point-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -106,7 +101,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/equal_shape_distance_diff_coordinates_distance_below_threshold/"><code>equal_shape_distance_diff_coordinates_distance_below_threshold</code><span>Nearby shape points share a rounded distance</span></a>

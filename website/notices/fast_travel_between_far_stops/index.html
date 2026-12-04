@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>fast_travel_between_far_stops</code> is a warning in a GTFS Schedule validation report: travel between distant stops appears too fast. Check <code>routes.txt</code>, <code>stop_times.txt</code>, <code>stops.txt</code> and <code>trips.txt</code>.</p>
           <p>Two stops more than 10 km apart imply a speed above the threshold for the route&#39;s transport type.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>A distant wrong stop or missing hour can distort the trip&#39;s journey time substantially.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#routestxt"><code>routes.txt</code><span>Open GTFS specification</span></a></li>
@@ -103,7 +100,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Use the reported IDs, distance, times, and speed to inspect the pair on a map and in the timetable.</p></div></li>
@@ -113,7 +109,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#fast_travel_between_far_stops-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -125,7 +120,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/fast_travel_between_consecutive_stops/"><code>fast_travel_between_consecutive_stops</code><span>Travel between two stops appears too fast</span></a>

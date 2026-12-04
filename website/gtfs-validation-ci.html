@@ -79,7 +79,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "How Do I Validate a GTFS Feed in CI?",
+          "name": "How do I validate a GTFS feed in CI?",
           "item": "https://gtfs.guru/gtfs-validation-ci.html"
         }
       ]
@@ -129,9 +129,9 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How Do I Validate a GTFS Feed in CI?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How do I validate a GTFS feed in CI?</span></nav>
 
-        <h1>How Do I Validate a GTFS Feed in CI?</h1>
+        <h1>How do I validate a GTFS feed in CI?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
         <p class="short-answer"><strong>Run <code>gtfs-guru -i feed.zip -o report --fail-on error</code> as a step in
@@ -269,15 +269,17 @@ gtfs-guru -i feed.zip --stdout | jq '.summary'</code></pre>
         <p>Yes. <code>pip install gtfs-guru</code> gives you the same validator as a Python module. See
             <a href="gtfs-validator-python.html">how to validate GTFS in Python</a>.</p>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="how-to-validate-gtfs.html">How do I validate my GTFS feed?</a></p>
-        <p>• <a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></p>
-        <p>• <a href="compatibility/">Which GTFS revision and validator release does GTFS Guru follow?</a></p>
-        <p>• <a href="https://github.com/abasis-ltd/gtfs.guru/blob/main/docs/usage.md" target="_blank"
-                rel="noopener">Every CLI flag (docs/usage.md)</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="how-to-validate-gtfs.html">How do I validate my GTFS feed?</a></li>
+            <li><a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></li>
+            <li><a href="compatibility/">Which GTFS revision and validator release does GTFS Guru follow?</a></li>
+            <li><a href="https://github.com/abasis-ltd/gtfs.guru/blob/main/docs/usage.md" target="_blank"
+                rel="noopener">Every CLI flag (docs/usage.md)</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Want to see a report before wiring it into CI? <a href="/#validator">Validate a feed in your
+            <p>To see a report before wiring it into CI, <a href="/#validator">validate a feed in your
                     browser</a>.</p>
         </div>
 
@@ -301,7 +303,7 @@ gtfs-guru -i feed.zip --stdout | jq '.summary'</code></pre>
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

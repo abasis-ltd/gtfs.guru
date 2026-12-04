@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>trip_with_shape_dist_traveled_but_no_shape_distances</code> is an info in a GTFS Schedule validation report: stop distances have no complete matching distances on the shape. Check <code>shapes.txt</code>, <code>stop_times.txt</code> and <code>trips.txt</code>.</p>
           <p>A trip supplies <code>shape_dist_traveled</code> in <code>stop_times.txt</code>, but its shape lacks distances on some or all points.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>Apps cannot reliably locate those stop distances on the route geometry.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#shapestxt"><code>shapes.txt</code><span>Open GTFS specification</span></a></li>
@@ -93,7 +90,6 @@ same trip may also carry distance values.</td></tr>
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Find the trip&#39;s <code>shape_id</code> and inspect every point in <code>shapes.txt</code>; the report may identify only a representative stop-time row.</p></div></li>
@@ -103,7 +99,6 @@ same trip may also carry distance values.</td></tr>
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#trip_with_shape_dist_traveled_but_no_shape_distances-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -113,7 +108,6 @@ same trip may also carry distance values.</td></tr>
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/trip_distance_exceeds_shape_distance/"><code>trip_distance_exceeds_shape_distance</code><span>The last stop&#39;s distance goes beyond the shape</span></a>

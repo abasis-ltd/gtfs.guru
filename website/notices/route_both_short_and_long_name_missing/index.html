@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>route_both_short_and_long_name_missing</code> is an error in a GTFS Schedule validation report: a route has no passenger-facing name. Start with <code>routes.txt</code>.</p>
           <p>Both <code>route_short_name</code> and <code>route_long_name</code> are empty.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>Passengers may see an unlabeled route or an internal ID.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#routestxt"><code>routes.txt</code><span>Open GTFS specification</span></a></li>
@@ -87,7 +84,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Find the reported route and check its public number or name.</p></div></li>
@@ -97,7 +93,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#route_both_short_and_long_name_missing-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -105,7 +100,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/route_long_name_contains_short_name/"><code>route_long_name_contains_short_name</code><span>The long route name repeats the short name</span></a>

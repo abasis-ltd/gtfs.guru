@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "What Does GTFS Stand For?",
+          "name": "What does GTFS stand for?",
           "item": "https://gtfs.guru/what-does-gtfs-stand-for.html"
         }
       ]
@@ -151,48 +151,47 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">What Does GTFS Stand For?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">What does GTFS stand for?</span></nav>
 
-        <h1>What Does GTFS Stand For?</h1>
+        <h1>What does GTFS stand for?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
         <p class="short-answer"><strong>GTFS stands for General Transit Feed Specification.</strong></p>
 
-        <p>GTFS is the industry-standard "language" used by transit agencies to share their schedules, routes, and stops
-            with apps like Google Maps and Apple Maps. It's what makes it possible for you to see "next bus in 5 mins"
-            on your phone.</p>
+        <p>GTFS is the standard format transit agencies use to share their schedules, routes, and stops with
+            apps like Google Maps and Apple Maps. It is the data behind the "next bus in 5 mins" you see on your
+            phone.</p>
 
-        <h2>The Name's History</h2>
+        <h2>The name's history</h2>
 
         <p>Back in 2005, Google partnered with TriMet (Portland, Oregon's transit agency) to create a way to show bus
             schedules on a map. Originally, the "G" stood for <strong>Google</strong>.</p>
 
-        <p>As the format took off and started being used by everyone, the name was shifted to <strong>General</strong>
-            Transit Feed Specification. This made it clear that it's a global, open standard, not just something owned
-            by Google.</p>
+        <p>As the format spread, the name was changed to <strong>General</strong> Transit Feed Specification
+            to make clear that it is an open standard, not something owned by Google.</p>
 
-        <h2>What is a "Feed"?</h2>
+        <h2>What is a "feed"?</h2>
 
-        <p>When we say "feed," we just mean a collection of text files. Technically, it's a ZIP archive filled with
-            simple CSV files:</p>
+        <p>A "feed" is a ZIP archive of CSV text files:</p>
 
-        <p>• <strong>agency.txt:</strong> Basic info about the bus or train company.</p>
-        <p>• <strong>stops.txt:</strong> Exactly where the stops are on a map.</p>
-        <p>• <strong>routes.txt:</strong> The different lines (like "The 42 Express").</p>
-        <p>• <strong>trips.txt:</strong> Every individual journey a vehicle makes.</p>
-        <p>• <strong>stop_times.txt:</strong> The actual schedule (arrival and departure times).</p>
-        <p>• <strong>calendar.txt:</strong> Which days the service actually runs.</p>
+        <ul>
+            <li><strong>agency.txt:</strong> Basic info about the bus or train company.</li>
+            <li><strong>stops.txt:</strong> Where the stops are on a map.</li>
+            <li><strong>routes.txt:</strong> The different lines (like "The 42 Express").</li>
+            <li><strong>trips.txt:</strong> Every individual journey a vehicle makes.</li>
+            <li><strong>stop_times.txt:</strong> The schedule (arrival and departure times).</li>
+            <li><strong>calendar.txt:</strong> Which days the service runs.</li>
+        </ul>
 
-        <p>Bundled together, these files tell an app everything it needs to know to guide a rider from point A to point
-            B.</p>
+        <p>Together, these files give an app what it needs to plan a rider's trip.</p>
 
         <h2>GTFS vs GTFS-RT</h2>
 
-        <p>You might also see "GTFS-RT" or "GTFS-Realtime." This is a companion specification that provides live data –
-            actual vehicle positions, predicted arrival times, and service alerts. The original GTFS (sometimes called
+        <p>You might also see "GTFS-RT" or "GTFS-Realtime." This is a companion specification for live data:
+            vehicle positions, predicted arrival times, and service alerts. The original GTFS (sometimes called
             "GTFS Static" or "GTFS Schedule") contains planned timetables, while GTFS-RT streams real-time updates.</p>
 
-        <h2>Who Maintains GTFS?</h2>
+        <h2>Who maintains GTFS?</h2>
 
         <p>GTFS is now maintained by <a href="https://mobilitydata.org" target="_blank" rel="noopener">MobilityData</a>, a
             nonprofit organization. Changes to the specification go through a community process with input from transit
@@ -200,14 +199,15 @@
             <a href="https://gtfs.org/documentation/schedule/reference/" target="_blank" rel="noopener">GTFS Schedule
             reference</a>.</p>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="what-is-gtfs-used-for.html">What is GTFS used for?</a></p>
-        <p>• <a href="who-uses-gtfs.html">Who uses GTFS?</a></p>
-        <p>• <a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="what-is-gtfs-used-for.html">What is GTFS used for?</a></li>
+            <li><a href="who-uses-gtfs.html">Who uses GTFS?</a></li>
+            <li><a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Working with GTFS data? <a href="https://gtfs.guru">Validate your feed</a> to catch errors before
-                publishing.</p>
+            <p><a href="https://gtfs.guru">Validate your feed</a> to catch errors before publishing.</p>
         </div>
 
     </article>
@@ -230,7 +230,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

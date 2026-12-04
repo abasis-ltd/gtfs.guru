@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>transfer_with_invalid_stop_location_type</code> is an error in a GTFS Schedule validation report: a transfer endpoint is not a stop or station. Start with <code>transfers.txt</code>.</p>
           <p>A stop ID in <code>transfers.txt</code> refers to a location type other than stop/platform (<code>0</code>) or station (<code>1</code>).</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>The transfer uses an endpoint type that this rule does not allow.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#transferstxt"><code>transfers.txt</code><span>Open GTFS specification</span></a></li>
@@ -90,7 +87,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Use <code>stopIdFieldName</code> and <code>stopId</code> to inspect the endpoint in <code>stops.txt</code>.</p></div></li>
@@ -100,7 +96,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#transfer_with_invalid_stop_location_type-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -108,7 +103,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/transfer_with_invalid_trip_and_stop/"><code>transfer_with_invalid_trip_and_stop</code><span>A transfer&#39;s trip does not serve its stated stop</span></a>

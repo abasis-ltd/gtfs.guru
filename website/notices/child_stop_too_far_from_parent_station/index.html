@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>child_stop_too_far_from_parent_station</code> is a warning in a GTFS Schedule validation report: a stop is more than 10 km from its station. Start with <code>stops.txt</code>.</p>
           <p>A location whose <code>parent_station</code> is set lies more than 10 km from that station&#39;s coordinates.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>At this distance the parent link or one of the coordinates is almost certainly wrong, and riders may be sent to the wrong place.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#stopstxt"><code>stops.txt</code><span>Open GTFS specification</span></a></li>
@@ -92,7 +89,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Compare the stop&#39;s <code>stop_lat</code> and <code>stop_lon</code> with the parent station&#39;s coordinates.</p></div></li>
@@ -102,7 +98,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#child_stop_too_far_from_parent_station-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -110,7 +105,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/child_stop_far_from_parent_station/"><code>child_stop_far_from_parent_station</code><span>A stop is more than 1 km from its station</span></a>

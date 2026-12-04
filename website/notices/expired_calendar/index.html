@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>expired_calendar</code> is a warning in a GTFS Schedule validation report: a service&#39;s active dates have ended. Check <code>calendar.txt</code> and <code>calendar_dates.txt</code>.</p>
           <p>The reported service has no remaining active dates after considering both the weekly calendar and date exceptions.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>Trips using this service will not provide upcoming departures.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#calendartxt"><code>calendar.txt</code><span>Open GTFS specification</span></a></li>
@@ -88,7 +85,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Check the service in both <code>calendar.txt</code> and <code>calendar_dates.txt</code> against the intended publication period.</p></div></li>
@@ -98,7 +94,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#expired_calendar-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -109,7 +104,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/future_calendar/"><code>future_calendar</code><span>All services start after today</span></a>

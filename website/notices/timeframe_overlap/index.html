@@ -65,19 +65,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>timeframe_overlap</code> is an error in a GTFS Schedule validation report: fare timeframes overlap within the same group and service. Start with <code>timeframes.txt</code>.</p>
           <p>Rows in <code>timeframes.txt</code> with the same <code>timeframe_group_id</code> and <code>service_id</code> cover overlapping times.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>The fare calendar contains overlapping definitions for the same group.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#timeframestxt"><code>timeframes.txt</code><span>Open GTFS specification</span></a></li>
@@ -92,7 +89,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Compare the reported current and previous rows and their boundary times.</p></div></li>
@@ -102,7 +98,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="example">
-          <p class="section-kicker">Worked example</p>
           <h2>Example correction</h2>
           <p>Assume the second fare period really begins at 09:00. Adjacent periods may share that boundary.</p>
           <div class="example-grid">
@@ -116,7 +111,6 @@ G1,09:00:00,10:00:00,WKDY</code></pre></div>
           <p class="example-note">Illustrative excerpt, not a complete GTFS feed. Keep all other required records and fields.</p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#timeframe_overlap-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -124,7 +118,6 @@ G1,09:00:00,10:00:00,WKDY</code></pre></div>
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/timeframe_only_start_or_end_time_specified/"><code>timeframe_only_start_or_end_time_specified</code><span>A fare timeframe is missing one time boundary</span></a>

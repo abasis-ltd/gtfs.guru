@@ -39,7 +39,7 @@
         "name": "How do I validate my GTFS feed?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "The easiest way is to drop your GTFS ZIP file into a tool like GTFS Guru. It'll scan your data and show you exactly what needs fixing."
+          "text": "Drop your GTFS ZIP file into a validator such as GTFS Guru. It checks the feed against the GTFS rules and lists each problem by file, row and field."
         }
       }
     ]
@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "How Do I Validate My GTFS Feed?",
+          "name": "How do I validate my GTFS feed?",
           "item": "https://gtfs.guru/how-to-validate-gtfs.html"
         }
       ]
@@ -142,7 +142,7 @@
           "@type": "HowToStep",
           "position": 4,
           "name": "Review and fix",
-          "text": "Review the results – fix any errors, address warnings"
+          "text": "Review the results: fix any errors and address warnings"
         }
       ],
       "totalTime": "PT2M"
@@ -193,23 +193,23 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How Do I Validate My GTFS Feed?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How do I validate my GTFS feed?</span></nav>
 
-        <h1>How Do I Validate My GTFS Feed?</h1>
+        <h1>How do I validate my GTFS feed?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
-        <p class="short-answer"><strong>The easiest way is to drop your GTFS ZIP file into a tool like <a
-                    href="https://gtfs.guru">GTFS Guru</a>. It'll scan your data and show you exactly what needs
-                fixing.</strong></p>
+        <p class="short-answer"><strong>Drop your GTFS ZIP file into a validator such as <a
+                    href="https://gtfs.guru">GTFS Guru</a>. It checks the feed against the GTFS rules and lists each
+                problem by file, row and field.</strong></p>
 
-        <p>Validating is like proofreading before you publish. It's much easier to fix an error now than to deal with it
-            after your riders see it:</p>
-        <p>• Validation errors are the usual reason a submission to Google Transit stalls or bounces.</p>
-        <p>• Small typos can accidentally cancel hundreds of trips.</p>
-        <p>• It ensures your maps look clean and professional.</p>
-        <p>• It saves you hours of back-and-forth debugging with Google's support team.</p>
+        <p>Validate before you publish. An error is easier to fix before your riders see it:</p>
+        <ul>
+            <li>Validation errors are the usual reason a submission to Google Transit stalls or bounces.</li>
+            <li>Small typos can cancel hundreds of trips.</li>
+            <li>It cuts down on back-and-forth with Google's support team.</li>
+        </ul>
 
-        <h2>How to Validate with GTFS Guru</h2>
+        <h2>How to validate with GTFS Guru</h2>
 
         <p><strong>Step 1:</strong> Go to <a href="https://gtfs.guru">gtfs.guru</a></p>
 
@@ -217,28 +217,28 @@
 
         <p><strong>Step 3:</strong> Wait a few seconds for validation to complete</p>
 
-        <p><strong>Step 4:</strong> Review the results – fix any errors, address warnings</p>
+        <p><strong>Step 4:</strong> Review the results: fix any errors and address warnings</p>
 
         <p>A file you pick from your device never leaves it: GTFS Guru compiles to WebAssembly and validates the
-            archive inside your browser tab. Validating by URL works differently — if the feed host blocks your
+            archive inside your browser tab. Validating by URL works differently. If the feed host blocks your
             browser's download, the archive is fetched through gtfs.guru on the way to your browser. The
             <a href="privacy.html">privacy policy</a> describes both paths.</p>
 
-        <h2>What Gets Checked?</h2>
+        <h2>What gets checked?</h2>
 
-        <p><strong>Required files:</strong> Are all mandatory files present?</p>
+        <p><strong>Required files:</strong> All mandatory files are present.</p>
 
-        <p><strong>Required fields:</strong> Does each file have all required columns?</p>
+        <p><strong>Required fields:</strong> Each file has all required columns.</p>
 
-        <p><strong>Data types:</strong> Are numbers actually numbers? Dates in correct format?</p>
+        <p><strong>Data types:</strong> Numbers are numbers and dates use the correct format.</p>
 
-        <p><strong>References:</strong> Does every trip_id in stop_times.txt exist in trips.txt?</p>
+        <p><strong>References:</strong> Every trip_id in stop_times.txt exists in trips.txt.</p>
 
-        <p><strong>Coordinates:</strong> Are stop locations valid lat/lon values?</p>
+        <p><strong>Coordinates:</strong> Stop locations are valid lat/lon values.</p>
 
-        <p><strong>Times:</strong> Are arrival/departure times in HH:MM:SS format?</p>
+        <p><strong>Times:</strong> Arrival and departure times use HH:MM:SS format.</p>
 
-        <p><strong>Logic:</strong> Do times progress forward? Are sequences continuous?</p>
+        <p><strong>Logic:</strong> Times progress forward and sequences are continuous.</p>
 
         <p><strong>Errors (must fix):</strong> These break a requirement of the GTFS specification. Consumers may
             reject the affected data or read it wrongly, so treat them as blockers.</p>
@@ -247,15 +247,15 @@
             but warnings often point at real data problems your riders will notice.</p>
 
         <p><strong>A note on Google:</strong> a clean GTFS Guru report is not a decision by Google. Google runs its own
-            checks on submission, with its own rule set and its own severity classification — something GTFS Guru calls
+            checks on submission, with its own rule set and its own severity classification. Something GTFS Guru calls
             a warning may block a Google submission, and the reverse happens too. Validating first is how you remove
             the problems both tools agree on; Google's
             <a href="https://support.google.com/transitpartners/answer/1095599" target="_blank" rel="noopener">errors
             and warnings reference</a> is the authority on what Google itself accepts.</p>
 
-        <h2>Other Validation Options</h2>
+        <h2>Other validation options</h2>
 
-        <p><strong>GTFS Guru Desktop App:</strong> Download for Windows, Mac, or Linux to validate offline.</p>
+        <p><strong>GTFS Guru desktop app:</strong> Download for Windows, Mac, or Linux to validate offline.</p>
 
         <p><strong>GTFS Guru CLI:</strong> Use in scripts and CI/CD pipelines with
             <code>cargo install gtfs-guru</code>
@@ -263,29 +263,33 @@
 
         <p><strong>GTFS Guru Python:</strong> Integrate into Python code with <code>pip install gtfs-guru</code></p>
 
-        <p><strong>Canonical Validator:</strong> The
+        <p><strong>Canonical validator:</strong> The
             <a href="https://github.com/MobilityData/gtfs-validator" target="_blank" rel="noopener">official Java
             validator</a> from MobilityData, and the reference GTFS Guru is measured against. Closely compatible
-            notice codes, but the two rule sets are not identical —
-            <a href="compatibility/">see where they differ</a>. Slower, and needs a Java runtime.</p>
+            notice codes, but the two rule sets are not identical
+            (<a href="compatibility/">see where they differ</a>). Slower, and needs a Java runtime.</p>
 
         <p><strong>Google Transit Dashboard:</strong> Google validates when you submit, but it's better to catch errors
             beforehand.</p>
 
-        <h2>Validation Best Practices</h2>
+        <h2>Validation best practices</h2>
 
-        <p>• Validate after every significant change</p>
-        <p>• Validate the complete ZIP, not individual files</p>
-        <p>• Fix errors before worrying about warnings</p>
-        <p>• Also test your feed in a trip planner to see how it displays</p>
+        <ul>
+            <li>Validate after every significant change</li>
+            <li>Validate the complete ZIP, not individual files</li>
+            <li>Fix errors before worrying about warnings</li>
+            <li>Also test your feed in a trip planner to see how it displays</li>
+        </ul>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></p>
-        <p>• <a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></p>
-        <p>• <a href="notices/">GTFS notice guide</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></li>
+            <li><a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></li>
+            <li><a href="notices/">GTFS notice guide</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Ready? <a href="https://gtfs.guru">Validate your GTFS feed now</a> – it's free and instant.</p>
+            <p><a href="https://gtfs.guru">Validate your GTFS feed</a>. It's free and runs in your browser.</p>
         </div>
 
     </article>
@@ -308,7 +312,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

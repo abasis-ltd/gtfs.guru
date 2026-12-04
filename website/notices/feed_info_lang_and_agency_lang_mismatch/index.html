@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>feed_info_lang_and_agency_lang_mismatch</code> is a warning in a GTFS Schedule validation report: the feed and agency languages do not agree. Check <code>agency.txt</code> and <code>feed_info.txt</code>.</p>
           <p><code>feed_lang</code> does not match the agency language information under this check&#39;s language rules.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>Apps may choose inappropriate pronunciation or language handling for passenger text.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#agencytxt"><code>agency.txt</code><span>Open GTFS specification</span></a></li>
@@ -91,7 +88,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Compare <code>feed_lang</code> with every <code>agency_lang</code> and the actual language of the source text.</p></div></li>
@@ -101,7 +97,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#feed_info_lang_and_agency_lang_mismatch-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -110,7 +105,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/inconsistent_agency_lang/"><code>inconsistent_agency_lang</code><span>Agencies use different language tags</span></a>

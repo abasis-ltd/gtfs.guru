@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>timeframe_only_start_or_end_time_specified</code> is an error in a GTFS Schedule validation report: a fare timeframe is missing one time boundary. Start with <code>timeframes.txt</code>.</p>
           <p>A row in <code>timeframes.txt</code> supplies only <code>start_time</code> or only <code>end_time</code>.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>The intended fare period is incomplete.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#timeframestxt"><code>timeframes.txt</code><span>Open GTFS specification</span></a></li>
@@ -86,7 +83,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Check the actual fare-policy hours for the reported row.</p></div></li>
@@ -96,7 +92,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#timeframe_only_start_or_end_time_specified-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -104,7 +99,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/timeframe_start_or_end_time_greater_than_twenty_four_hours/"><code>timeframe_start_or_end_time_greater_than_twenty_four_hours</code><span>A fare timeframe uses a time after 24:00:00</span></a>

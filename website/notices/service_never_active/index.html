@@ -64,19 +64,16 @@
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           <p class="lead"><code>service_never_active</code> is a warning in a GTFS Schedule validation report: a service is never scheduled to run. Check <code>calendar.txt</code> and <code>calendar_dates.txt</code>.</p>
           <p>The service has no active weekdays and no added service dates under this check.</p>
 
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>Trips using this service cannot appear on any operating date.</p>
         </section>
         <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
           <ul class="file-list">
             <li><a href="https://gtfs.org/documentation/schedule/reference/#calendartxt"><code>calendar.txt</code><span>Open GTFS specification</span></a></li>
@@ -89,7 +86,6 @@
           </tbody></table></div>
         </section>
         <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
             <li><span>1</span><div><p>Trace the service ID through <code>calendar.txt</code>, <code>calendar_dates.txt</code>, and <code>trips.txt</code>.</p></div></li>
@@ -99,7 +95,6 @@
           <p class="revalidate"><a class="revalidate-link" href="/#validator">Re-check your feed in the browser</a><span>Free, no upload for a file you pick.</span></p>
         </section>
         <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
             <li><a href="https://gtfs-validator.mobilitydata.org/rules.html#service_never_active-rule"><strong>MobilityData validator rule</strong><span>Canonical notice metadata and rule details</span></a></li>
@@ -108,7 +103,6 @@
           </ul>
         </section>
         <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
             <a href="/notices/too_many_days_without_service/"><code>too_many_days_without_service</code><span>The whole feed has a long gap with no service</span></a>
