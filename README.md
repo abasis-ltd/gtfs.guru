@@ -272,7 +272,7 @@ cd gtfs.guru
 cargo test --workspace
 ```
 
-You will need [Rust](https://rustup.rs); on Linux, also the
+The checkout selects Rust 1.100.1 when you use [rustup](https://rustup.rs). On Linux, also install the
 [system dependencies](docs/system-dependencies.md). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, the review workflow,
 and the style guide, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community

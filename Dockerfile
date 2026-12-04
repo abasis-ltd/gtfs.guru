@@ -4,7 +4,9 @@
 # ============================================================================
 
 # Stage 1: Chef - prepare recipe for dependency caching
-FROM rust:1.91-bookworm AS chef
+FROM rust:1.100.1-bookworm AS chef
+# Use the image toolchain without installing the checkout’s lint components.
+ENV RUSTUP_TOOLCHAIN=$RUST_VERSION
 RUN cargo install cargo-chef --locked
 WORKDIR /usr/src/app
 
