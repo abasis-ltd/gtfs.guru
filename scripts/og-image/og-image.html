@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- Source of website/og-image.jpg, the 1200x630 link preview every page
+     points at. Rendered by scripts/generate_og_image.sh; edit here, not the JPEG.
+     Colours, fonts and the mark are the site's own (website/style.css,
+     website/favicon.svg). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GTFS Guru link preview</title>
+<style>
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; src: url('../../website/fonts/plex-sans-latin-500.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 700; src: url('../../website/fonts/plex-sans-latin-700.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; src: url('../../website/fonts/plex-mono-latin-500.woff2') format('woff2'); }
+
+:root { --paper: #f2efe6; --ink: #141414; --signal: #f6c300; --muted: #57524a; --on-ink: #ede9df; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1200px; height: 630px; overflow: hidden; }
+body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', sans-serif;
+    display: flex;
+    flex-direction: column;
+}
+.sign {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 64px;
+    padding: 0 80px;
+}
+.mark { width: 288px; height: 288px; flex: none; }
+h1 {
+    font-size: 132px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    white-space: nowrap;
+}
+.tagline {
+    margin-top: 28px;
+    font-size: 44px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    color: var(--muted);
+}
+.band {
+    height: 108px;
+    flex: none;
+    background: var(--ink);
+    color: var(--on-ink);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 80px;
+    font-size: 30px;
+    font-weight: 500;
+}
+.plate {
+    background: var(--signal);
+    color: var(--ink);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 32px;
+    padding: 8px 20px;
+    border-radius: 4px;
+}
+</style>
+</head>
+<body>
+<div class="sign">
+    <svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="8" fill="#141414"/>
+        <path d="M46 20c-4-5-10-8-17-7-11 2-18 12-16 23s12 18 23 16c9-2 15-10 15-19H35"
+              fill="none" stroke="#f6c300" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+    </svg>
+    <div>
+        <h1>GTFS Guru</h1>
+        <p class="tagline">Validate your GTFS feed.<br>Know what to fix.</p>
+    </div>
+</div>
+<div class="band">
+    <span class="plate">gtfs.guru</span>
+    <span>Free and open source. Your files stay on your machine.</span>
+</div>
+</body>
+</html>

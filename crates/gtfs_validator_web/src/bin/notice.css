@@ -457,10 +457,10 @@ pre code { color: var(--code-text); background: none; padding: 0; font-size: .76
 }
 .notice-row[hidden] { display: none; }
 .notice-row:hover { margin: 0 -.8rem; padding: 0 .8rem; background: var(--surface); }
-.notice-row > :nth-child(2) { display: grid; min-width: 0; text-decoration: none; }
+.notice-row > :nth-child(2) { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; text-decoration: none; }
 .compat-row > a:hover strong { text-decoration: underline; }
 .notice-row code { color: var(--accent); font-size: .78rem; overflow-wrap: anywhere; }
-.notice-row strong { font-size: .88rem; font-weight: 600; }
+.notice-row strong { font-size: .88rem; font-weight: 600; overflow-wrap: anywhere; }
 .notice-row > span:last-child { color: var(--muted); font-family: var(--mono); font-size: .7rem; }
 #no-results { padding: 2rem 0; color: var(--muted); }
 

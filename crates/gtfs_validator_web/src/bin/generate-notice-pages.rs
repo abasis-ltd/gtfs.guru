@@ -1561,7 +1561,7 @@ fn render_changelog_page(releases: &[Release]) -> String {
         )
         .expect("write to string");
         let latest_badge = if index == 0 {
-            "<span class=\"badge latest\">Latest</span>"
+            "        <span class=\"badge latest\">Latest</span>\n"
         } else {
             ""
         };
@@ -1571,8 +1571,7 @@ fn render_changelog_page(releases: &[Release]) -> String {
       <div class="release-head">
         <h2><a href="#{anchor}">{version}</a></h2>
         <time datetime="{date}">{date}</time>
-        {latest_badge}
-        <a class="release-link" href="https://github.com/abasis-ltd/gtfs.guru/releases/tag/v{version}">Downloads and assets</a>
+{latest_badge}        <a class="release-link" href="https://github.com/abasis-ltd/gtfs.guru/releases/tag/v{version}">Downloads and assets</a>
       </div>
       <div class="release-body">
 {body}      </div>

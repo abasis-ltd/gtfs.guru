@@ -11,6 +11,7 @@ Utility scripts for building, testing, and deploying the GTFS Validator.
 | `build-wasm.sh` | Builds ignored crate-local WASM packages and refreshes the canonical browser assets embedded from `website/`. |
 | `deploy-to-hetzner.sh` | Deploys the validator to a Hetzner server via SSH + Docker Compose. |
 | `generate_all_icons.sh` | Regenerates the desktop app icon set (macOS, Windows, Linux, iOS, Android) from `website/favicon.svg` and `crates/gtfs_validator_gui/icon-src/`. |
+| `generate_og_image.sh` | Renders the link preview `website/og-image.jpg` (1200x630) from `scripts/og-image/og-image.html`. Needs Google Chrome and ffmpeg. |
 | `check.sh` | Pre-commit checks: cargo fmt, clippy, and tests. |
 | `check_repository_artifacts.py` | Rejects tracked build, benchmark, profiling, and generated WASM outputs. |
 
