@@ -36,7 +36,7 @@ try {
 }
 
 if ($VerifyChecksums) {
-  $Expected = Select-String -Path $ChecksumsPath -Pattern ("^([A-Fa-f0-9]{64})\\s+$Asset$") |
+  $Expected = Select-String -Path $ChecksumsPath -Pattern ("^([A-Fa-f0-9]{64})\s+$([regex]::Escape($Asset))$") |
     ForEach-Object { $_.Matches[0].Groups[1].Value } |
     Select-Object -First 1
 

@@ -107,7 +107,6 @@ jobs:
           tar -C target/release -czf dist/gtfs-guru-linux-x86_64.tar.gz gtfs-guru
           tar -C target/x86_64-unknown-linux-musl/release -czf dist/gtfs-guru-linux-x86_64-musl.tar.gz gtfs-guru
           tar -C target/aarch64-unknown-linux-gnu/release -czf dist/gtfs-guru-linux-aarch64.tar.gz gtfs-guru
-          cp dist/gtfs-guru-linux-x86_64-musl.tar.gz dist/gtfs-guru-linux-x86_64-static.tar.gz
 
           tar -C target/release -czf dist/gtfs-guru-mcp-linux-x86_64.tar.gz gtfs-guru-mcp
           tar -C target/x86_64-unknown-linux-musl/release -czf dist/gtfs-guru-mcp-linux-x86_64-musl.tar.gz gtfs-guru-mcp
@@ -345,62 +344,36 @@ jobs:
       # so this job needs the repository, not only the build artifacts.
       - uses: actions/checkout@v7
 
-      - name: Download all artifacts
+      - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-          merge-multiple: true
 
-      - name: Display structure of downloaded files
-        run: ls -R artifacts || echo "No artifacts directory"
-
-      - name: Prepare release artifacts (original + stable names)
+      - name: Stage release assets under stable names
         run: |
           mkdir -p release
-          
-          # Copy original installer filenames (versioned) as-is
-          find artifacts -type f \( -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.deb" -o -name "*.AppImage" -o -name "*.rpm" -o -name "*.tar.gz" -o -name "*.zip" -o -name "*.sig" \) -print0 \
-            | while IFS= read -r -d '' file; do
-                cp "$file" release/
-              done
+          # CLI and MCP archives already use their public download names.
+          cp artifacts/cli-linux/*.tar.gz artifacts/cli-macos/*.tar.gz artifacts/cli-windows/*.zip release/
 
-          copy_first() {
-            local pattern="$1"
-            local dest="$2"
+          copy_installer() {
             local src
-            src=$(find artifacts -name "$pattern" -type f | head -1)
+            src=$(find "artifacts/$1-installers" -name "$2" -type f -print -quit)
             if [ -n "$src" ]; then
-              cp "$src" "release/$dest"
+              cp "$src" "release/$3"
             fi
           }
 
-          # Stable names for "latest" links
-          copy_first "*.dmg" "gtfs-guru-macos.dmg"
-          copy_first "*.msi" "gtfs-guru-windows-x64.msi"
-          copy_first "*.exe" "gtfs-guru-windows-x64-setup.exe"
-          copy_first "*.deb" "gtfs-guru-linux-amd64.deb"
-          copy_first "*.AppImage" "gtfs-guru-linux-amd64.AppImage"
-          copy_first "*.rpm" "gtfs-guru-linux-x86_64.rpm"
-          copy_first "*.app.tar.gz" "gtfs-guru-macos-universal.app.tar.gz"
-          copy_first "*.app.tar.gz.sig" "gtfs-guru-macos-universal.app.tar.gz.sig"
-          copy_first "*.msi.sig" "gtfs-guru-windows-x64.msi.sig"
-          copy_first "*.exe.sig" "gtfs-guru-windows-x64-setup.exe.sig"
-          copy_first "*.AppImage.sig" "gtfs-guru-linux-amd64.AppImage.sig"
-
-          # Versioned CLI copies for reproducibility
-          VERSION="${GITHUB_REF_NAME:-unknown}"
-          for file in release/gtfs-guru-*.tar.gz release/gtfs-guru-*.zip; do
-            [ -f "$file" ] || continue
-            base="$(basename "$file")"
-            if [[ "$base" == *.tar.gz ]]; then
-              stem="${base%.tar.gz}"
-              ext="tar.gz"
-            else
-              stem="${base%.*}"
-              ext="${base##*.}"
-            fi
-            cp "$file" "release/${stem}-${VERSION}.${ext}"
-          done
+          copy_installer macos "*.dmg" "gtfs-guru-macos.dmg"
+          copy_installer macos "*.app.tar.gz" "gtfs-guru-macos-universal.app.tar.gz"
+          copy_installer macos "*.app.tar.gz.sig" "gtfs-guru-macos-universal.app.tar.gz.sig"
+          copy_installer windows "*.msi" "gtfs-guru-windows-x64.msi"
+          copy_installer windows "*.msi.sig" "gtfs-guru-windows-x64.msi.sig"
+          copy_installer windows "*.exe" "gtfs-guru-windows-x64-setup.exe"
+          copy_installer windows "*.exe.sig" "gtfs-guru-windows-x64-setup.exe.sig"
+          copy_installer linux "*.deb" "gtfs-guru-linux-amd64.deb"
+          copy_installer linux "*.AppImage" "gtfs-guru-linux-amd64.AppImage"
+          copy_installer linux "*.AppImage.sig" "gtfs-guru-linux-amd64.AppImage.sig"
+          copy_installer linux "*.rpm" "gtfs-guru-linux-x86_64.rpm"
 
       - name: Generate updater manifest (latest.json)
         run: |
