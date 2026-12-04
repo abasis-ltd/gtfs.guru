@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Free GTFS Validator — Check Feeds Locally | GTFS Guru</title>
     <meta name="description"
-        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors and get a report naming the file, row and field to fix — a median 88x faster than the canonical Java validator on a small feed.">
+        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors. See what to fix, with file, row and field details when available.">
     <link rel="canonical" href="https://gtfs.guru/">
     <link rel="sitemap" type="application/xml" title="Sitemap" href="https://gtfs.guru/sitemap.xml">
     <meta name="robots" content="index, follow">
@@ -16,7 +16,7 @@
     <meta property="og:site_name" content="GTFS Guru">
     <meta property="og:title" content="Free GTFS Validator — Check Feeds Locally | GTFS Guru">
     <meta property="og:description"
-        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors and get a report naming the file, row and field to fix — a median 88x faster than the canonical Java validator on a small feed.">
+        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors. See what to fix, with file, row and field details when available.">
     <meta property="og:image" content="https://gtfs.guru/og-image.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -26,7 +26,7 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Free GTFS Validator — Check Feeds Locally | GTFS Guru">
     <meta name="twitter:description"
-        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors and get a report naming the file, row and field to fix — a median 88x faster than the canonical Java validator on a small feed.">
+        content="Free, open-source GTFS validator. Check schedules, stops and routes for errors. See what to fix, with file, row and field details when available.">
     <meta name="twitter:image" content="https://gtfs.guru/og-image.jpg">
     <meta name="theme-color" content="#f2efe6">
 
@@ -75,12 +75,12 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "GTFS validator",
         "operatingSystem": "macOS, Windows, Linux, Web browser",
-        "softwareVersion": "1.0.0",
+        "softwareVersion": "1.1.2",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "isAccessibleForFree": true,
-        "description": "A free, open-source GTFS validator written in Rust. Validates transit feeds in the browser via WebAssembly, on the desktop, from the command line, from Python, or in CI, and reports the file, row and field behind every finding.",
+        "description": "A free, open-source GTFS validator written in Rust. Validates transit feeds in the browser via WebAssembly, on the desktop, from the command line, from Python, or in CI. Reports include file, row and field details when available.",
         "featureList": [
-          "110 validation checks emitting 191 distinct notice codes",
+          "Validation checks with a guide for each notice code",
           "Median 88x faster than the canonical Java validator on a small feed; 4.6-6.7x on large published benchmarks",
           "A feed you pick from your device is validated in the browser and never uploaded",
           "Browser validation via WebAssembly, no installation required",
@@ -111,7 +111,7 @@
             "name": "What is a GTFS validator?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Think of it as a spell-checker for transit data. A validator catches errors in your feed before you submit it to apps like Google Maps or Apple Maps. GTFS Guru reports them with the file, row and field so you can go straight to the fix."
+              "text": "Think of it as a spell-checker for transit data. A validator catches errors in your feed before you submit it to apps like Google Maps or Apple Maps. GTFS Guru explains what to fix and shows the file, row and field when available."
             }
           },
           {
@@ -119,7 +119,7 @@
             "name": "Is GTFS Guru free?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator, the desktop app and the libraries have no fees, no usage limits and no paid tier."
+              "text": "Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator, desktop app and libraries are free, with no paid tier."
             }
           },
           {
@@ -233,8 +233,8 @@
             <div class="hero-content">
                 <h1>Validate your GTFS feed. Know what to fix.</h1>
                 <p class="hero-sub">
-                    Check schedules, stops and routes for errors before publication. You get a report that
-                    names the affected file, row and field for every issue, and what to change.
+                    Check schedules, stops and routes for errors before publication. The report explains what to fix
+                    and shows the affected file, row and field when available.
                 </p>
 
                 <div class="hero-actions">
@@ -250,7 +250,7 @@
                 </div>
                 <!-- scripts/check-release-version.py keeps this link on the current release. -->
                 <p class="hero-meta">
-                    <a href="changelog/" data-release-version="1.1.1">Version 1.1.1 release notes</a>.
+                    <a href="changelog/" data-release-version="1.1.2">Version 1.1.2 release notes</a>.
                     Free and open source. Files you pick stay in your browser.
                 </p>
             </div>
@@ -268,12 +268,12 @@
                         </div>
                         <div class="validator-mode-switch" role="tablist" aria-label="Validator mode">
                             <button type="button" class="validator-mode active" id="validate-mode-btn"
-                                role="tab" aria-selected="true">Validate</button>
+                                role="tab" aria-selected="true" aria-controls="validate-inputs">Validate</button>
                             <button type="button" class="validator-mode" id="diff-mode-btn"
-                                role="tab" aria-selected="false">Compare feeds</button>
+                                role="tab" aria-selected="false" aria-controls="diff-inputs" tabindex="-1">Compare feeds</button>
                         </div>
 
-                        <div id="validate-inputs">
+                        <div id="validate-inputs" role="tabpanel" aria-labelledby="validate-mode-btn">
                             <!-- The drop zone stays a drop zone, but the real
                                  control is the button inside it: a clickable
                                  <div> around a hidden file input is not
@@ -315,7 +315,7 @@
                             </div>
                         </div>
 
-                        <div class="diff-inputs hidden" id="diff-inputs">
+                        <div class="diff-inputs hidden" id="diff-inputs" role="tabpanel" aria-labelledby="diff-mode-btn">
                             <p class="diff-intro">Compare two GTFS releases locally. Both feeds are validated first.</p>
                             <div class="diff-source-grid">
                                 <button type="button" class="diff-source-picker" id="old-feed-picker">
@@ -542,7 +542,7 @@
         <div class="container">
             <div class="section-header">
                 <h2>What the report checks</h2>
-                <p>110 validators over the whole feed, each finding reported with the file, row and field behind it.</p>
+                <p>110 validators check the whole feed. Findings include file, row and field details when available.</p>
             </div>
             <div class="checks-grid">
                 <div class="check-card">
@@ -577,8 +577,8 @@
                 </div>
             </div>
             <p class="checks-footnote">
-                Every check has a page explaining what it means and how to repair it.
-                <a href="notices/">Browse all 191 notice codes</a>.
+                Each notice has a guide explaining what triggers it and how to fix it.
+                <a href="notices/">Browse all notice codes</a>.
             </p>
         </div>
     </section>
@@ -773,14 +773,15 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
                     <h3>What is a GTFS validator?</h3>
                     <p>
                         Think of it as a spell-checker for transit data. A validator catches errors in your feed
-                            before you submit it to apps like Google Maps or Apple Maps. GTFS Guru reports them with the
-                            file, row and field so you can go straight to the fix.
+                        before you submit it to apps like Google Maps or Apple Maps. GTFS Guru explains what to fix
+                        and shows the file, row and field when available.
                     </p>
                 </div>
                 <div class="faq-item">
                     <h3>Is GTFS Guru free?</h3>
                     <p>
-                        Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator, the desktop app and the libraries have no fees, no usage limits and no paid tier.
+                        Yes. GTFS Guru is free and open source under the Apache 2.0 licence. The web validator,
+                        desktop app and libraries are free, with no paid tier.
                     </p>
                 </div>
                 <div class="faq-item">
@@ -865,7 +866,7 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
     </footer>
 
     <!-- ?v= busts the HTTP cache on deploy: a stale script.js against a fresh pkg/ (or vice versa) breaks size limits and worker payloads. Bump together with the wasm version. -->
-    <script src="script.js?v=1.0.0" type="module"></script>
+    <script src="script.js?v=1.1.2" type="module"></script>
     <script>
         // Fallback for Lucide icons
         window.addEventListener('load', function () {

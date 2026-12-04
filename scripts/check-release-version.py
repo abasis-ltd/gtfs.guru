@@ -87,6 +87,8 @@ def main() -> int:
     link = f'data-release-version="{expected}">Version {expected} release notes<'
     if link not in homepage:
         fail(f"the homepage release-notes link in website/index.html does not name {expected}")
+    if f'"softwareVersion": "{expected}"' not in homepage:
+        fail(f"the homepage structured data in website/index.html does not name {expected}")
 
     lock = load_toml(ROOT / "Cargo.lock")
     locked_internal = {

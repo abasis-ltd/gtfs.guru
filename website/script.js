@@ -851,6 +851,8 @@ document.addEventListener('DOMContentLoaded', () => {
         diffModeBtn?.classList.toggle('active', mode === 'diff');
         validateModeBtn?.setAttribute('aria-selected', String(mode === 'validate'));
         diffModeBtn?.setAttribute('aria-selected', String(mode === 'diff'));
+        validateModeBtn?.setAttribute('tabindex', mode === 'validate' ? '0' : '-1');
+        diffModeBtn?.setAttribute('tabindex', mode === 'diff' ? '0' : '-1');
         processingState?.classList.add('hidden');
         resultState?.classList.add('hidden');
         diffResultState?.classList.add('hidden');
@@ -927,6 +929,21 @@ document.addEventListener('DOMContentLoaded', () => {
     if (dropZone && fileInput) {
         validateModeBtn?.addEventListener('click', () => setValidatorMode('validate'));
         diffModeBtn?.addEventListener('click', () => setValidatorMode('diff'));
+        validateModeBtn?.closest('[role="tablist"]')?.addEventListener('keydown', (event) => {
+            let nextTab;
+            switch (event.key) {
+                case 'Home': nextTab = validateModeBtn; break;
+                case 'End': nextTab = diffModeBtn; break;
+                case 'ArrowLeft':
+                case 'ArrowRight':
+                    nextTab = event.target === validateModeBtn ? diffModeBtn : validateModeBtn;
+                    break;
+                default: return;
+            }
+            event.preventDefault();
+            if (nextTab !== event.target) nextTab.click();
+            nextTab.focus();
+        });
 
         // Drag & Drop
         dropZone.addEventListener('dragover', (e) => {
@@ -1393,8 +1410,8 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 <div class="resolved"><strong>${(report.notices?.resolvedErrors || 0).toLocaleString()}</strong><span>Resolved errors</span></div>
             </div>
             <div class="diff-metrics">
-                <div class="diff-metric"><strong>+${routeAdds} / −${routeRemoves}</strong><span>Routes</span></div>
-                <div class="diff-metric"><strong>+${stopAdds} / −${stopRemoves}</strong><span>Stops</span></div>
+                <div class="diff-metric"><strong>+${routeAdds} / −${routeRemoves}</strong><span>Routes added / removed</span></div>
+                <div class="diff-metric"><strong>+${stopAdds} / −${stopRemoves}</strong><span>Stops added / removed</span></div>
                 <div class="diff-metric"><strong>${movedStops}</strong><span>Stops moved</span></div>
                 <div class="diff-metric"><strong>${tripChanges}</strong><span>Trip count changes</span></div>
                 <div class="diff-metric"><strong>${frequencyRows.length}</strong><span>Frequency changes</span></div>

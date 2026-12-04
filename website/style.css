@@ -928,7 +928,7 @@ h1 {
 /* A two-column list split by hairlines, not a grid of boxes. */
 .checks-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
     column-gap: 3rem;
     border-bottom: 1px solid var(--border);
 }
@@ -3325,7 +3325,7 @@ input:focus-visible,
 
 .guide-list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
     column-gap: 3rem;
     border-bottom: 1px solid var(--border);
 }

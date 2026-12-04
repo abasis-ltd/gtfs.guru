@@ -990,12 +990,12 @@
         <div class="card" id="uploadCard">
             <div class="mode-switch" role="tablist" aria-label="Tool mode">
                 <button type="button" class="mode-btn active" id="validateModeBtn"
-                    role="tab" aria-selected="true">Validate</button>
+                    role="tab" aria-selected="true" aria-controls="validateSourceInputs">Validate</button>
                 <button type="button" class="mode-btn" id="diffModeBtn"
-                    role="tab" aria-selected="false">Compare feeds</button>
+                    role="tab" aria-selected="false" aria-controls="diffSourceInputs" tabindex="-1">Compare feeds</button>
             </div>
 
-            <div id="validateSourceInputs">
+            <div id="validateSourceInputs" role="tabpanel" aria-labelledby="validateModeBtn">
                 <div class="form-label" id="filePickerLabel">GTFS feed</div>
                 <button class="drop-zone" id="dropZone" type="button"
                     aria-labelledby="filePickerLabel dropZoneText" aria-describedby="dropZoneHint">
@@ -1012,7 +1012,7 @@
                 </div>
             </div>
 
-            <div class="hidden" id="diffSourceInputs">
+            <div class="hidden" id="diffSourceInputs" role="tabpanel" aria-labelledby="diffModeBtn">
                 <div class="form-label">GTFS feeds</div>
                 <div class="diff-source-grid">
                     <button type="button" class="diff-source" id="oldSourceBtn">
@@ -1482,6 +1482,8 @@
             diffModeBtn.classList.toggle('active', mode === 'diff');
             validateModeBtn.setAttribute('aria-selected', String(mode === 'validate'));
             diffModeBtn.setAttribute('aria-selected', String(mode === 'diff'));
+            validateModeBtn.tabIndex = mode === 'validate' ? 0 : -1;
+            diffModeBtn.tabIndex = mode === 'diff' ? 0 : -1;
             validateSourceInputs.classList.toggle('hidden', mode !== 'validate');
             diffSourceInputs.classList.toggle('hidden', mode !== 'diff');
             validateBtn.textContent = mode === 'diff' ? 'Compare feeds' : 'Validate';
@@ -1497,6 +1499,21 @@
 
         validateModeBtn.addEventListener('click', () => setMode('validate'));
         diffModeBtn.addEventListener('click', () => setMode('diff'));
+        validateModeBtn.closest('[role="tablist"]').addEventListener('keydown', (event) => {
+            let nextTab;
+            switch (event.key) {
+                case 'Home': nextTab = validateModeBtn; break;
+                case 'End': nextTab = diffModeBtn; break;
+                case 'ArrowLeft':
+                case 'ArrowRight':
+                    nextTab = event.target === validateModeBtn ? diffModeBtn : validateModeBtn;
+                    break;
+                default: return;
+            }
+            event.preventDefault();
+            if (nextTab !== event.target) nextTab.click();
+            nextTab.focus();
+        });
 
         async function checkForUpdates() {
             if (!invoke || !updateBanner || !updateText || !updateBtn) return;
@@ -1933,12 +1950,12 @@
                     <div class="resolved-errors"><strong>${report.notices?.resolvedErrors || 0}</strong><span>Resolved errors</span></div>
                 </div>
                 <div class="diff-metrics">
-                    <div class="diff-metric"><strong>+${routeAdds} / −${routeRemoves}</strong><span>Routes</span></div>
-                    <div class="diff-metric"><strong>+${stopAdds} / −${stopRemoves}</strong><span>Stops</span></div>
+                    <div class="diff-metric"><strong>+${routeAdds} / −${routeRemoves}</strong><span>Routes added / removed</span></div>
+                    <div class="diff-metric"><strong>+${stopAdds} / −${stopRemoves}</strong><span>Stops added / removed</span></div>
                     <div class="diff-metric"><strong>${report.stops?.moved?.length || 0}</strong><span>Stops moved</span></div>
-                    <div class="diff-metric"><strong>${tripRows.length}</strong><span>Trip changes</span></div>
+                    <div class="diff-metric"><strong>${tripRows.length}</strong><span>Trip count changes</span></div>
                     <div class="diff-metric"><strong>${frequencyRows.length}</strong><span>Frequency changes</span></div>
-                    <div class="diff-metric"><strong>${noticeRows.length}</strong><span>Issue groups</span></div>
+                    <div class="diff-metric"><strong>${noticeRows.length}</strong><span>Issue groups changed</span></div>
                 </div>
                 ${diffDetails('Routes', entityRows(report.routes))}
                 ${diffDetails('Stops', stopRows)}
