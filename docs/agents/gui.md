@@ -7,7 +7,7 @@
 
 ## Prerequisites
 
-- Rust (stable)
+- Rust 1.100.1 (selected by `rust-toolchain.toml`)
 - Tauri CLI (`cargo install tauri-cli`)
 - On Linux, GTK/WebKit system packages – see `docs/system-dependencies.md`
 - Node.js only if frontend tooling is needed

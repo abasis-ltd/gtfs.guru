@@ -112,3 +112,8 @@ GTFSVTOR_OPTS=-Xmx6G gtfsvtor \
 Note that `--threads` is report metadata kept for Java compatibility; it is
 `RAYON_NUM_THREADS` that sizes the thread pool. See
 [Parallelism](usage.md#parallelism).
+
+## Rust toolchain comparison
+
+See the [November 2026 toolchain benchmark](benchmarks-rust-1.100.md) for a
+comparison of Rust 1.97.1 and 1.100.0 against the same CLI source and feeds.
