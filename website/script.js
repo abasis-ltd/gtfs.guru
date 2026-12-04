@@ -1254,8 +1254,8 @@ Download the .zip and drop it here instead; validation still runs locally in you
         } catch (err) {
             console.error('Demo feed error:', err);
             showValidationError(
-                'Could not load the example feed. Drop your own gtfs.zip here instead — ' +
-                'validation runs the same way, locally in your browser.'
+                'Could not load the example feed. Drop your own gtfs.zip here instead. ' +
+                'Validation runs the same way, locally in your browser.'
             );
         }
     }
@@ -1310,7 +1310,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
             const message = err?.message === '__OOM__'
                 ? 'These feeds were too large to compare in this browser. Use the desktop app or CLI.'
                 : err?.message === '__WORKER_CRASHED__'
-                    ? 'The in-browser comparison failed to run on this page — this is a problem with the site, ' +
+                    ? 'The in-browser comparison failed to run on this page. This is a problem with the site, ' +
                       `not with your feeds. Reload to try again, or use the desktop app or CLI. Details: ${err.detail}`
                     : (err?.message || 'Could not compare these feeds.');
             showValidationError(message);
@@ -1492,8 +1492,8 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 : '';
             showToast(
                 (copied
-                    ? 'Link copied. The report travels inside the link — nothing was uploaded.'
-                    : 'Link is now in the address bar. The report travels inside it — nothing was uploaded.') +
+                    ? 'Link copied. The report travels inside the link. Nothing was uploaded.'
+                    : 'Link is now in the address bar. The report travels inside it. Nothing was uploaded.') +
                 trimNote
             );
         } catch (err) {
@@ -1551,7 +1551,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
         } catch (err) {
             console.error('Could not open the shared report:', err);
             showValidationError(
-                'This report link could not be opened — it may have been truncated on the way here. ' +
+                'This report link could not be opened. It may have been truncated on the way here. ' +
                 'Ask the sender to resend it, or validate the feed yourself.'
             );
         }
@@ -1576,16 +1576,16 @@ Download the .zip and drop it here instead; validation still runs locally in you
         const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1);
         showValidationError(
             `This feed is ${sizeMb} MB. In-browser validation is capped at 150 MB (zipped). ` +
-            `For larger feeds use the free desktop app or CLI (see the Download section) — they handle any size.`
+            `For larger feeds use the free desktop app or CLI (see the Download section). They handle any size.`
         );
     }
 
     function showTooDense(rawBytes) {
         const rawMb = Number.isFinite(rawBytes) ? Math.round(rawBytes / (1024 * 1024)) + ' MB' : 'over 4 GB';
         showValidationError(
-            `This feed unpacks to ${rawMb} of data — more than a browser tab can hold in memory ` +
+            `This feed unpacks to ${rawMb} of data, more than a browser tab can hold in memory ` +
             `(limit: ${MAX_UNCOMPRESSED_BYTES / (1024 * 1024)} MB uncompressed). ` +
-            `Use the free desktop app or CLI (see the Download section) — they handle any size.`
+            `Use the free desktop app or CLI (see the Download section). They handle any size.`
         );
     }
 
@@ -1614,7 +1614,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
             }
             if (err && err.message === '__WORKER_CRASHED__') {
                 showValidationError(
-                    "The in-browser validator failed to run on this page — this is a problem with the site, " +
+                    "The in-browser validator failed to run on this page. This is a problem with the site, " +
                     "not with your feed. Reload to try again, or use the free desktop app or CLI. " +
                     `Details for a bug report: ${err.detail}`
                 );
@@ -1852,7 +1852,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
         }).join('');
 
         const moreHtml = remaining > 0
-            ? `<p class="issue-more">${escapeHtml(countLabel(remaining, 'more issue type'))} in this feed — open the full list below.</p>`
+            ? `<p class="issue-more">${escapeHtml(countLabel(remaining, 'more issue type'))} in this feed. The full list is below.</p>`
             : '';
 
         container.innerHTML = `
@@ -2463,7 +2463,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 sources: {
                     basemap: {
                         type: 'raster',
-                        tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
+                        tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
                         tileSize: 256,
                         attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
                     }
@@ -2481,27 +2481,27 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 id: 'notice-bounds-fill',
                 type: 'fill',
                 source: 'notice-bounds',
-                paint: { 'fill-color': '#7c3aed', 'fill-opacity': 0.2 }
+                paint: { 'fill-color': '#141414', 'fill-opacity': 0.2 }
             });
             noticeMap.addLayer({
                 id: 'notice-bounds-line',
                 type: 'line',
                 source: 'notice-bounds',
-                paint: { 'line-color': '#a78bfa', 'line-width': 3 }
+                paint: { 'line-color': '#141414', 'line-width': 3 }
             });
             noticeMap.addLayer({
                 id: 'notice-shape',
                 type: 'line',
                 source: 'notice-shape',
                 layout: { 'line-cap': 'round', 'line-join': 'round' },
-                paint: { 'line-color': '#22d3ee', 'line-width': 5, 'line-opacity': 0.95 }
+                paint: { 'line-color': '#1f5c9e', 'line-width': 5, 'line-opacity': 0.95 }
             });
             noticeMap.addLayer({
                 id: 'notice-connector',
                 type: 'line',
                 source: 'notice-connector',
                 paint: {
-                    'line-color': '#fb7185',
+                    'line-color': '#b8261b',
                     'line-width': 3,
                     'line-dasharray': [1.5, 1.5]
                 }
@@ -2568,7 +2568,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
         return `
             <div style="margin-bottom: 1rem; padding: 0.75rem 1rem; border: 1px solid var(--border, #d0d7de); border-radius: 8px; font-size: 0.9rem; opacity: 0.9;">
                 Showing ${shownCount.toLocaleString()} of ${totalCount.toLocaleString()} notices.
-                ${reason} — the summary counts are exact.
+                ${reason}. The summary counts are exact.
             </div>
         `;
     }

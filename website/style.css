@@ -1,60 +1,55 @@
 /* Self-hosted (OFL) latin subsets: one variable file per family, no
    render-blocking request to a third-party origin, nothing for COEP to block. */
-@font-face {
-    font-family: 'Inter';
-    font-style: normal;
-    font-weight: 300 700;
-    font-display: swap;
-    src: url('/fonts/inter-latin.woff2') format('woff2');
-}
-
-@font-face {
-    font-family: 'Fira Code';
-    font-style: normal;
-    font-weight: 400 500;
-    font-display: swap;
-    src: url('/fonts/fira-code-latin.woff2') format('woff2');
-}
+/* IBM Plex Sans and Plex Mono, self-hosted latin subsets (OFL, see
+   fonts/OFL-IBM-Plex.txt). A plain grotesk of the kind used on station
+   signage, with tabular figures for timetables and benchmark numbers. */
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/plex-sans-latin-400.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/plex-sans-latin-500.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/plex-sans-latin-600.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/plex-sans-latin-700.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/plex-mono-latin-400.woff2') format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/plex-mono-latin-500.woff2') format('woff2'); }
 
 /* GTFS.Guru Styles */
 :root {
-    /* The original Slate palette, kept. What was decorative slop here was the
-       orbs, the grid overlay and the gradient headline drawn on top of it, not
-       the colours themselves. The one structural change is that these are now
-       flat fills: the surfaces below are opaque, so panels no longer stack
-       translucent layers over one another. */
-    --bg-dark: #020617;
-    /* Slate 950 */
-    --bg-elevated: #070f22;
-    --surface: #111c33;
-    --surface-raised: #1a2745;
-    --bg-card: #111c33;
-    --border: #24334f;
-    --border-strong: #3a4a69;
+    /* Transit signage: warm paper, black ink, one signal yellow used only as
+       a fill (primary buttons, highlights), never as text. Severity colours
+       are darkened to read on paper. Variable names are kept from the old
+       dark theme so the rest of the sheet maps onto them unchanged. */
+    --bg-dark: #f2efe6;
+    --bg-elevated: #e9e5da;
+    --surface: #fbfaf7;
+    --surface-raised: #edeae1;
+    --bg-card: #fbfaf7;
+    --border: #d3cdbf;
+    --border-strong: #141414;
 
-    --text-primary: #f8fafc;
-    --text-secondary: #94a3b8;
+    --text-primary: #141414;
+    --text-secondary: #57524a;
 
-    --accent-primary: #38bdf8;
-    /* Sky 400 */
-    --accent-secondary: #818cf8;
-    /* Indigo 400 */
-    --accent-tint: rgba(56, 189, 248, 0.1);
-    --accent-tint-strong: rgba(56, 189, 248, 0.2);
-    --accent-glow: rgba(56, 189, 248, 0.5);
+    --signal: #f6c300;
+    --signal-hover: #e3b300;
+    --ink: #141414;
+    --code-bg: #1b1a17;
+    --code-text: #ede9df;
 
-    --success: #4ade80;
-    --error: #f87171;
-    --warning: #fbbf24;
-    --info: #60a5fa;
+    --accent-primary: #141414;
+    --accent-secondary: #141414;
+    --accent-tint: rgba(246, 195, 0, 0.18);
+    --accent-tint-strong: rgba(246, 195, 0, 0.4);
+    --accent-glow: rgba(246, 195, 0, 0.5);
 
-    /* Two radii, no more: controls take sm, panels take md. */
-    --radius-sm: 6px;
-    --radius-md: 10px;
+    --success: #1d7a3a;
+    --error: #b8261b;
+    --warning: #9a6200;
+    --info: #1f5c9e;
 
-    --font-heading: 'Inter', system-ui, sans-serif;
-    --font-body: 'Inter', system-ui, sans-serif;
-    --font-mono: 'Fira Code', ui-monospace, monospace;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+
+    --font-heading: 'IBM Plex Sans', system-ui, sans-serif;
+    --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 }
 
 * {
@@ -64,47 +59,13 @@
 }
 
 body {
-    /* The two blurred orbs used to wash the top of the page in blue and
-       indigo; that ambient colour was the only thing keeping the page from
-       reading as grey text on near-black. This does the same job honestly:
-       one linear stop, no circles, no blur, no animation, painted once on the
-       body layer instead of forcing a full repaint above a z-index:-1 element. */
+    /* Flat. The gradient wash and the 40px grid that used to sit behind the
+       hero are gone with the rest of the decoration. */
     background-color: var(--bg-dark);
-    background-image: linear-gradient(158deg, #14213f 0, #0a1026 45%, var(--bg-dark) 75%);
-    background-repeat: no-repeat;
-    /* Constrained to the first screenful. Percentage stops on body resolve
-       against the whole document height, so without this the wash would still
-       be tinting the footer 5000px down. */
-    background-size: 100% 1100px;
-    /* So the grid layer below resolves its height against the document rather
-       than the viewport. Does not affect position:fixed descendants. */
-    position: relative;
     color: var(--text-primary);
     font-family: var(--font-body);
     line-height: 1.6;
     overflow-x: hidden;
-}
-/* The 40px grid, on a pseudo-element instead of a <div> repeated in 16 files.
-   It covers the first screenful and is masked out below it, rather than tiling
-   the whole page: a uniform full-bleed techno-grid is the part that reads as
-   stock, the texture near the headline is the part that reads as an
-   instrument. Absolute rather than fixed on purpose -- a viewport-anchored
-   layer would fade at the bottom of every screenful instead of once. */
-body::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    /* Never taller than the document, or the layer would add scroll height of
-       its own on the short pages (privacy, terms, contact). */
-    height: min(1500px, 100%);
-    z-index: -1;
-    pointer-events: none;
-    background-image:
-        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-    background-size: 40px 40px;
-    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 40%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0, #000 40%, transparent 100%);
 }
 
 
@@ -115,8 +76,8 @@ h3,
 .logo-text {
     font-family: var(--font-heading);
     font-weight: 700;
-    /* Inter needs negative tracking at display sizes or it reads loose. */
     letter-spacing: -0.02em;
+    line-height: 1.15;
 }
 
 h2 {
@@ -169,9 +130,8 @@ li a:not(.btn) {
     /* The one place blur is kept (and its mobile dropdown below). It is
        functional here: content scrolls under a fixed bar and needs separating
        from it. Every decorative blur elsewhere is gone. */
-    background: rgba(2, 6, 23, 0.8);
-    backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border);
+    background: var(--bg-dark);
+    border-bottom: 2px solid var(--ink);
     z-index: 100;
     padding: 0.8rem 0;
 }
@@ -251,10 +211,9 @@ li a:not(.btn) {
     padding: 0.4rem 0;
     /* Fully opaque: the bar's own blur pulls the hero's accent colours
        through anything translucent and the labels lose contrast. */
-    background: #0b1220;
-    border: 1px solid var(--border);
+    background: var(--surface);
+    border: 1px solid var(--ink);
     border-radius: var(--radius-sm);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
     z-index: 20;
 }
 
@@ -263,7 +222,7 @@ li a:not(.btn) {
 }
 
 .nav-dropdown-panel a:hover {
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(20, 20, 20, 0.06);
 }
 
 .nav-links a {
@@ -304,7 +263,7 @@ li a:not(.btn) {
 }
 
 .nav-toggle:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(20, 20, 20, 0.08);
     border-color: var(--border-strong);
 }
 
@@ -324,12 +283,13 @@ li a:not(.btn) {
 }
 
 .btn-primary {
-    background: var(--text-primary);
-    color: var(--bg-dark);
+    background: var(--signal);
+    color: var(--ink);
+    border: 1px solid var(--ink);
 }
 
 .btn-primary:hover {
-    background: #fff;
+    background: var(--signal-hover);
 }
 
 .btn:active {
@@ -355,14 +315,13 @@ li a:not(.btn) {
 }
 
 .btn-secondary {
-    background: var(--surface-raised);
+    background: transparent;
     color: var(--text-primary);
     border: 1px solid var(--border-strong);
 }
 
 .btn-secondary:hover {
-    background: #1c2942;
-    border-color: #475569;
+    background: rgba(20, 20, 20, 0.06);
 }
 
 .btn-outline {
@@ -419,24 +378,15 @@ li a:not(.btn) {
     display: grid;
     grid-template-columns: 1fr;
     gap: 3rem;
-    text-align: center;
 }
 
-.hero-sub {
-    margin-left: auto;
-    margin-right: auto;
-}
-
-.badge-row,
-.hero-actions,
-.stats-row {
-    justify-content: center;
+.hero-content {
+    max-width: 760px;
 }
 
 .hero-visual {
     display: flex;
     flex-direction: column;
-    align-items: center;
     gap: 2.5rem;
 }
 
@@ -445,53 +395,31 @@ li a:not(.btn) {
     min-width: 0;
 }
 
-.badge-row {
-    display: flex;
-    gap: 0.5rem;
-    margin-bottom: 1.5rem;
-    flex-wrap: wrap;
+/* One plain line under the buttons instead of a row of pills above the
+   headline. scripts/check-release-version.py reads the release link. */
+.hero-meta {
+    margin-top: 1.5rem;
+    font-size: 0.95rem;
+    color: var(--text-secondary);
 }
 
-.badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0.25rem 0.75rem;
-    background: var(--accent-tint);
-    color: var(--accent-primary);
-    border: 1px solid var(--accent-tint-strong);
-    border-radius: 999px;
-    font-size: 0.85rem;
-    font-weight: 500;
+.hero-meta a {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 3px;
 }
 
-.badge-new {
-    text-decoration: none;
-    background: rgba(74, 222, 128, 0.1);
-    color: var(--success);
-    border-color: rgba(74, 222, 128, 0.3);
-}
-
-.badge-new:hover {
-    border-color: rgba(74, 222, 128, 0.6);
-}
-
-.badge-new i,
-.badge-new svg {
-    width: 14px;
-    height: 14px;
-}
-
-.ml-2 {
-    margin-left: 0.5rem;
+.hero-meta a:hover {
+    text-decoration-color: var(--accent-primary);
 }
 
 h1 {
     /* Fluid: at 375px this resolves to 2rem, which keeps the longest line
        ("Ensure your transit") inside the content box instead of being clipped
        by body{overflow-x:hidden}. Desktop is unchanged at 3.5rem. */
-    font-size: clamp(2rem, 6vw, 3.5rem);
-    line-height: 1.1;
+    font-size: clamp(2.25rem, 7vw, 4.5rem);
+    line-height: 1.02;
     margin-bottom: 1rem;
     overflow-wrap: break-word;
     text-wrap: balance;
@@ -513,63 +441,6 @@ h1 {
     flex-wrap: wrap;
 }
 
-/* Below the validator, not above it. These numbers are context for a reader
-   who has already seen what the tool does; in front of the file picker they
-   were a paragraph of stats between the promise and the product. */
-.stats-row {
-    display: flex;
-    gap: clamp(1.5rem, 5vw, 4rem);
-    flex-wrap: wrap;
-    padding-top: 2rem;
-    border-top: 1px solid var(--border);
-    width: 100%;
-    max-width: 940px;
-}
-
-.stat-item {
-    text-align: left;
-}
-
-.stat-number {
-    font-size: 2rem;
-    font-weight: 700;
-    color: var(--text-primary);
-    font-family: var(--font-mono);
-    letter-spacing: -0.03em;
-}
-
-.stat-suffix {
-    font-size: 1.5rem;
-    font-family: var(--font-mono);
-    color: var(--accent-primary);
-}
-
-.stat-prefix {
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-}
-
-.stat-label {
-    display: block;
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-    margin-top: -5px;
-}
-
-/* The rule count links through to the reference that explains the two
-   numbers: 110 checks, which between them emit 191 distinct notice codes. */
-.stat-label a {
-    color: inherit;
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 3px;
-}
-
-.stat-label a:hover {
-    color: var(--text-primary);
-    text-decoration-color: var(--accent-primary);
-}
-
 /* Panel. Named .glass-card for history; there is no glass left in it.
    Opaque fill plus a hairline border, which is all the separation a panel on
    a flat background needs. */
@@ -582,17 +453,14 @@ h1 {
 /* Validator UI */
 .validator-ui {
     width: 100%;
-    max-width: 940px;
     min-height: 380px;
-    /* The hero centres its copy; the panel is a UI and stays left-aligned. */
-    text-align: left;
     overflow: hidden;
     display: flex;
     flex-direction: column;
 }
 
 .validator-header {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(20, 20, 20, 0.03);
     padding: 0.8rem 1.2rem;
     display: flex;
     align-items: center;
@@ -604,17 +472,6 @@ h1 {
     font-size: 0.9rem;
     font-weight: 600;
     color: var(--text-secondary);
-}
-
-.secure-badge {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.75rem;
-    color: var(--success);
-    background: rgba(74, 222, 128, 0.1);
-    padding: 2px 8px;
-    border-radius: var(--radius-md);
 }
 
 .validator-body {
@@ -632,7 +489,7 @@ h1 {
     padding: 4px;
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: rgba(0, 0, 0, 0.16);
+    background: rgba(20, 20, 20, 0.06);
 }
 
 .validator-mode {
@@ -649,8 +506,8 @@ h1 {
 
 .validator-mode.active {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.09);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+    background: rgba(20, 20, 20, 0.09);
+    box-shadow: 0 1px 2px rgba(20, 20, 20, 0.08);
 }
 
 .upload-state {
@@ -689,7 +546,7 @@ h1 {
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-md);
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.025);
+    background: rgba(20, 20, 20, 0.025);
     text-align: left;
     cursor: pointer;
     transition: border-color 160ms ease, background 160ms ease;
@@ -698,7 +555,7 @@ h1 {
 .diff-source-picker:hover,
 .diff-source-picker.ready {
     border-color: var(--accent-primary);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(20, 20, 20, 0.05);
 }
 
 .diff-source-picker span,
@@ -724,8 +581,6 @@ h1 {
     color: var(--accent-primary);
     font-size: 0.7rem;
     font-weight: 750;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 .diff-run-btn {
@@ -742,14 +597,14 @@ h1 {
 
 .upload-state:hover {
     border-color: var(--accent-primary);
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(20, 20, 20, 0.02);
 }
 
 /* Keyboard focus lands on the button inside, so the whole zone lights up with
    it — otherwise the focus ring reads as belonging to nothing in particular. */
 .upload-state:focus-within {
     border-color: var(--accent-primary);
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(20, 20, 20, 0.03);
 }
 
 .upload-icon {
@@ -801,7 +656,7 @@ h1 {
 #url-input {
     flex-grow: 1;
     min-width: 0;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(20, 20, 20, 0.05);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     padding: 0.6rem 1rem;
@@ -902,7 +757,7 @@ h1 {
     padding: 0.75rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(20, 20, 20, 0.035);
 }
 
 .diff-headline strong,
@@ -966,7 +821,7 @@ h1 {
     gap: 1rem;
     padding: 0.45rem 0.6rem;
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.035);
+    background: rgba(20, 20, 20, 0.035);
     color: var(--text-secondary);
     font-size: 0.78rem;
 }
@@ -1007,7 +862,6 @@ h1 {
 
 .score-label {
     font-size: 0.7rem;
-    text-transform: uppercase;
     color: var(--text-secondary);
     letter-spacing: 1px;
 }
@@ -1021,7 +875,7 @@ h1 {
 }
 
 .stat {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(20, 20, 20, 0.05);
     padding: 0.8rem;
     border-radius: var(--radius-sm);
     text-align: center;
@@ -1071,14 +925,17 @@ h1 {
     padding: 80px 0;
 }
 
+/* A two-column list split by hairlines, not a grid of boxes. */
 .checks-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 1.25rem;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    column-gap: 3rem;
+    border-bottom: 1px solid var(--border);
 }
 
 .check-card {
-    padding: 1.5rem;
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--border);
 }
 
 .check-card h3 {
@@ -1100,8 +957,7 @@ h1 {
 }
 
 .checks-footnote {
-    margin: 2rem 0 0;
-    text-align: center;
+    margin: 1.5rem 0 0;
     font-size: 0.9rem;
     color: var(--text-secondary);
 }
@@ -1111,8 +967,8 @@ h1 {
 }
 
 .section-header {
-    text-align: center;
-    margin-bottom: 3rem;
+    max-width: 760px;
+    margin-bottom: 2.5rem;
 }
 
 .section-header h2 {
@@ -1125,6 +981,7 @@ h1 {
 .section-header p {
     font-size: 1.1rem;
     color: var(--text-secondary);
+    text-wrap: pretty;
 }
 
 /* Screen-reader-only: keeps the table caption available to assistive tech and
@@ -1168,9 +1025,7 @@ h1 {
     background: var(--surface-raised);
     font-weight: 600;
     color: var(--text-secondary);
-    text-transform: uppercase;
-    font-size: 0.85rem;
-    letter-spacing: 1px;
+    font-size: 0.9rem;
 }
 
 .col-feature {
@@ -1236,41 +1091,43 @@ h1 {
     padding: 80px 0;
 }
 
-.download-grid {
+/* One row per platform: name, package, download links. */
+.download-list {
+    border-bottom: 1px solid var(--border);
+}
+
+.download-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 2rem;
+    grid-template-columns: minmax(8rem, 12rem) 1fr auto;
+    align-items: center;
+    gap: 1rem 2rem;
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--border);
 }
 
-.download-card {
-    padding: 2.5rem;
-    text-align: center;
-    transition: transform 0.3s;
+.download-row h3 {
+    font-size: 1.15rem;
 }
 
-.download-card:hover {
-    transform: translateY(-5px);
-    background: rgba(30, 41, 59, 0.8);
+.download-row .sub-text {
+    margin: 0;
 }
 
-.os-icon {
-    font-size: 2rem;
-    color: var(--text-secondary);
-    margin-bottom: 1rem;
+.download-links {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
 }
 
-.download-card h3 {
-    margin-bottom: 0.5rem;
-}
-
-.download-card .sub-text {
-    margin-bottom: 2rem;
+@media (max-width: 640px) {
+    .download-row {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* Tech Section */
 .tech-section {
     padding: 80px 0;
-    background: rgba(0, 0, 0, 0.2);
 }
 
 .tech-grid {
@@ -1279,21 +1136,16 @@ h1 {
     gap: 3rem;
 }
 
-.tech-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
+.tech-col h3 {
     margin-bottom: 1rem;
-}
-
-.tech-icon {
-    color: var(--accent-primary);
 }
 
 .code-block {
     position: relative;
     padding: 1.5rem;
-    background: var(--bg-elevated);
+    background: var(--code-bg);
+    color: var(--code-text);
+    border-color: var(--code-bg);
     max-width: 100%;
 }
 
@@ -1321,13 +1173,13 @@ pre {
     max-width: 100%;
     font-family: var(--font-mono);
     font-size: 0.9rem;
-    color: #e2e8f0;
+    color: var(--code-text);
 }
 
 .copy-tiny {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(237, 233, 223, 0.14);
     border: none;
-    color: #fff;
+    color: var(--code-text);
     padding: 4px 8px;
     border-radius: var(--radius-sm);
     font-size: 0.75rem;
@@ -1335,7 +1187,7 @@ pre {
 }
 
 .copy-tiny:hover {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(20, 20, 20, 0.2);
 }
 
 /* Report Modal (keep existing mostly) */
@@ -1345,7 +1197,7 @@ pre {
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(20, 20, 20, 0.18);
     z-index: 20;
     display: flex;
     align-items: center;
@@ -1406,7 +1258,7 @@ pre {
     display: flex;
     justify-content: space-between;
     padding: 0.5rem 1rem;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(20, 20, 20, 0.05);
     border-radius: var(--radius-sm);
     margin-bottom: 1rem;
     font-weight: 600;
@@ -1414,21 +1266,18 @@ pre {
 
 .notice-group-header.error {
     color: var(--error);
-    border-left: 3px solid var(--error);
 }
 
 .notice-group-header.warning {
     color: var(--warning);
-    border-left: 3px solid var(--warning);
 }
 
 .notice-group-header.info {
     color: var(--info);
-    border-left: 3px solid var(--info);
 }
 
 .notice-item {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(20, 20, 20, 0.02);
     border: 1px solid var(--border);
     padding: 1rem;
     margin-bottom: 0.5rem;
@@ -1451,51 +1300,6 @@ pre {
     color: var(--warning);
 }
 
-/* Documentation Cards */
-.glass-doc-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 1.5rem;
-    border-radius: var(--radius-md);
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-    display: block;
-    text-decoration: none;
-}
-
-/* On the guides index these sit inside a panel that already uses the surface
-   fill, so they need the next step up or they vanish into their container. */
-.glass-card .glass-doc-card {
-    background: var(--surface-raised);
-}
-
-.glass-card .glass-doc-card:hover {
-    background: #1c2942;
-}
-
-.glass-doc-card:hover {
-    background: var(--surface-raised);
-    border-color: var(--accent-primary);
-}
-
-.glass-doc-card i {
-    color: var(--accent-primary);
-    margin-bottom: 1rem;
-    width: 24px;
-    height: 24px;
-}
-
-.glass-doc-card h3 {
-    color: var(--text-primary);
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-}
-
-.glass-doc-card p {
-    color: var(--text-secondary);
-    font-size: 0.9rem;
-    margin-bottom: 0;
-    line-height: 1.5;
-}
 
 .notice-message {
     margin-bottom: 0.5rem;
@@ -1610,7 +1414,7 @@ footer {
 
 .footer-copy {
     font-size: 0.9rem;
-    /* was #475569 — only 2.66:1 on the near-black background (WCAG AA fail) */
+    
     color: var(--text-secondary);
 }
 
@@ -1635,25 +1439,6 @@ footer {
 
 /* Responsive */
 @media (max-width: 900px) {
-    .hero-container {
-        grid-template-columns: 1fr;
-        text-align: center;
-    }
-
-    .hero-container .hero-content {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-    }
-
-    .hero-actions {
-        justify-content: center;
-    }
-
-    .stats-row {
-        justify-content: center;
-    }
-
     /* .nav-links: see the consolidated mobile nav block at the end of this file */
 
     .tech-grid {
@@ -1681,7 +1466,7 @@ footer {
 
 .text-input {
     width: 100%;
-    background: rgba(0, 0, 0, 0.2);
+    background: rgba(20, 20, 20, 0.07);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     padding: 0.6rem 0.8rem;
@@ -1694,7 +1479,7 @@ footer {
 .text-input:focus {
     outline: none;
     border-color: var(--accent-primary);
-    background: rgba(0, 0, 0, 0.3);
+    background: rgba(20, 20, 20, 0.1);
 }
 
 .btn-block {
@@ -1714,11 +1499,11 @@ footer {
         grid-template-columns: 1fr;
         flex-direction: column;
         gap: 3rem;
-        text-align: center;
     }
 
-    .hero-actions {
-        justify-content: center;
+    .footer-container {
+        align-items: flex-start;
+        gap: 2rem;
     }
 
     /* .nav-links: see the consolidated mobile nav block at the end of this file */
@@ -1730,10 +1515,6 @@ footer {
 
     h1 {
         font-size: 2.5rem;
-    }
-
-    .stats-row {
-        justify-content: center;
     }
 
     .agency-content {
@@ -1756,7 +1537,7 @@ footer {
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.8);
+    background: rgba(20, 20, 20, 0.18);
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -1800,7 +1581,7 @@ footer {
 }
 
 .close-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(20, 20, 20, 0.1);
     color: var(--text-primary);
 }
 
@@ -1841,7 +1622,7 @@ footer {
 
 .notice-group-header.info {
     color: var(--info);
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(20, 20, 20, 0.03);
     padding: 0.75rem 1rem;
     display: flex;
     justify-content: space-between;
@@ -1852,19 +1633,7 @@ footer {
 }
 
 .notice-group-header:hover {
-    background: rgba(255, 255, 255, 0.05);
-}
-
-.notice-group-header.error {
-    border-left: 4px solid var(--error);
-}
-
-.notice-group-header.warning {
-    border-left: 4px solid var(--warning);
-}
-
-.notice-group-header.info {
-    border-left: 4px solid var(--info);
+    background: rgba(20, 20, 20, 0.05);
 }
 
 .notice-group-title {
@@ -1875,7 +1644,7 @@ footer {
 }
 
 .notice-group-count {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(20, 20, 20, 0.1);
     padding: 0.1rem 0.5rem;
     border-radius: var(--radius-md);
     font-size: 0.75rem;
@@ -1904,7 +1673,7 @@ footer {
 }
 
 .notice-code {
-    font-family: 'Fira Code', monospace;
+    font-family: var(--font-mono);
     font-size: 0.85rem;
     color: var(--accent-primary);
     margin-bottom: 0.25rem;
@@ -1932,10 +1701,10 @@ footer {
 }
 
 .notice-location code {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(20, 20, 20, 0.1);
     padding: 0.1rem 0.4rem;
     border-radius: var(--radius-sm);
-    font-family: 'Fira Code', monospace;
+    font-family: var(--font-mono);
 }
 
 /* Report Table Styles */
@@ -1950,8 +1719,6 @@ footer {
     font-weight: 500;
     text-align: left;
     font-size: 0.8rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
 }
 
 .report-table td code {
@@ -1960,7 +1727,7 @@ footer {
 }
 
 .report-table tbody tr:hover {
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(20, 20, 20, 0.02);
 }
 
 /* Result Actions */
@@ -2012,7 +1779,7 @@ footer {
     margin-bottom: 1rem;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(20, 20, 20, 0.04);
     color: var(--text-secondary);
     font-size: 0.85rem;
     text-align: left;
@@ -2042,7 +1809,7 @@ footer {
     background: var(--surface);
     color: var(--text-primary);
     font-size: 0.9rem;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 12px 32px rgba(20, 20, 20, 0.14);
     opacity: 0;
     transition: opacity 0.2s ease, transform 0.2s ease;
     pointer-events: none;
@@ -2083,42 +1850,6 @@ footer {
     color: var(--warning);
 }
 
-/* Documentation Cards */
-.glass-doc-card {
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid var(--border);
-    padding: 1.5rem;
-    border-radius: var(--radius-md);
-    transition: all 0.3s ease;
-    display: block;
-    text-decoration: none;
-}
-
-.glass-doc-card:hover {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: var(--accent-primary);
-    transform: translateY(-2px);
-}
-
-.glass-doc-card i {
-    color: var(--accent-primary);
-    margin-bottom: 1rem;
-    width: 24px;
-    height: 24px;
-}
-
-.glass-doc-card h3 {
-    color: var(--text-primary);
-    margin-bottom: 0.5rem;
-    font-size: 1.1rem;
-}
-
-.glass-doc-card p {
-    color: var(--text-secondary);
-    font-size: 0.9rem;
-    margin-bottom: 0;
-    line-height: 1.5;
-}
 
 /* FAQ Article Generic Styles */
 .faq-article {
@@ -2140,7 +1871,7 @@ footer {
 
 .faq-article h2 {
     font-size: 1.8rem;
-    color: var(--accent-primary);
+    color: var(--text-primary);
     margin-top: 3rem;
     margin-bottom: 1rem;
 }
@@ -2188,9 +1919,8 @@ footer {
 .faq-article .short-answer {
     font-size: 1.2rem;
     padding: 1.5rem;
-    background: var(--accent-tint);
-    border-left: 4px solid var(--accent-primary);
-    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
     margin-bottom: 2.5rem;
     color: var(--text-primary);
 }
@@ -2245,7 +1975,7 @@ footer {
 
 .btn-ghost:hover {
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(20, 20, 20, 0.05);
 }
 
 .completion-indicator {
@@ -2313,8 +2043,6 @@ footer {
 .result-issues-title {
     font-size: 0.78rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--text-secondary);
     margin-bottom: 0.75rem;
 }
@@ -2330,17 +2058,16 @@ footer {
 .issue-card {
     padding: 0.9rem 1rem;
     border: 1px solid var(--border);
-    border-left: 3px solid var(--border-strong);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(20, 20, 20, 0.03);
 }
 
 .issue-card.error {
-    border-left-color: var(--error);
+    border-color: rgba(184, 38, 27, 0.45);
 }
 
 .issue-card.warning {
-    border-left-color: var(--warning);
+    border-color: rgba(154, 98, 0, 0.4);
 }
 
 .issue-topline {
@@ -2354,20 +2081,18 @@ footer {
 .issue-severity {
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
     padding: 0.15rem 0.45rem;
     border-radius: 4px;
 }
 
 .issue-card.error .issue-severity {
     color: var(--error);
-    background: rgba(248, 113, 113, 0.12);
+    background: rgba(184, 38, 27, 0.12);
 }
 
 .issue-card.warning .issue-severity {
     color: var(--warning);
-    background: rgba(251, 191, 36, 0.12);
+    background: rgba(154, 98, 0, 0.12);
 }
 
 .issue-title {
@@ -2398,7 +2123,7 @@ footer {
     font-family: var(--font-mono);
     font-size: 0.8rem;
     color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(20, 20, 20, 0.06);
     padding: 0.1rem 0.4rem;
     border-radius: 4px;
     overflow-wrap: anywhere;
@@ -2464,8 +2189,8 @@ footer {
     }
 }/* Error Container */
 .error-container {
-    background: rgba(248, 113, 113, 0.1);
-    border: 1px solid rgba(248, 113, 113, 0.3);
+    background: rgba(184, 38, 27, 0.1);
+    border: 1px solid rgba(184, 38, 27, 0.3);
     color: var(--error);
     padding: 0.8rem;
     border-radius: var(--radius-sm);
@@ -2512,7 +2237,7 @@ footer {
 .map-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.8);
+    background: rgba(20, 20, 20, 0.18);
     z-index: 1100;
     display: flex;
     align-items: center;
@@ -2530,8 +2255,8 @@ footer {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.5);
+    border: 1px solid rgba(20, 20, 20, 0.24);
+    box-shadow: 0 32px 90px rgba(20, 20, 20, 0.17);
     animation: mapModalEnter 0.24s ease-out both;
 }
 
@@ -2540,7 +2265,7 @@ footer {
     justify-content: space-between;
     align-items: center;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+    border-bottom: 1px solid var(--border, rgba(20, 20, 20, 0.2));
     flex-shrink: 0;
 }
 
@@ -2557,8 +2282,6 @@ footer {
     color: var(--text-secondary);
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
 }
 
 .map-stage {
@@ -2581,7 +2304,7 @@ footer {
     display: flex;
     gap: 1rem;
     padding: 0.62rem 0.8rem;
-    border: 1px solid rgba(148, 163, 184, 0.24);
+    border: 1px solid rgba(20, 20, 20, 0.24);
     border-radius: 999px;
     background: var(--surface-raised);
     border: 1px solid var(--border);
@@ -2603,20 +2326,20 @@ footer {
 }
 
 .map-legend-dot.affected {
-    background: #fb7185;
-    box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.22);
+    background: #b8261b;
+    box-shadow: 0 0 0 3px rgba(184, 38, 27, 0.22);
 }
 
 .map-legend-dot.nearest {
-    background: #22d3ee;
-    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.24);
+    background: #1f5c9e;
+    box-shadow: 0 0 0 3px rgba(246, 195, 0, 0.24);
 }
 
 .map-legend-line {
     width: 18px;
     height: 3px;
     border-radius: 999px;
-    background: #22d3ee;
+    background: #1f5c9e;
 }
 
 .notice-map-marker {
@@ -2628,15 +2351,15 @@ footer {
 }
 
 .notice-map-marker--point {
-    background: #fb7185;
-    box-shadow: 0 0 0 6px rgba(251, 113, 133, 0.2), 0 4px 16px rgba(2, 6, 23, 0.45);
+    background: #b8261b;
+    box-shadow: 0 0 0 6px rgba(184, 38, 27, 0.2), 0 4px 16px rgba(20, 20, 20, 0.2);
 }
 
 .notice-map-marker--nearest {
     width: 14px;
     height: 14px;
-    background: #22d3ee;
-    box-shadow: 0 0 0 5px rgba(34, 211, 238, 0.22), 0 4px 16px rgba(2, 6, 23, 0.45);
+    background: #1f5c9e;
+    box-shadow: 0 0 0 5px rgba(246, 195, 0, 0.22), 0 4px 16px rgba(20, 20, 20, 0.2);
 }
 
 .map-pin-btn {
@@ -2664,10 +2387,10 @@ footer {
     align-items: center;
     gap: 0.4rem;
     padding: 0.38rem 0.62rem;
-    border: 1px solid rgba(34, 211, 238, 0.35);
+    border: 1px solid rgba(246, 195, 0, 0.35);
     border-radius: 999px;
-    background: rgba(34, 211, 238, 0.1);
-    color: #67e8f9;
+    background: rgba(246, 195, 0, 0.1);
+    color: var(--text-primary);
     font: inherit;
     font-size: 0.75rem;
     font-weight: 700;
@@ -2676,8 +2399,8 @@ footer {
 }
 
 .geometry-map-btn:hover {
-    background: rgba(34, 211, 238, 0.17);
-    border-color: rgba(34, 211, 238, 0.65);
+    background: rgba(246, 195, 0, 0.17);
+    border-color: rgba(246, 195, 0, 0.65);
     transform: translateY(-1px);
 }
 
@@ -2714,15 +2437,8 @@ footer {
         max-width: calc(100% - 20px);
     }
 
-    .stats-row {
-        width: 100%;
-        justify-content: space-between;
-        gap: 1rem;
-    }
-
     /* On a 390px screen the file picker used to start around 1035px, well
-       below the fold. Tightening the intro and dropping the badge row brings
-       it into the first screen. */
+       below the fold. Tightening the intro brings it into the first screen. */
     .hero-section {
         padding-top: 84px;
         padding-bottom: 48px;
@@ -2730,10 +2446,6 @@ footer {
 
     .hero-container {
         gap: 1.75rem;
-    }
-
-    .hero-container .badge-row {
-        display: none;
     }
 
     .hero-sub {
@@ -2789,12 +2501,6 @@ footer {
         margin-bottom: 0.6rem;
     }
 
-    .stat-item {
-        flex: 1;
-        min-width: 0;
-        text-align: center;
-    }
-
     .code-block {
         padding: 1rem;
     }
@@ -2805,7 +2511,6 @@ footer {
 
     .footer-links {
         flex-wrap: wrap;
-        justify-content: center;
         gap: 1rem 1.25rem;
     }
 }
@@ -2849,12 +2554,10 @@ footer {
         flex-direction: column;
         gap: 0;
         padding: 0.5rem 0;
-        /* Fully opaque. At 0.98 the page behind still read through the panel
-           wherever the content under it was bright — a white h1, the hero
-           badges — and the menu labels lost contrast against it. */
-        background: #0b1220;
-        border-bottom: 1px solid var(--border);
-        box-shadow: 0 16px 32px rgba(0, 0, 0, 0.5);
+        /* Fully opaque, so page content never reads through the menu. */
+        background: var(--bg-dark);
+        border-bottom: 2px solid var(--ink);
+        box-shadow: 0 16px 32px rgba(20, 20, 20, 0.17);
         text-align: left;
     }
 
@@ -2876,7 +2579,7 @@ footer {
     }
 
     .nav-links a:hover {
-        background: rgba(255, 255, 255, 0.06);
+        background: rgba(20, 20, 20, 0.06);
     }
 
     /* Inside the collapsed panel the dropdown is just an expandable row; an
@@ -2894,7 +2597,7 @@ footer {
         padding: 0;
         border: 0;
         border-radius: 0;
-        background: rgba(255, 255, 255, 0.03);
+        background: rgba(20, 20, 20, 0.03);
         backdrop-filter: none;
     }
 
@@ -2920,7 +2623,7 @@ footer {
     margin: 1.25rem 0 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.02);
+    background: rgba(20, 20, 20, 0.02);
     text-align: left;
 }
 
@@ -2939,7 +2642,7 @@ footer {
 }
 
 .mcp-preview-summary:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(20, 20, 20, 0.03);
 }
 
 .mcp-preview-title {
@@ -2998,8 +2701,6 @@ footer {
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
 }
 
 .mcp-local-label {
@@ -3020,7 +2721,7 @@ footer {
 
 .mcp-verdict {
     margin: 0 0 0.8rem;
-    color: #e2e8f0;
+    color: var(--text-primary);
     font-size: 0.86rem;
     line-height: 1.5;
 }
@@ -3032,13 +2733,8 @@ footer {
 }
 
 .mcp-example {
-    padding: 0.72rem 0 0.72rem 0.75rem;
-    border-left: 2px solid var(--warning);
+    padding: 0.72rem 0;
     border-bottom: 1px solid var(--border);
-}
-
-.mcp-example.error {
-    border-left-color: var(--error);
 }
 
 .mcp-example:last-child {
@@ -3061,7 +2757,6 @@ footer {
     flex: 0 0 auto;
     color: var(--text-secondary);
     font-size: 0.72rem;
-    text-transform: uppercase;
 }
 
 .mcp-example > p {
@@ -3082,14 +2777,14 @@ footer {
     padding: 0.12rem 0.35rem;
     overflow-wrap: anywhere;
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.06);
-    color: #cbd5e1;
+    background: rgba(20, 20, 20, 0.06);
+    color: var(--text-secondary);
     font-family: var(--font-mono);
     font-size: 0.72rem;
 }
 
 .mcp-example-fix {
-    color: #bbf7d0 !important;
+    color: var(--success) !important;
 }
 
 .mcp-sample-note {
@@ -3131,7 +2826,7 @@ footer {
 }
 
 .mcp-preview-footer a:hover {
-    color: #7dd3fc;
+    color: var(--text-primary);
 }
 
 .mcp-preview-footer svg,
@@ -3147,8 +2842,7 @@ footer {
     gap: 2rem;
     margin-top: 3rem;
     padding: 1.6rem 0;
-    border-top: 1px solid var(--accent-tint-strong);
-    border-bottom: 1px solid var(--accent-tint);
+    border-top: 1px solid var(--border);
 }
 
 .mcp-developer-strip h3 {
@@ -3219,7 +2913,7 @@ input:focus-visible {
 .connect-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.8);
+    background: rgba(20, 20, 20, 0.18);
     z-index: 1100;
     display: flex;
     align-items: center;
@@ -3237,8 +2931,8 @@ input:focus-visible {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border: 1px solid rgba(148, 163, 184, 0.24);
-    box-shadow: 0 32px 90px rgba(0, 0, 0, 0.5);
+    border: 1px solid rgba(20, 20, 20, 0.24);
+    box-shadow: 0 32px 90px rgba(20, 20, 20, 0.17);
     /* The modal lives inside the hero <header>, which centers its text below
        768px. Instructions and paths read as a left-aligned column. */
     text-align: left;
@@ -3249,7 +2943,7 @@ input:focus-visible {
     justify-content: space-between;
     align-items: center;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 1px solid rgba(20, 20, 20, 0.2);
     flex-shrink: 0;
 }
 
@@ -3271,7 +2965,7 @@ input:focus-visible {
     gap: 1rem;
     flex-wrap: wrap;
     padding: 0.85rem 1.25rem;
-    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    border-top: 1px solid rgba(20, 20, 20, 0.2);
     font-size: 0.8rem;
     color: var(--text-secondary);
     flex-shrink: 0;
@@ -3329,7 +3023,7 @@ input:focus-visible {
 }
 
 .connect-tab {
-    background: rgba(148, 163, 184, 0.1);
+    background: rgba(20, 20, 20, 0.1);
     border: 1px solid transparent;
     color: var(--text-secondary);
     padding: 0.3rem 0.7rem;
@@ -3356,14 +3050,14 @@ input:focus-visible {
 }
 
 .connect-snippet pre {
-    background: rgba(2, 6, 23, 0.7);
-    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: var(--code-bg);
+    border: 1px solid var(--code-bg);
     border-radius: var(--radius-sm);
     padding: 0.8rem 4.5rem 0.8rem 0.8rem;
     font-family: var(--font-mono);
     font-size: 0.76rem;
     line-height: 1.6;
-    color: var(--text-primary);
+    color: var(--code-text);
     overflow-x: auto;
     white-space: pre;
 }
@@ -3374,13 +3068,12 @@ input:focus-visible {
     right: 0.55rem;
     /* Opaque, not the translucent default: install commands are long enough to
        scroll horizontally underneath this button. */
-    background: #1e293b;
-    border: 1px solid rgba(148, 163, 184, 0.3);
-    box-shadow: 0 0 0 4px rgba(2, 6, 23, 0.7);
+    background: #34322d;
+    border: 1px solid #4a4741;
 }
 
 .connect-snippet .copy-tiny:hover {
-    background: #334155;
+    background: #4a4741;
 }
 
 /* Snippets scroll rather than wrap so paths and commands stay copyable, but
@@ -3392,8 +3085,8 @@ input:focus-visible {
 
 .connect-field input {
     width: 100%;
-    background: rgba(2, 6, 23, 0.7);
-    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: var(--surface);
+    border: 1px solid rgba(20, 20, 20, 0.24);
     border-radius: var(--radius-sm);
     padding: 0.55rem 0.7rem;
     color: var(--text-primary);
@@ -3410,7 +3103,7 @@ input:focus-visible {
 .connect-hint code {
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    background: rgba(148, 163, 184, 0.12);
+    background: rgba(20, 20, 20, 0.12);
     padding: 0.1rem 0.3rem;
     border-radius: var(--radius-sm);
 }
@@ -3527,4 +3220,75 @@ input:focus-visible,
     margin: -0.5rem 0 1.5rem;
     color: var(--text-secondary);
     font-size: 0.9rem;
+}
+
+/* Home page FAQ: questions in a list split by hairlines. */
+.faq-list {
+    max-width: 760px;
+    border-bottom: 1px solid var(--border);
+}
+
+.faq-item {
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--border);
+}
+
+.faq-item h3 {
+    margin-bottom: 0.5rem;
+    font-size: 1.15rem;
+    text-wrap: balance;
+}
+
+.faq-item p {
+    color: var(--text-secondary);
+    font-size: 1.05rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+
+.faq-more {
+    margin-top: 1.5rem;
+    color: var(--text-secondary);
+}
+
+/* Guides index: groups of links in a hairline list, no cards or icons. */
+.guide-group + .guide-group {
+    margin-top: 3rem;
+}
+
+.guide-group h2 {
+    margin-bottom: 1rem;
+    font-size: 1.5rem;
+}
+
+.guide-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    column-gap: 3rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.glass-doc-card {
+    display: block;
+    padding: 1.1rem 0;
+    border-top: 1px solid var(--border);
+    text-decoration: none;
+}
+
+.glass-doc-card h3 {
+    color: var(--text-primary);
+    margin-bottom: 0.25rem;
+    font-size: 1.1rem;
+    transition: color 0.15s ease;
+}
+
+.glass-doc-card:hover h3 {
+    color: var(--accent-primary);
+}
+
+.glass-doc-card p {
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+    margin-bottom: 0;
+    line-height: 1.5;
 }

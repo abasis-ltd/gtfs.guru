@@ -39,7 +39,7 @@
         "name": "How do I create a GTFS file?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "A GTFS \"file\" is just a ZIP archive filled with simple CSV text files. You can create them using spreadsheets, text editors, or specialized tools."
+          "text": "A GTFS \"file\" is a ZIP archive of CSV text files. You can create them with spreadsheets, text editors, or specialized tools."
         }
       }
     ]
@@ -100,7 +100,7 @@
       {
         "@type": "ListItem",
         "position": 3,
-        "name": "How Do I Create a GTFS File?",
+        "name": "How do I create a GTFS file?",
         "item": "https://gtfs.guru/how-to-create-gtfs-file.html"
       }
     ]
@@ -140,7 +140,7 @@
         "@type": "HowToStep",
         "position": 3,
         "name": "Package the files as a ZIP",
-        "text": "Package the files as a ZIP. Every.txt file at the root of the archive, not inside a folder."
+        "text": "Package the files as a ZIP. Every .txt file at the root of the archive, not inside a folder."
       },
       {
         "@type": "HowToStep",
@@ -197,13 +197,13 @@
   </nav>
 
   <article class="faq-article">
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How Do I Create a GTFS File?</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How do I create a GTFS file?</span></nav>
 
-    <h1>How Do I Create a GTFS File?</h1>
+    <h1>How do I create a GTFS file?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
-    <p class="short-answer"><strong>A GTFS "file" is just a ZIP archive filled with simple CSV text files. You can
-        create them using spreadsheets, text editors, or specialized tools.</strong></p>
+    <p class="short-answer"><strong>A GTFS "file" is a ZIP archive of CSV text files. You can create them with
+        spreadsheets, text editors, or specialized tools.</strong></p>
 
     <!-- The four steps below are the same four carried in the HowTo markup.
          They have to stay in sync: HowTo steps that are not visible on the page
@@ -219,16 +219,18 @@
             formats before anyone downloads the feed.</li>
     </ol>
 
-    <h2>What You'll Need</h2>
+    <h2>What you'll need</h2>
 
-    <p>Before you start typing, make sure you have these details ready:</p>
-    <p>• Stop locations with GPS coordinates (latitude and longitude).</p>
-    <p>• Your route names and numbers.</p>
-    <p>• Full timetables (arrival times for every stop).</p>
-    <p>• Which days you operate (weekdays vs. weekends).</p>
-    <p>• Basic agency info like your website and timezone.</p>
+    <p>Have these details ready before you start:</p>
+    <ul>
+        <li>Stop locations with GPS coordinates (latitude and longitude).</li>
+        <li>Your route names and numbers.</li>
+        <li>Full timetables (arrival times for every stop).</li>
+        <li>Which days you operate (weekdays vs. weekends).</li>
+        <li>Basic agency info like your website and timezone.</li>
+    </ul>
 
-    <h2>The Required Files</h2>
+    <h2>The required files</h2>
 
     <p>A minimal GTFS feed needs these six files. Every field below is defined in the
         <a href="https://gtfs.org/documentation/schedule/reference/" target="_blank" rel="noopener">GTFS Schedule
@@ -274,18 +276,18 @@ My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</co
     <p>Not required, but consumers use it to tell who publishes the feed, which version they have and when it runs
         out. Without the dates you get <a href="/notices/missing_feed_info_date/">missing_feed_info_date</a>.</p>
 
-    <h2>Tools to Create GTFS</h2>
+    <h2>Tools to create GTFS</h2>
 
-    <p><strong>Spreadsheets:</strong> Most people start with Excel or Google Sheets. Create a sheet for each file, and
-      export them as "CSV UTF-8." It's the easiest way to manage columns.</p>
+    <p><strong>Spreadsheets:</strong> Most people start with Excel or Google Sheets. Create a sheet for each file and
+      export each one as "CSV UTF-8".</p>
 
-    <p><strong>Text Editors:</strong> If you're tech-savvy and your system is small, you can edit the CSV files directly
+    <p><strong>Text editors:</strong> For a small system, you can edit the CSV files directly
       in Notepad++ or VS Code.</p>
 
-    <p><strong>Transit Software:</strong> If you use scheduling software, check if it has a "GTFS Export" button – many
-      do!</p>
+    <p><strong>Transit software:</strong> If you use scheduling software, check whether it has a GTFS export
+      option. Many do.</p>
 
-    <h2>Package Your Feed</h2>
+    <h2>Package your feed</h2>
 
     <p>Put all .txt files into a ZIP archive. The files must be at the root level (not inside a folder):</p>
 
@@ -297,32 +299,38 @@ My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</co
 ├── stop_times.txt
 └── calendar.txt</code></pre>
 
-    <h2>Validate Before Publishing</h2>
+    <h2>Validate before publishing</h2>
 
-    <p>Never publish without checking your work. Small typos can break your whole schedule. Look out for:</p>
-    <p>• Typos in ID names.</p>
-    <p>• Wonky GPS coordinates.</p>
-    <p>• Wrong time formats (always use HH:MM:SS).</p>
+    <p>Check your work before you publish. Small typos can break trips in your schedule. Look out for:</p>
+    <ul>
+        <li>Typos in ID names.</li>
+        <li>Wrong GPS coordinates.</li>
+        <li>Wrong time formats (always use HH:MM:SS).</li>
+    </ul>
 
-    <p>Use <a href="https://gtfs.guru">GTFS Guru</a> to catch these mistakes instantly before they reach your riders.
+    <p>Use <a href="https://gtfs.guru">GTFS Guru</a> to catch these mistakes before they reach your riders.
     </p>
 
-    <h2>Next Steps</h2>
+    <h2>Next steps</h2>
 
     <p>Once your feed validates without errors:</p>
-    <p>1. Host it at a public URL</p>
-    <p>2. Submit to Google Transit Partner Dashboard</p>
-    <p>3. Also submit to Apple Maps, Transit App, etc.</p>
+    <ol>
+      <li>Host it at a public URL.</li>
+      <li>Submit it to the Google Transit Partner Dashboard.</li>
+      <li>Submit it to other consumers such as Apple Maps and Transit App.</li>
+    </ol>
 
-    <h2>Related Questions</h2>
-    <p>• <a href="what-does-gtfs-stand-for.html">What does GTFS stand for?</a></p>
-    <p>• <a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></p>
-    <p>• <a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></p>
+    <h2>Related questions</h2>
+    <ul>
+        <li><a href="what-does-gtfs-stand-for.html">What does GTFS stand for?</a></li>
+        <li><a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></li>
+        <li><a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></li>
+    </ul>
 
     <p>When the feed is packaged, <a href="how-to-validate-gtfs.html">validate it step by step</a>.</p>
 
     <div class="cta-box">
-      <p>Created your feed? <a href="https://gtfs.guru">Validate it for free</a> before publishing.</p>
+      <p>Once the feed is built, <a href="https://gtfs.guru">validate it for free</a> before publishing.</p>
     </div>
 
   </article>
@@ -344,7 +352,7 @@ My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</co
         <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
       </div>
       <div class="footer-copy">
-        &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+        &copy; 2026 Abasis.AI. Open source (Apache 2.0).
       </div>
     </div>
   </footer>

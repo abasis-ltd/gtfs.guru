@@ -435,16 +435,16 @@ fn render_notice_page(
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/" aria-current="page">Notice codes</a>
@@ -482,13 +482,11 @@ fn render_notice_page(
       </aside>
       <article>
         <section id="meaning">
-          <p class="section-kicker">Diagnosis</p>
           <h2>What this notice means</h2>
           {}
           {}
         </section>
         <section id="impact">
-          <p class="section-kicker">Operational effect</p>
           <h2>Why it matters</h2>
           <p>{}</p>
         </section>
@@ -531,7 +529,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="files">
-          <p class="section-kicker">Scope</p>
           <h2>Files to check and report fields</h2>
 "#,
     );
@@ -580,7 +577,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="fix">
-          <p class="section-kicker">Repair</p>
           <h2>How to fix it</h2>
           <ol class="steps">
 "#,
@@ -609,7 +605,6 @@ fn render_notice_page(
         write!(
             out,
             r#"        <section id="example">
-          <p class="section-kicker">Worked example</p>
           <h2>Example correction</h2>
           <p>{}</p>
           <div class="example-grid">
@@ -628,7 +623,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="references">
-          <p class="section-kicker">Sources</p>
           <h2>References</h2>
           <ul class="reference-list">
 "#,
@@ -661,7 +655,6 @@ fn render_notice_page(
 
     out.push_str(
         r#"        <section id="related">
-          <p class="section-kicker">Continue diagnosing</p>
           <h2>Related notices</h2>
           <div class="related-list">
 "#,
@@ -780,16 +773,16 @@ fn render_index(
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/" aria-current="page">Notice codes</a>
@@ -800,7 +793,6 @@ fn render_index(
   <main class="notice-index">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Notice codes</span></div>
     <section class="index-intro">
-      <p class="section-kicker">Validator reference</p>
       <h1>Every GTFS notice,<br>one place to fix it.</h1>
       <p>{description}</p>
       <div class="index-controls">
@@ -1572,15 +1564,15 @@ fn render_changelog_page(releases: &[Release]) -> String {
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/">Notice codes</a>
@@ -1691,16 +1683,16 @@ fn render_compatibility_page(
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/">Notice codes</a>

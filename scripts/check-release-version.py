@@ -84,9 +84,9 @@ def main() -> int:
         fail(f"CHANGELOG.md has no dated [{expected}] section; move the Unreleased entries under it")
 
     homepage = (ROOT / "website/index.html").read_text(encoding="utf-8")
-    badge = f'data-release-version="{expected}">New in v{expected} '
-    if badge not in homepage:
-        fail(f"the homepage release badge in website/index.html does not name {expected}")
+    link = f'data-release-version="{expected}">Version {expected} release notes<'
+    if link not in homepage:
+        fail(f"the homepage release-notes link in website/index.html does not name {expected}")
 
     lock = load_toml(ROOT / "Cargo.lock")
     locked_internal = {

@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "Why Was My GTFS Feed Rejected by Google?",
+          "name": "Why was my GTFS feed rejected by Google?",
           "item": "https://gtfs.guru/why-is-my-gtfs-rejected.html"
         }
       ]
@@ -151,81 +151,81 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">Why Was My GTFS Feed Rejected by Google?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">Why was my GTFS feed rejected by Google?</span></nav>
 
-        <h1>Why Was My GTFS Feed Rejected by Google?</h1>
+        <h1>Why was my GTFS feed rejected by Google?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
         <p class="short-answer"><strong>Google usually rejects feeds because of validation errors, inaccurate stop
                 locations, or missing required info. Always validate before you submit.</strong></p>
 
-        <h2>Common Rejection Reasons</h2>
+        <h2>Common rejection reasons</h2>
 
-        <h3>1. Validation Errors</h3>
-        <p>This is the #1 reason for rejection. Google runs a strict check on every file you send. If columns are
-            missing or dates are in the wrong format, they'll send it back.</p>
+        <h3>1. Validation errors</h3>
+        <p>This is the most common reason for rejection. Google checks every file you send, and if columns are
+            missing or dates are in the wrong format, it sends the feed back.</p>
 
-        <p><strong>The Fix:</strong> Run your file through <a href="https://gtfs.guru">GTFS Guru</a> first. Errors such as
+        <p><strong>Fix:</strong> Run your file through <a href="https://gtfs.guru">GTFS Guru</a> first. Errors such as
             <a href="/notices/missing_required_field/">missing_required_field</a> or
             <a href="/notices/invalid_date/">invalid_date</a> break the file for any consumer, so fix every one
             before you submit, then work through the warnings.</p>
 
-        <h3>2. Inaccurate Stop Locations</h3>
-        <p>Google's reviewers are eagle-eyed. If they see a bus stop in the middle of a lake or inside someone's living
-            room, they'll reject the feed. Swapping your latitude and longitude is a very common mistake!</p>
+        <h3>2. Inaccurate stop locations</h3>
+        <p>Google's reviewers check where your stops are. A bus stop in the middle of a lake or inside someone's
+            living room gets the feed rejected. Swapped latitude and longitude values are a common cause.</p>
 
-        <p><strong>The Fix:</strong> Double-check your coordinates. Try plotting a few of them on a map to make sure
-            they're actually on the street where they belong. A stop far from its route line shows up as
+        <p><strong>Fix:</strong> Check your coordinates. Plot a few of them on a map to confirm they
+            are on the street where they belong. A stop far from its route line shows up as
             <a href="/notices/stop_too_far_from_shape/">stop_too_far_from_shape</a>.</p>
 
         <h3>3. Missing shapes.txt</h3>
-        <p>While technically optional, Google strongly prefers feeds with shapes. Without them, routes appear as
-            straight lines between stops, which looks unprofessional and confuses users.</p>
+        <p>The shapes.txt file is optional, but Google strongly prefers feeds with shapes. Without them, routes appear
+            as straight lines between stops, which confuses riders.</p>
 
         <p><strong>Fix:</strong> Add shapes.txt with the geographic paths your vehicles follow.</p>
 
-        <h3>4. Expired Calendars</h3>
-        <p>If your calendar dates have already passed, your buses will simply vanish from the map. It's the most common
-            reason for a suddenly "broken" feed.</p>
+        <h3>4. Expired calendars</h3>
+        <p>If your calendar dates have already passed, your buses disappear from the map. This is the most
+            common reason a working feed suddenly "breaks".</p>
 
-        <p><strong>The Fix:</strong> Keep your calendars extending at least 3-6 months into the future and update them
+        <p><strong>Fix:</strong> Keep your calendars extending at least 3-6 months into the future and update them
             before they expire. Validators flag this as <a href="/notices/expired_calendar/">expired_calendar</a>
             and, ahead of time, <a href="/notices/feed_expiration_date30_days/">feed_expiration_date30_days</a>.</p>
 
-        <h3>5. Invalid Timezones</h3>
-        <p>Google needs timezones in a very specific format (like "America/New_York"). If you use something like "EST,"
-            the whole schedule will break.</p>
+        <h3>5. Invalid timezones</h3>
+        <p>Google needs timezones in a specific format (like "America/New_York"). A value like "EST" breaks
+            the whole schedule.</p>
 
-        <p><strong>The Fix:</strong> Use the official IANA timezone name for your region. A wrong value is reported as
+        <p><strong>Fix:</strong> Use the official IANA timezone name for your region. A wrong value is reported as
             <a href="/notices/invalid_timezone/">invalid_timezone</a>.</p>
 
-        <h3>6. Impossible Schedules</h3>
-        <p>If your schedule says a bus travels 10 miles in 1 minute, the reviewer will flag it as "impossible." Same
-            goes for arrival times that happen before the bus even departs.</p>
+        <h3>6. Impossible schedules</h3>
+        <p>If your schedule says a bus travels 10 miles in 1 minute, the reviewer will flag it as impossible. The same
+            goes for arrival times that come before the bus departs.</p>
 
-        <p><strong>The Fix:</strong> Review your stop times. Make sure the travel durations are realistic for your
+        <p><strong>Fix:</strong> Review your stop times. Make sure the travel durations are realistic for your
             vehicles and traffic conditions. Validators report these as
             <a href="/notices/fast_travel_between_consecutive_stops/">fast_travel_between_consecutive_stops</a> and
             <a href="/notices/stop_time_with_arrival_before_previous_departure_time/">stop_time_with_arrival_before_previous_departure_time</a>.</p>
 
-        <h3>7. Duplicate or Conflicting Submissions</h3>
+        <h3>7. Duplicate or conflicting submissions</h3>
         <p>If someone else has already submitted data for your routes (perhaps an outdated feed from a previous
             partnership), Google may flag the conflict.</p>
 
         <p><strong>Fix:</strong> Contact Google through the Partner Dashboard to resolve duplicates.</p>
 
-        <h3>8. Not Authorized</h3>
+        <h3>8. Not authorized</h3>
         <p>Google requires that submitters have legitimate authority to publish the data. If you're submitting on behalf
             of an agency, you may need to prove authorization.</p>
 
-        <p><strong>Fix:</strong> Ensure you have proper authorization. Use an official agency email address.</p>
+        <p><strong>Fix:</strong> Get authorization from the agency, and use an official agency email address.</p>
 
-        <h2>How to Avoid Rejection</h2>
+        <h2>How to avoid rejection</h2>
 
         <p><strong>1. Validate first.</strong> Always run your feed through a validator before submitting. Fix all
             errors and address warnings.</p>
 
-        <p><strong>2. Include shapes.</strong> Take the time to create accurate route shapes.</p>
+        <p><strong>2. Include shapes.</strong> Create accurate route shapes.</p>
 
         <p><strong>3. Check coordinates.</strong> Plot a sample of stops on a map to verify accuracy.</p>
 
@@ -234,17 +234,21 @@
 
         <p><strong>5. Keep it current.</strong> Update your feed regularly, especially calendar dates.</p>
 
-        <h2>Still Getting Rejected?</h2>
+        <h2>Still getting rejected?</h2>
 
         <p>If you've fixed all validation errors and still face issues:</p>
-        <p>• Check the Partner Dashboard for specific feedback</p>
-        <p>• Contact Google Transit support through the dashboard</p>
-        <p>• Review Google's GTFS best practices documentation</p>
+        <ul>
+            <li>Check the Partner Dashboard for specific feedback</li>
+            <li>Contact Google Transit support through the dashboard</li>
+            <li>Review Google's GTFS best practices documentation</li>
+        </ul>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></p>
-        <p>• <a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></p>
-        <p>• <a href="how-to-validate-gtfs.html">How to validate GTFS</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="how-to-get-my-bus-on-google-maps.html">How do I get my bus on Google Maps?</a></li>
+            <li><a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></li>
+            <li><a href="how-to-validate-gtfs.html">How to validate GTFS</a></li>
+        </ul>
 
         <div class="cta-box">
             <p><a href="https://gtfs.guru">Validate your GTFS feed</a> to catch errors before Google does.</p>
@@ -270,7 +274,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>

@@ -39,7 +39,7 @@
         "name": "How do I get my bus routes on Google Maps?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Just create a GTFS feed for your system, validate it, host it online, and then submit the link through the Google Transit Partner Dashboard."
+          "text": "Create a GTFS feed for your system, validate it, host it online, and then submit the link through the Google Transit Partner Dashboard."
         }
       }
     ]
@@ -100,7 +100,7 @@
         {
           "@type": "ListItem",
           "position": 3,
-          "name": "How Do I Get My Bus Routes on Google Maps?",
+          "name": "How do I get my bus routes on Google Maps?",
           "item": "https://gtfs.guru/how-to-get-my-bus-on-google-maps.html"
         }
       ]
@@ -108,7 +108,7 @@
     </script>
 
     <script type="application/ld+json">
-{
+    {
       "@context": "https://schema.org",
       "@type": "HowTo",
       "name": "How to get bus routes onto Google Maps",
@@ -126,28 +126,28 @@
         {
           "@type": "HowToStep",
           "position": 1,
-          "name": "Step 1: Create Your GTFS Feed",
-          "text": "A GTFS feed is a ZIP file containing CSV files that describe your transit system: • agency.txt – Your company name, website, timezone • stops.txt – All stop locations with GPS coordinates • routes.txt – Your route names and numbers • trips.txt – Each trip a vehicle makes • stop_times.",
+          "name": "Step 1: Create your GTFS feed",
+          "text": "A GTFS feed is a ZIP file containing CSV files that describe your transit system: agency.txt (your company name, website, timezone), stops.txt (all stop locations with GPS coordinates), routes.txt (your route names and numbers), trips.txt (each trip a vehicle makes), stop_times.txt (arrival times at each stop) and calendar.txt (which days services operate).",
           "url": "https://gtfs.guru/how-to-create-gtfs-file.html"
         },
         {
           "@type": "HowToStep",
           "position": 2,
-          "name": "Step 2: Validate Your Feed",
-          "text": "Drop your ZIP file into GTFS Guru – it'll show you if you're missing any fields or if your coordinates are slightly off.",
+          "name": "Step 2: Validate your feed",
+          "text": "Drop your ZIP file into GTFS Guru. It reports missing fields and coordinates that are off.",
           "url": "https://gtfs.guru/#validator"
         },
         {
           "@type": "HowToStep",
           "position": 3,
-          "name": "Step 3: Host Your Feed (Recommended)",
-          "text": "While you can initially upload a ZIP file directly to the Google Transit Partner Dashboard for testing, Google ultimately needs to fetch your data from a stable URL to handle regular updates. You should eventually host your ZIP file on: • Your website (e.g., yourcompany.com/gtfs/feed."
+          "name": "Step 3: Host your feed (recommended)",
+          "text": "While you can initially upload a ZIP file directly to the Google Transit Partner Dashboard for testing, Google ultimately needs to fetch your data from a stable URL to handle regular updates. Host your ZIP file on your website, cloud storage or an open data portal, at a URL that is publicly accessible without login."
         },
         {
           "@type": "HowToStep",
           "position": 4,
-          "name": "Step 4: Register and Submit to Google",
-          "text": "If you're a new partner, you first need to fill out the Google Transit Partner participation form. For a detailed overview of the process, see the Official Google Transit Onboarding Guide. Once you're set up, go to the Google Transit Partner Dashboard and sign in with a Google account.",
+          "name": "Step 4: Register and submit to Google",
+          "text": "If you're a new partner, you first need to fill out the Google Transit Partner participation form. Once you're set up, go to the Google Transit Partner Dashboard, sign in with a Google account, and add your feed URL (or upload your ZIP).",
           "url": "https://support.google.com/transitpartners/contact/agency_participate"
         }
       ]
@@ -198,63 +198,66 @@
     </nav>
 
     <article class="faq-article">
-        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How Do I Get My Bus Routes on Google Maps?</span></nav>
+        <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="faq.html">Guides</a><span aria-hidden="true">/</span><span aria-current="page">How do I get my bus routes on Google Maps?</span></nav>
 
-        <h1>How Do I Get My Bus Routes on Google Maps?</h1>
+        <h1>How do I get my bus routes on Google Maps?</h1>
         <p class="byline">By <a href="about.html">Igor Akimov</a>, maintainer of GTFS Guru</p>
 
-        <p class="short-answer"><strong>Just create a GTFS feed for your system, validate it, host it online, and then
+        <p class="short-answer"><strong>Create a GTFS feed for your system, validate it, host it online, and then
                 submit the link through the Google Transit Partner Dashboard.</strong></p>
 
-        <p>Getting your transit routes on Google Maps is free, but requires creating data in a specific format called
-            GTFS (General Transit Feed Specification). Here's the process:</p>
+        <p>Getting your transit routes on Google Maps is free, but you need your data in a format called
+            GTFS (General Transit Feed Specification). The process has four steps:</p>
 
-        <h2>Step 1: Create Your GTFS Feed</h2>
+        <h2>Step 1: Create your GTFS feed</h2>
 
         <p>A GTFS feed is a ZIP file containing CSV files that describe your transit system:</p>
-        <p>• <strong>agency.txt</strong> – Your company name, website, timezone</p>
-        <p>• <strong>stops.txt</strong> – All stop locations with GPS coordinates</p>
-        <p>• <strong>routes.txt</strong> – Your route names and numbers</p>
-        <p>• <strong>trips.txt</strong> – Each trip a vehicle makes</p>
-        <p>• <strong>stop_times.txt</strong> – Arrival times at each stop</p>
-        <p>• <strong>calendar.txt</strong> – Which days services operate</p>
+        <ul>
+            <li><strong>agency.txt</strong>: your company name, website, timezone</li>
+            <li><strong>stops.txt</strong>: all stop locations with GPS coordinates</li>
+            <li><strong>routes.txt</strong>: your route names and numbers</li>
+            <li><strong>trips.txt</strong>: each trip a vehicle makes</li>
+            <li><strong>stop_times.txt</strong>: arrival times at each stop</li>
+            <li><strong>calendar.txt</strong>: which days services operate</li>
+        </ul>
 
         <p>You can create these files manually in spreadsheet software, use dedicated GTFS editing tools, or export from
             scheduling software that supports GTFS.</p>
 
         <p>Before you send anything to Google, check it for errors. Google runs its own validation on submission and
-            will send a feed back over the problems it considers blocking, so catching them early saves weeks of
-            back-and-forth. A clean GTFS Guru report is not a decision by Google — the two use different rule sets —
+            will send a feed back over the problems it considers blocking, so catching them early avoids rounds of
+            back-and-forth. A clean GTFS Guru report is not a decision by Google (the two use different rule sets),
             but it clears the issues both agree on.</p>
 
 
-        <h2>Step 2: Validate Your Feed</h2>
+        <h2>Step 2: Validate your feed</h2>
 
-        <p>Drop your ZIP file into <a href="https://gtfs.guru">GTFS Guru</a> – it'll show you if
-            you're missing any fields or if your coordinates are slightly off.</p>
+        <p>Drop your ZIP file into <a href="https://gtfs.guru">GTFS Guru</a>. It reports missing fields and
+            coordinates that are off.</p>
 
 
-        <h2>Step 3: Host Your Feed (Recommended)</h2>
+        <h2>Step 3: Host your feed (recommended)</h2>
 
 
         <p>While you can initially upload a ZIP file directly to the Google Transit Partner Dashboard for testing,
             Google ultimately needs to fetch your data from a stable URL to handle regular updates. You should
             eventually host your ZIP file on:</p>
-        <p>• Your website (e.g., yourcompany.com/gtfs/feed.zip)</p>
-        <p>• Cloud storage (Google Cloud, AWS S3, etc.)</p>
-        <p>• An open data portal</p>
+        <ul>
+            <li>Your website (e.g., yourcompany.com/gtfs/feed.zip)</li>
+            <li>Cloud storage (Google Cloud, AWS S3, etc.)</li>
+            <li>An open data portal</li>
+        </ul>
 
         <p>The URL must be publicly accessible without login.</p>
 
 
-        <h2>Step 4: Register and Submit to Google</h2>
+        <h2>Step 4: Register and submit to Google</h2>
 
 
         <p>If you're a new partner, you first need to fill out the <a
                 href="https://support.google.com/transitpartners/contact/agency_participate" rel="nofollow">Google
-                Transit Partner participation form</a>. For a detailed overview of the process, see the <a
-                href="https://support.google.com/transitpartners/answer/1111481" rel="nofollow">Official Google
-                Transit Onboarding Guide</a>.</p>
+                Transit Partner participation form</a>. For an overview of the process, see <a
+                href="https://support.google.com/transitpartners/answer/1111481" rel="nofollow">Google's official transit onboarding guide</a>.</p>
 
         <p>Once you're set up, go to the <a href="https://partnerdash.google.com/transit" rel="nofollow">Google Transit
                 Partner Dashboard</a> and sign in with a Google account. If your agency isn't registered yet, create a
@@ -262,43 +265,46 @@
 
 
         <p>Add your feed URL (or upload your ZIP). Google will fetch it, run validation, and show you a preview of how
-            your routes will appear. Review the preview carefully – check that stops are in the right places and
+            your routes will appear. Review the preview: check that stops are in the right places and
             schedules look correct.
         </p>
 
-        <p>Once you submit, Google's team will take a look. Review times vary, so plan for several weeks. They might reach out with
-            a few questions or ask for small corrections.</p>
+        <p>After you submit, Google reviews the feed. Review times vary, so plan for several weeks. Google may
+            come back with questions or ask for small corrections.</p>
 
-        <p>Once everything looks good and they hit the "approve" button, your routes will start showing up in Google
-            Maps within a few days.</p>
+        <p>After approval, your routes start showing up in Google Maps within a few days.</p>
 
-        <p><strong>You must have permission.</strong> You need to be the actual transit operator or have their explicit
-            "okay" to publish the data.</p>
+        <p><strong>You must have permission.</strong> You need to be the transit operator or have the operator's
+            explicit permission to publish the data.</p>
 
-        <p><strong>Accuracy is everything.</strong> Your data needs to match what's happening on the street. If your
+        <p><strong>Keep the data accurate.</strong> Your data needs to match the service on the street. If your
             schedules are outdated, Google will eventually flag or remove the feed.</p>
 
-        <p><strong>Keep it fresh.</strong> Whenever your schedules change, update your ZIP file. Google will handle the
-            re-fetching automatically.</p>
+        <p><strong>Keep it current.</strong> Whenever your schedules change, update your ZIP file. Google
+            re-fetches it automatically.</p>
 
-        <h2>How Long Does It Take?</h2>
+        <h2>How long does it take?</h2>
 
-        <p>• Creating a simple feed: 1–5 days (depending on system size)</p>
-        <p>• Google review: several weeks, depending on the feed</p>
-        <p>• Total time to go live: 3–6 weeks typically</p>
+        <ul>
+            <li>Creating a simple feed: 1–5 days (depending on system size)</li>
+            <li>Google review: several weeks, depending on the feed</li>
+            <li>Total time to go live: 3–6 weeks typically</li>
+        </ul>
 
-        <h2>Is It Free?</h2>
+        <h2>Is it free?</h2>
 
         <p>Yes. Google doesn't charge transit agencies to include their data. The only costs are your time to create and
             maintain the feed.</p>
 
-        <h2>Related Questions</h2>
-        <p>• <a href="what-is-gtfs-used-for.html">What is GTFS used for?</a></p>
-        <p>• <a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></p>
-        <p>• <a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></p>
+        <h2>Related questions</h2>
+        <ul>
+            <li><a href="what-is-gtfs-used-for.html">What is GTFS used for?</a></li>
+            <li><a href="how-to-create-gtfs-file.html">How do I create a GTFS file?</a></li>
+            <li><a href="why-is-my-gtfs-rejected.html">Why was my GTFS feed rejected?</a></li>
+        </ul>
 
         <div class="cta-box">
-            <p>Ready to submit? <a href="https://gtfs.guru">Validate your GTFS feed first</a> to avoid rejection.</p>
+            <p>Before you submit, <a href="https://gtfs.guru">validate your GTFS feed</a>.</p>
         </div>
 
     </article>
@@ -321,7 +327,7 @@
                 <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
             </div>
             <div class="footer-copy">
-                &copy; 2026 Abasis.AI. Open Source (Apache 2.0).
+                &copy; 2026 Abasis.AI. Open source (Apache 2.0).
             </div>
         </div>
     </footer>
