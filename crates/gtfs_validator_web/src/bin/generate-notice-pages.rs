@@ -435,16 +435,16 @@ fn render_notice_page(
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/" aria-current="page">Notice codes</a>
@@ -773,16 +773,16 @@ fn render_index(
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/" aria-current="page">Notice codes</a>
@@ -1564,15 +1564,15 @@ fn render_changelog_page(releases: &[Release]) -> String {
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/">Notice codes</a>
@@ -1683,16 +1683,16 @@ fn render_compatibility_page(
   <meta property="og:image" content="{BASE_URL}/og-image.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta name="theme-color" content="#07111f">
+  <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/notices/notice.css?v=2">
+  <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
   <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home">GTFS<span>.guru</span></a>
+    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
     <nav aria-label="Primary navigation">
       <a href="/#validator">Validator</a>
       <a href="/notices/">Notice codes</a>

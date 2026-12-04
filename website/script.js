@@ -2463,7 +2463,7 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 sources: {
                     basemap: {
                         type: 'raster',
-                        tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
+                        tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
                         tileSize: 256,
                         attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
                     }
@@ -2481,27 +2481,27 @@ Download the .zip and drop it here instead; validation still runs locally in you
                 id: 'notice-bounds-fill',
                 type: 'fill',
                 source: 'notice-bounds',
-                paint: { 'fill-color': '#7c3aed', 'fill-opacity': 0.2 }
+                paint: { 'fill-color': '#141414', 'fill-opacity': 0.2 }
             });
             noticeMap.addLayer({
                 id: 'notice-bounds-line',
                 type: 'line',
                 source: 'notice-bounds',
-                paint: { 'line-color': '#a78bfa', 'line-width': 3 }
+                paint: { 'line-color': '#141414', 'line-width': 3 }
             });
             noticeMap.addLayer({
                 id: 'notice-shape',
                 type: 'line',
                 source: 'notice-shape',
                 layout: { 'line-cap': 'round', 'line-join': 'round' },
-                paint: { 'line-color': '#22d3ee', 'line-width': 5, 'line-opacity': 0.95 }
+                paint: { 'line-color': '#1f5c9e', 'line-width': 5, 'line-opacity': 0.95 }
             });
             noticeMap.addLayer({
                 id: 'notice-connector',
                 type: 'line',
                 source: 'notice-connector',
                 paint: {
-                    'line-color': '#fb7185',
+                    'line-color': '#b8261b',
                     'line-width': 3,
                     'line-dasharray': [1.5, 1.5]
                 }
