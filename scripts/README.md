@@ -10,7 +10,7 @@ Utility scripts for building, testing, and deploying the GTFS Validator.
 | `build-installers.sh` | Builds platform-specific installers (DMG, MSI, DEB) using Tauri. |
 | `build-wasm.sh` | Builds ignored crate-local WASM packages and refreshes the canonical browser assets embedded from `website/`. |
 | `deploy-to-hetzner.sh` | Deploys the validator to a Hetzner server via SSH + Docker Compose. |
-| `generate_all_icons.sh` | Generates all app icons (macOS, Windows, iOS, Android) from a source PNG. |
+| `generate_all_icons.sh` | Regenerates the desktop app icon set (macOS, Windows, Linux, iOS, Android) from `website/favicon.svg` and `crates/gtfs_validator_gui/icon-src/`. |
 | `check.sh` | Pre-commit checks: cargo fmt, clippy, and tests. |
 | `check_repository_artifacts.py` | Rejects tracked build, benchmark, profiling, and generated WASM outputs. |
 
