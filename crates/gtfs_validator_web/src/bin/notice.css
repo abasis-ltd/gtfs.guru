@@ -327,7 +327,7 @@ pre code { color: var(--code-text); background: none; padding: 0; font-size: .76
 .notice-row:hover { margin: 0 -.8rem; padding: 0 .8rem; background: var(--surface); }
 .notice-row > :nth-child(2) { display: grid; min-width: 0; text-decoration: none; }
 .compat-row > a:hover strong { text-decoration: underline; }
-.notice-row code { color: var(--accent); font-size: .78rem; }
+.notice-row code { color: var(--accent); font-size: .78rem; overflow-wrap: anywhere; }
 .notice-row strong { font-size: .88rem; font-weight: 600; }
 .notice-row > span:last-child { color: var(--muted); font-family: var(--mono); font-size: .7rem; }
 #no-results { padding: 2rem 0; color: var(--muted); }
@@ -395,14 +395,16 @@ footer > div:last-child a:hover { color: var(--text); }
 .compat-note, .compat-empty { max-width: 760px; color: var(--muted); font-size: .88rem; }
 .compat-empty { padding: 1rem 1.1rem; border: 1px dashed var(--line); border-radius: 6px; }
 
-.change-list { display: grid; gap: .85rem; }
+/* Grid items default to min-width:auto, so one long unbreakable code pushed
+   every card past the viewport on phones. */
+.change-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
 .change-card {
   padding: 1.25rem 1.35rem;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
 }
-.change-card p { margin: .45rem 0 0; font-size: .9rem; }
+.change-card p { margin: .45rem 0 0; font-size: .9rem; overflow-wrap: anywhere; }
 .change-head {
   display: flex;
   flex-wrap: wrap;
@@ -411,12 +413,12 @@ footer > div:last-child a:hover { color: var(--text); }
   justify-content: space-between;
 }
 .change-id { margin: 0; font-size: .9rem; font-weight: 600; }
-.change-head code { color: var(--accent); font-size: .82rem; }
+.change-head code { color: var(--accent); font-size: .82rem; overflow-wrap: anywhere; }
 .change-badges { display: flex; flex-wrap: wrap; gap: .4rem; }
 .change-title { font-weight: 600; }
 .change-summary { color: var(--muted); }
 .change-notices { color: var(--muted); font-size: .82rem; }
-.change-notices code { color: var(--accent); font-size: .76rem; }
+.change-notices code { color: var(--accent); font-size: .76rem; overflow-wrap: anywhere; }
 .change-source { color: var(--muted); font-size: .78rem; }
 .change-source a { color: var(--accent); }
 
@@ -489,8 +491,14 @@ footer > div:last-child a:hover { color: var(--text); }
 
 @media (max-width: 560px) {
   .site-header, main, footer { width: min(100% - 28px, 1100px); }
-  .site-header nav { gap: 1rem; }
-  .site-header nav a { font-size: .78rem; }
+  /* Three or four links never fit beside the brand at phone width, and hiding
+     them one by one still overflowed on the compatibility and release-notes
+     pages. The links take their own row under the brand instead. */
+  .site-header { flex-wrap: wrap; gap: .35rem 0; padding: .85rem 0 .7rem; }
+  .site-header nav { flex-basis: 100%; flex-wrap: wrap; gap: .2rem 1.1rem; }
+  .site-header nav a,
+  .site-header nav a:first-child,
+  .site-header nav a:last-child { display: inline; font-size: .82rem; }
   .notice-hero h1, .index-intro h1 { font-size: clamp(2.25rem, 12vw, 3.4rem); }
   .fact-strip { grid-template-columns: 1fr; }
   .fact-strip div { padding-left: 0; border-right: 0; border-top: 1px solid var(--line); }
@@ -502,6 +510,21 @@ footer > div:last-child a:hover { color: var(--text); }
   .notice-row { gap: .35rem .75rem; }
   footer { display: grid; gap: 1.5rem; }
   footer > div:last-child { flex-wrap: wrap; }
+  /* Three columns left the meaning about 60px on a phone, clipped inside the
+     scroll box. Each field becomes a block: name and type on one line, the
+     meaning under them at full width. */
+  .table-wrap table, .table-wrap tbody { display: block; }
+  .table-wrap thead { display: none; }
+  .table-wrap tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .2rem 1rem;
+    padding: .75rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .table-wrap td { padding: 0; border: 0; }
+  .table-wrap td:first-child code { overflow-wrap: anywhere; }
+  .table-wrap td:nth-child(3) { grid-column: 1 / -1; color: var(--muted); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -609,9 +632,4 @@ footer > div:last-child a:hover { color: var(--text); }
 .release-body p { color: var(--muted); }
 @media (max-width: 640px) {
   .release-link { margin-left: 0; flex-basis: 100%; }
-}
-
-@media (max-width: 480px) {
-  .site-header { gap: 1rem; }
-  .site-header nav a:last-child { display: none; }
 }
