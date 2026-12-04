@@ -238,40 +238,40 @@
         below make a feed that GTFS Guru validates with no errors or warnings:</p>
 
     <h3>1. agency.txt</h3>
-    <pre><code>agency_id,agency_name,agency_url,agency_timezone
+    <pre class="code-block"><code>agency_id,agency_name,agency_url,agency_timezone
 mybus,My Bus Company,https://mybus.com,America/New_York</code></pre>
 
     <h3>2. stops.txt</h3>
-    <pre><code>stop_id,stop_name,stop_lat,stop_lon
+    <pre class="code-block"><code>stop_id,stop_name,stop_lat,stop_lon
 stop1,Main Street Station,40.7128,-74.0060
 stop2,Central Park,40.7829,-73.9654</code></pre>
 
     <h3>3. routes.txt</h3>
-    <pre><code>route_id,agency_id,route_short_name,route_long_name,route_type
+    <pre class="code-block"><code>route_id,agency_id,route_short_name,route_long_name,route_type
 route1,mybus,42,Downtown Express,3</code></pre>
     <p>(route_type 3 = bus)</p>
 
     <h3>4. trips.txt</h3>
-    <pre><code>route_id,service_id,trip_id
+    <pre class="code-block"><code>route_id,service_id,trip_id
 route1,weekday,trip1
 route1,weekday,trip2</code></pre>
 
     <h3>5. stop_times.txt</h3>
-    <pre><code>trip_id,arrival_time,departure_time,stop_id,stop_sequence
+    <pre class="code-block"><code>trip_id,arrival_time,departure_time,stop_id,stop_sequence
 trip1,08:00:00,08:00:00,stop1,1
 trip1,08:30:00,08:30:00,stop2,2
 trip2,09:00:00,09:00:00,stop1,1
 trip2,09:30:00,09:30:00,stop2,2</code></pre>
 
     <h3>6. calendar.txt</h3>
-    <pre><code>service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
+    <pre class="code-block"><code>service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
 weekday,1,1,1,1,1,0,0,20260101,20271231</code></pre>
     <p>The end date is the day your feed stops describing service. Keep it months ahead of today and extend it
         before it passes, or validators report <a href="/notices/expired_calendar/">expired_calendar</a> and apps
         drop your trips.</p>
 
     <h3>7. feed_info.txt (recommended)</h3>
-    <pre><code>feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version,feed_contact_email
+    <pre class="code-block"><code>feed_publisher_name,feed_publisher_url,feed_lang,feed_start_date,feed_end_date,feed_version,feed_contact_email
 My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</code></pre>
     <p>Not required, but consumers use it to tell who publishes the feed, which version they have and when it runs
         out. Without the dates you get <a href="/notices/missing_feed_info_date/">missing_feed_info_date</a>.</p>
@@ -291,7 +291,7 @@ My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</co
 
     <p>Put all .txt files into a ZIP archive. The files must be at the root level (not inside a folder):</p>
 
-    <pre><code>feed.zip
+    <pre class="code-block"><code>feed.zip
 ├── agency.txt
 ├── stops.txt
 ├── routes.txt
@@ -336,25 +336,27 @@ My Bus Company,https://mybus.com,en,20260101,20271231,2026-01,gtfs@mybus.com</co
   </article>
 
   <footer>
-    <div class="container footer-container">
-      <div class="footer-brand">
-        <img class="footer-logo" src="logo.png" alt="" aria-hidden="true" width="512" height="512">
-        <span class="logo-text">GTFS Guru</span>
-        <p>by Abasis.AI</p>
+      <div class="container footer-container">
+          <div class="footer-brand">
+              <img class="footer-logo" src="logo.png" alt="" aria-hidden="true" width="512" height="512">
+              <span class="logo-text">GTFS Guru</span>
+              <p>Made by <a href="https://abasis.ai">Abasis.AI</a></p>
+          </div>
+          <div class="footer-links">
+              <a href="/#faq">FAQ</a>
+              <a href="faq.html">Guides</a>
+              <a href="notices/">Notice codes</a>
+              <a href="changelog/">Release notes</a>
+              <a href="about.html">About</a>
+              <a href="contact.html">Contact</a>
+              <a href="privacy.html">Privacy</a>
+              <a href="terms.html">Terms</a>
+              <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
+          </div>
+          <div class="footer-copy">
+              &copy; 2026 Abasis.AI. Open source (Apache 2.0).
+          </div>
       </div>
-      <div class="footer-links">
-        <a href="/#faq">FAQ</a>
-        <a href="faq.html">Guides</a>
-                <a href="notices/">Notice codes</a>
-        <a href="contact.html">Contact</a>
-        <a href="privacy.html">Privacy</a>
-        <a href="terms.html">Terms</a>
-        <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-      </div>
-      <div class="footer-copy">
-        &copy; 2026 Abasis.AI. Open source (Apache 2.0).
-      </div>
-    </div>
   </footer>
 
   <script>

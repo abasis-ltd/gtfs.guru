@@ -193,41 +193,45 @@
     <h2>Comparison table</h2>
 
     <table class="comparison-table">
-      <tr>
-        <th></th>
-        <th>GTFS Static</th>
-        <th>GTFS-Realtime</th>
-      </tr>
-      <tr>
-        <td>Data type</td>
-        <td>Planned schedules</td>
-        <td>Live updates</td>
-      </tr>
-      <tr>
-        <td>File format</td>
-        <td>CSV in ZIP</td>
-        <td>Protocol Buffers</td>
-      </tr>
-      <tr>
-        <td>Update frequency</td>
-        <td>Weekly/monthly</td>
-        <td>Every 10-30 seconds</td>
-      </tr>
-      <tr>
-        <td>Required for Google Maps</td>
-        <td>Yes</td>
-        <td>No (but recommended)</td>
-      </tr>
-      <tr>
-        <td>Infrastructure needed</td>
-        <td>File hosting</td>
-        <td>GPS tracking + servers</td>
-      </tr>
-      <tr>
-        <td>Complexity</td>
-        <td>Moderate</td>
-        <td>High</td>
-      </tr>
+      <thead>
+        <tr>
+          <th scope="col">Aspect</th>
+          <th scope="col">GTFS Static</th>
+          <th scope="col">GTFS-Realtime</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row">Data type</th>
+          <td data-label="GTFS Static">Planned schedules</td>
+          <td data-label="GTFS-Realtime">Live updates</td>
+        </tr>
+        <tr>
+          <th scope="row">File format</th>
+          <td data-label="GTFS Static">CSV in ZIP</td>
+          <td data-label="GTFS-Realtime">Protocol Buffers</td>
+        </tr>
+        <tr>
+          <th scope="row">Update frequency</th>
+          <td data-label="GTFS Static">Weekly/monthly</td>
+          <td data-label="GTFS-Realtime">Every 10-30 seconds</td>
+        </tr>
+        <tr>
+          <th scope="row">Required for Google Maps</th>
+          <td data-label="GTFS Static">Yes</td>
+          <td data-label="GTFS-Realtime">No (but recommended)</td>
+        </tr>
+        <tr>
+          <th scope="row">Infrastructure needed</th>
+          <td data-label="GTFS Static">File hosting</td>
+          <td data-label="GTFS-Realtime">GPS tracking + servers</td>
+        </tr>
+        <tr>
+          <th scope="row">Complexity</th>
+          <td data-label="GTFS Static">Moderate</td>
+          <td data-label="GTFS-Realtime">High</td>
+        </tr>
+      </tbody>
     </table>
 
     <p><strong>Start with GTFS Static.</strong> This is mandatory. You can't appear in Google Maps or any other major
@@ -260,26 +264,27 @@
   </article>
 
   <footer>
-    <div class="container footer-container">
-      <div class="footer-brand">
-        <img class="footer-logo" src="logo.png" alt="" aria-hidden="true" width="512" height="512">
-        <span class="logo-text">GTFS Guru</span>
-        <p>by Abasis.AI</p>
+      <div class="container footer-container">
+          <div class="footer-brand">
+              <img class="footer-logo" src="logo.png" alt="" aria-hidden="true" width="512" height="512">
+              <span class="logo-text">GTFS Guru</span>
+              <p>Made by <a href="https://abasis.ai">Abasis.AI</a></p>
+          </div>
+          <div class="footer-links">
+              <a href="/#faq">FAQ</a>
+              <a href="faq.html">Guides</a>
+              <a href="notices/">Notice codes</a>
+              <a href="changelog/">Release notes</a>
+              <a href="about.html">About</a>
+              <a href="contact.html">Contact</a>
+              <a href="privacy.html">Privacy</a>
+              <a href="terms.html">Terms</a>
+              <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
+          </div>
+          <div class="footer-copy">
+              &copy; 2026 Abasis.AI. Open source (Apache 2.0).
+          </div>
       </div>
-      <div class="footer-links">
-        <a href="/#faq">FAQ</a>
-        <a href="faq.html">Guides</a>
-                <a href="notices/">Notice codes</a>
-        <a href="about.html">About</a>
-        <a href="contact.html">Contact</a>
-        <a href="privacy.html">Privacy</a>
-        <a href="terms.html">Terms</a>
-        <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-      </div>
-      <div class="footer-copy">
-        &copy; 2026 Abasis.AI. Open source (Apache 2.0).
-      </div>
-    </div>
   </footer>
 
   <script>

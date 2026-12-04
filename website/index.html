@@ -604,43 +604,43 @@
                 <tbody>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">MBTA Boston<br><span class="col-note">38&nbsp;MB zip, 5.4M stop_times rows</span></th>
-                        <td class="col-old">10.60s</td>
-                        <td class="col-new highlight">2.32s (4.6x faster)</td>
+                        <td class="col-old" data-label="Canonical Java validator">10.60s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">2.32s (4.6x faster)</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">OVapi Netherlands<br><span class="col-note">198&nbsp;MB zip, 16.0M stop_times rows</span></th>
-                        <td class="col-old">65.18s</td>
-                        <td class="col-new highlight">9.75s (6.7x faster)</td>
+                        <td class="col-old" data-label="Canonical Java validator">65.18s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">9.75s (6.7x faster)</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Small feed<br><span class="col-note">295-case test corpus, median 1.6&nbsp;KB</span></th>
-                        <td class="col-old">1.274s</td>
-                        <td class="col-new highlight">0.016s (88x faster, median)</td>
+                        <td class="col-old" data-label="Canonical Java validator">1.274s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">0.016s (88x faster, median)</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Memory use<br><span class="col-note">peak, OVapi NL run</span></th>
-                        <td class="col-old">~1.5GB RAM</td>
-                        <td class="col-new highlight">~150MB RAM</td>
+                        <td class="col-old" data-label="Canonical Java validator">~1.5GB RAM</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">~150MB RAM</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Rule set</th>
-                        <td class="col-old">Canonical reference</td>
-                        <td class="col-new">Closely compatible, <a href="compatibility/">not identical</a></td>
+                        <td class="col-old" data-label="Canonical Java validator">Canonical reference</td>
+                        <td class="col-new" data-label="GTFS Guru (Rust)">Closely compatible, <a href="compatibility/">not identical</a></td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Where it runs</th>
-                        <td class="col-old">JVM: CLI, desktop, hosted service</td>
-                        <td class="col-new highlight">Browser, desktop, CLI, Python, CI</td>
+                        <td class="col-old" data-label="Canonical Java validator">JVM: CLI, desktop, hosted service</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">Browser, desktop, CLI, Python, CI</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Python support</th>
-                        <td class="col-old">Wrapper only</td>
-                        <td class="col-new highlight">Native (<code>pip install</code>)</td>
+                        <td class="col-old" data-label="Canonical Java validator">Wrapper only</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">Native (<code>pip install</code>)</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">CI output</th>
-                        <td class="col-old">JSON / HTML reports</td>
-                        <td class="col-new highlight">SARIF, JSON, HTML + GitHub Action</td>
+                        <td class="col-old" data-label="Canonical Java validator">JSON / HTML reports</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">SARIF, JSON, HTML + GitHub Action</td>
                     </tr>
                 </tbody>
             </table>

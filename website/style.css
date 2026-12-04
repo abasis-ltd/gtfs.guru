@@ -1048,8 +1048,10 @@ h1 {
 
 @media (max-width: 768px) {
 
-    /* One card per row: the header cells stop carrying meaning once the
-       columns stack, so each cell repeats on its own line instead. */
+    /* One block per row. The column headers vanish once the cells stack, so
+       each value carries its column name from data-label; before that the
+       phone layout was a centred column of bare values with no way to tell
+       which validator, or which format, a number belonged to. */
     .comparison-table,
     .comparison-table tbody,
     .comparison-table tr,
@@ -1064,9 +1066,8 @@ h1 {
     }
 
     .comparison-table tbody tr {
-        padding: 1.5rem 2rem;
+        padding: 1rem 1.25rem;
         border-bottom: 1px solid var(--border);
-        text-align: center;
     }
 
     .comparison-table tbody tr:last-child {
@@ -1075,14 +1076,33 @@ h1 {
 
     .comparison-table th,
     .comparison-table td {
-        padding: 0.25rem 0;
+        padding: 0;
         border-bottom: none;
-        text-align: center;
+        text-align: left;
     }
 
-    .col-feature {
-        color: var(--accent-primary);
-        margin-bottom: 0.25rem;
+    .comparison-table tbody th {
+        margin-bottom: 0.4rem;
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+
+    /* The label floats; the value stays ordinary inline text. A flex cell
+       would turn every text run, link and <code> in the value into its own
+       column ("Native ( pip install )"). */
+    .comparison-table td {
+        display: flow-root;
+        padding: 0.15rem 0;
+        text-align: right;
+    }
+
+    .comparison-table td::before {
+        content: attr(data-label);
+        float: left;
+        margin-right: 1rem;
+        color: var(--text-secondary);
+        font-weight: 400;
+        text-align: left;
     }
 }
 
@@ -1381,31 +1401,61 @@ pre {
    survive 16px -- blown up in the footer it read as a different, cruder logo
    than the network mark in the nav. Same asset as the nav now, sized here. */
 .footer-logo {
-    display: block;
-    /* The mark is a thin-line network drawing; below roughly 56px its nodes
-       collapse into noise, which is why a separate simplified glyph exists for
-       the favicon. The footer has the room, so it gets the real mark at a size
-       that actually reads. */
-    width: 64px;
-    height: 64px;
-    margin-bottom: 0.75rem;
+    grid-row: span 2;
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
 }
 
 footer {
-    padding: 4rem 0 2rem;
+    padding: 3.5rem 0 2rem;
     background: var(--bg-elevated);
     border-top: 1px solid var(--border);
 }
 
+/* Three regions, not one flex row. The brand, nine links and the copyright
+   used to share a single row, so each was squeezed to its min-content width:
+   "Made by Abasis.AI", "Notice codes" and the copyright all broke across two
+   lines and the copyright ran into the GitHub link. Brand and links now share
+   the top row, the copyright gets its own row under a rule. */
 .footer-container {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 2rem 4rem;
+}
+
+.footer-brand {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    align-items: center;
+    column-gap: 0.875rem;
+    row-gap: 0.125rem;
+}
+
+.footer-brand .logo-text {
+    font-size: 1.25rem;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.footer-brand p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
 }
 
 .footer-links {
     display: flex;
-    gap: 2rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.75rem 1.75rem;
+}
+
+.footer-links a {
+    white-space: nowrap;
 }
 
 .footer-links a:hover {
@@ -1413,8 +1463,10 @@ footer {
 }
 
 .footer-copy {
-    font-size: 0.9rem;
-    
+    grid-column: 1 / -1;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.875rem;
     color: var(--text-secondary);
 }
 
@@ -1494,16 +1546,21 @@ footer {
     .hero-container,
     .features-grid,
     .agency-content,
-    .tech-grid,
-    .footer-container {
+    .tech-grid {
         grid-template-columns: 1fr;
         flex-direction: column;
         gap: 3rem;
     }
 
     .footer-container {
-        align-items: flex-start;
+        grid-template-columns: 1fr;
+        align-items: start;
         gap: 2rem;
+    }
+
+    .footer-links {
+        justify-content: flex-start;
+        gap: 0.75rem 1.25rem;
     }
 
     /* .nav-links: see the consolidated mobile nav block at the end of this file */
@@ -1523,10 +1580,6 @@ footer {
 
     .report-preview {
         text-align: left;
-    }
-
-    .footer-container {
-        gap: 2rem;
     }
 }
 
@@ -2473,7 +2526,9 @@ footer {
 
     /* "Validate a feed" only scrolls to the card directly below it here, so
        on a phone it costs a full row and buys nothing. The example and the
-       download stay, side by side. */
+       download stay, side by side. Both get the same outlined box: a bordered
+       button next to a bare ghost one read as unrelated, and "Download desktop
+       app" broke over two lines while "Try an example" sat on one. */
     .hero-actions .btn-primary {
         display: none;
     }
@@ -2485,9 +2540,16 @@ footer {
     .hero-actions .btn-lg {
         flex: 1 1 0;
         width: auto;
-        padding-left: 0.75rem;
-        padding-right: 0.75rem;
+        min-height: 48px;
+        padding: 0.6rem 0.75rem;
         font-size: 0.92rem;
+        line-height: 1.25;
+        text-align: center;
+    }
+
+    .hero-actions .btn-ghost {
+        border-color: var(--border);
+        color: var(--text-primary);
     }
 
     .upload-state {
@@ -3291,4 +3353,16 @@ input:focus-visible,
     font-size: 0.95rem;
     margin-bottom: 0;
     line-height: 1.5;
+}
+
+/* Notice codes and function calls are single unbreakable words, some over 50
+   characters, so on a phone a paragraph containing one ran past the viewport
+   and the whole page scrolled sideways. break-word (not anywhere) only splits
+   a word that would otherwise overflow, and leaves flex min-content sizing of
+   nav and button rows alone. */
+main p,
+main li,
+article p,
+article li {
+    overflow-wrap: break-word;
 }

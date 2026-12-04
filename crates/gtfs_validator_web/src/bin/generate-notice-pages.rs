@@ -49,6 +49,85 @@ const SCORECARD_GUIDES: &[&str] = &[
     "unused_shape",
 ];
 
+/// Which documentation page a generated page is, for the nav's current marker.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SitePage {
+    Notices,
+    Compatibility,
+    Changelog,
+}
+
+/// The site navigation bar, the same markup as the hand-written pages
+/// (`website/index.html` and the guides) so a reader moving from a guide to a
+/// notice page stays on one site. Styled by the chrome block in `notice.css`;
+/// the mobile menu is driven by `/nav.js`.
+fn site_header(current: SitePage) -> String {
+    let mark = |page: SitePage| {
+        if page == current {
+            r#" aria-current="page""#
+        } else {
+            ""
+        }
+    };
+    format!(
+        r##"  <nav class="glass-nav" aria-label="Primary navigation">
+    <div class="nav-container">
+      <a href="/" class="logo"><img src="/logo.png" alt="" width="32" height="32"><span class="logo-text">GTFS Guru</span></a>
+      <div class="nav-links" id="nav-links">
+        <a href="/#validator">Validator</a>
+        <a href="/faq.html">Guides</a>
+        <details class="nav-dropdown current">
+          <summary>Documentation</summary>
+          <div class="nav-dropdown-panel">
+            <a href="/notices/"{notices}>Notice codes</a>
+            <a href="/compatibility/"{compatibility}>Compatibility</a>
+            <a href="/changelog/"{changelog}>Release notes</a>
+            <a href="/#faq">FAQ</a>
+          </div>
+        </details>
+        <a href="/#developers">Developers</a>
+        <a href="/contact.html">Contact</a>
+        <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
+        <a href="/#validator" class="nav-mobile-cta">Validate a feed</a>
+      </div>
+      <div class="nav-actions">
+        <a href="/#validator" class="btn btn-primary">Validate a feed</a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links" data-static-icons>
+          <svg class="icon-open" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          <svg class="icon-close" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </div>
+  </nav>"##,
+        notices = mark(SitePage::Notices),
+        compatibility = mark(SitePage::Compatibility),
+        changelog = mark(SitePage::Changelog),
+    )
+}
+
+/// The site footer, the same markup as the hand-written pages.
+const SITE_FOOTER: &str = r#"  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-brand">
+        <img class="footer-logo" src="/logo.png" alt="" aria-hidden="true" width="512" height="512">
+        <span class="logo-text">GTFS Guru</span>
+        <p>Made by <a href="https://abasis.ai">Abasis.AI</a></p>
+      </div>
+      <div class="footer-links">
+        <a href="/#faq">FAQ</a>
+        <a href="/faq.html">Guides</a>
+        <a href="/notices/">Notice codes</a>
+        <a href="/changelog/">Release notes</a>
+        <a href="/about.html">About</a>
+        <a href="/contact.html">Contact</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/terms.html">Terms</a>
+        <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
+      </div>
+      <div class="footer-copy">&copy; 2026 Abasis.AI. Open source (Apache 2.0).</div>
+    </div>
+  </footer>"#;
+
 const NOTICE_CSS: &str = include_str!("notice.css");
 const NOTICE_JS: &str = include_str!("notice.js");
 
@@ -321,6 +400,8 @@ fn render_notice_page(
     related: &[String],
     guides: &BTreeMap<String, NoticeGuide>,
 ) -> String {
+    let header_html = site_header(SitePage::Notices);
+    let footer_html = SITE_FOOTER;
     let display_summary = guide.title.replace('`', "");
     let description = &guide.meaning;
     let canonical = format!("{BASE_URL}/notices/{}/", schema.code);
@@ -440,18 +521,11 @@ fn render_notice_page(
   <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{}</script>
   <script src="/notices/notice.js" defer></script>
+  <script src="/nav.js" defer></script>
 </head>
 <body>
 {}
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
-    <nav aria-label="Primary navigation">
-      <a href="/#validator">Validator</a>
-      <a href="/notices/" aria-current="page">Notice codes</a>
-      <a href="/compatibility/">Compatibility</a>
-      <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-    </nav>
-  </header>
+{header_html}
   <main>
     <div class="breadcrumbs" aria-label="Breadcrumb">
       <a href="/">Home</a><span>/</span><a href="/notices/">Notice codes</a><span>/</span><span>{}</span>
@@ -679,19 +753,16 @@ fn render_notice_page(
     }
     out.push_str("          </div>\n");
     out.push_str(&related_guides(&schema.code, files));
-    out.push_str(
+    out.push_str(&format!(
         r#"        </section>
       </article>
     </div>
   </main>
-  <footer>
-    <div><a class="brand" href="/">GTFS<span>.guru</span></a><p>Fast, private GTFS validation.</p></div>
-    <div><a href="/notices/">All notice codes</a><a href="/#validator">Validate a feed</a><a href="https://github.com/abasis-ltd/gtfs.guru">Source code</a><a href="/about.html">About</a></div>
-  </footer>
+{footer_html}
 </body>
 </html>
-"#,
-    );
+"#
+    ));
     out
 }
 
@@ -699,6 +770,8 @@ fn render_index(
     schemas: &BTreeMap<String, NoticeSchema>,
     guides: &BTreeMap<String, NoticeGuide>,
 ) -> String {
+    let header_html = site_header(SitePage::Notices);
+    let footer_html = SITE_FOOTER;
     let description = format!(
         "Browse {} GTFS validation notice codes with severity, affected files, report fields, repair guidance, and specification references.",
         schemas.len()
@@ -778,18 +851,11 @@ fn render_index(
   <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
+  <script src="/nav.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
-    <nav aria-label="Primary navigation">
-      <a href="/#validator">Validator</a>
-      <a href="/notices/" aria-current="page">Notice codes</a>
-      <a href="/compatibility/">Compatibility</a>
-      <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-    </nav>
-  </header>
+{header_html}
   <main class="notice-index">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Notice codes</span></div>
     <section class="index-intro">
@@ -811,10 +877,7 @@ fn render_index(
       <p id="no-results" hidden>No notice codes match this search.</p>
     </section>
   </main>
-  <footer>
-    <div><a class="brand" href="/">GTFS<span>.guru</span></a><p>Fast, private GTFS validation.</p></div>
-    <div><a href="/#validator">Validate a feed</a><a href="https://github.com/abasis-ltd/gtfs.guru">Source code</a><a href="/about.html">About</a></div>
-  </footer>
+{footer_html}
 </body>
 </html>
 "##,
@@ -1477,6 +1540,8 @@ fn release_anchor(version: &str) -> String {
 }
 
 fn render_changelog_page(releases: &[Release]) -> String {
+    let header_html = site_header(SitePage::Changelog);
+    let footer_html = SITE_FOOTER;
     let latest = &releases[0];
     let description = format!(
         "What changed in each GTFS Guru release: new validation rules, behaviour changes and \
@@ -1568,19 +1633,11 @@ fn render_changelog_page(releases: &[Release]) -> String {
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
   <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
+  <script src="/nav.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
-    <nav aria-label="Primary navigation">
-      <a href="/#validator">Validator</a>
-      <a href="/notices/">Notice codes</a>
-      <a href="/compatibility/">Compatibility</a>
-      <a href="/changelog/" aria-current="page">Release notes</a>
-      <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-    </nav>
-  </header>
+{header_html}
   <main class="compat">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Release notes</span></div>
     <section class="index-intro">
@@ -1600,10 +1657,7 @@ fn render_changelog_page(releases: &[Release]) -> String {
          through the <a href="https://github.com/abasis-ltd/gtfs.guru/releases.atom">GitHub releases feed</a>.</p>
     </section>
   </main>
-  <footer>
-    <div><a class="brand" href="/">GTFS<span>.guru</span></a><p>Fast, private GTFS validation.</p></div>
-    <div><a href="/#validator">Validate a feed</a><a href="/notices/">Notice codes</a><a href="https://github.com/abasis-ltd/gtfs.guru">Source code</a><a href="/about.html">About</a></div>
-  </footer>
+{footer_html}
 </body>
 </html>
 "##,
@@ -1619,6 +1673,8 @@ fn render_compatibility_page(
     baseline: &SpecBaseline,
     changes: &SpecChanges,
 ) -> String {
+    let header_html = site_header(SitePage::Compatibility);
+    let footer_html = SITE_FOOTER;
     let spec = &baseline.spec_revision;
     let canonical = &baseline.canonical_baseline;
     let spec_short = &spec.commit[..8.min(spec.commit.len())];
@@ -1688,19 +1744,11 @@ fn render_compatibility_page(
   <link rel="stylesheet" href="/notices/notice.css?v=3">
   <script type="application/ld+json">{json_ld}</script>
   <script src="/notices/notice.js" defer></script>
+  <script src="/nav.js" defer></script>
 </head>
 <body>
 {GENERATED_MARKER}
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="GTFS Guru home"><img src="/favicon.svg" alt="" width="26" height="26">GTFS<span>.guru</span></a>
-    <nav aria-label="Primary navigation">
-      <a href="/#validator">Validator</a>
-      <a href="/notices/">Notice codes</a>
-      <a href="/compatibility/" aria-current="page">Compatibility</a>
-      <a href="/changelog/">Release notes</a>
-      <a href="https://github.com/abasis-ltd/gtfs.guru">GitHub</a>
-    </nav>
-  </header>
+{header_html}
   <main class="compat">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Compatibility</span></div>
     <section class="index-intro">
@@ -1815,10 +1863,7 @@ fn render_compatibility_page(
          <a href="{MOBILITYDATA_RULES_URL}">its published rule list</a>.</p>
     </section>
   </main>
-  <footer>
-    <div><a class="brand" href="/">GTFS<span>.guru</span></a><p>Fast, private GTFS validation.</p></div>
-    <div><a href="/#validator">Validate a feed</a><a href="/notices/">Notice codes</a><a href="https://github.com/abasis-ltd/gtfs.guru">Source code</a><a href="/about.html">About</a></div>
-  </footer>
+{footer_html}
 </body>
 </html>
 "##,
