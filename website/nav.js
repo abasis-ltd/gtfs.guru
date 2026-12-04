@@ -10,6 +10,10 @@
         links.classList.toggle('open', open);
         toggle.setAttribute('aria-expanded', String(open));
         toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+        // Generated pages (notices, changelog, compatibility) do not load
+        // Lucide; their button carries both icons inline and CSS shows the
+        // right one from aria-expanded.
+        if (toggle.hasAttribute('data-static-icons')) return;
         toggle.innerHTML = `<i data-lucide="${open ? 'x' : 'menu'}"></i>`;
         if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
     };
