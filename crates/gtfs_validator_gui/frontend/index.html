@@ -8,6 +8,49 @@
     <link rel="stylesheet" href="./vendor/leaflet.css">
     <script src="./vendor/leaflet.js"></script>
     <style>
+        /* IBM Plex Sans and Plex Mono, bundled latin subsets (OFL, see
+           vendor/fonts/OFL-IBM-Plex.txt). The same files the website serves;
+           the app runs offline, so nothing is fetched from a network. */
+        @font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400; font-display: block; src: url('./vendor/fonts/plex-sans-latin-400.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 500; font-display: block; src: url('./vendor/fonts/plex-sans-latin-500.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 600; font-display: block; src: url('./vendor/fonts/plex-sans-latin-600.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 700; font-display: block; src: url('./vendor/fonts/plex-sans-latin-700.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400; font-display: block; src: url('./vendor/fonts/plex-mono-latin-400.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 500; font-display: block; src: url('./vendor/fonts/plex-mono-latin-500.woff2') format('woff2'); }
+
+        :root {
+            /* Transit signage, the same tokens as website/style.css: warm
+               paper, black ink, and one signal yellow that is only ever a
+               fill (primary action, selected file, progress), never text.
+               Severity colours are darkened to read on paper. */
+            --paper: #f2efe6;
+            --paper-deep: #e9e5da;
+            --surface: #fbfaf7;
+            --line: #d3cdbf;
+            --ink: #141414;
+            --muted: #57524a;
+
+            --signal: #f6c300;
+            --signal-hover: #e3b300;
+            --signal-tint: rgba(246, 195, 0, 0.18);
+            --ink-tint: rgba(20, 20, 20, 0.06);
+
+            --panel: #1b1a17;
+            --panel-text: #ede9df;
+
+            --success: #1d7a3a;
+            --error: #b8261b;
+            --error-tint: rgba(184, 38, 27, 0.08);
+            --warning: #9a6200;
+            --info: #1f5c9e;
+
+            --radius-sm: 4px;
+            --radius-md: 6px;
+
+            --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+            --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+        }
+
         * {
             margin: 0;
             padding: 0;
@@ -15,58 +58,75 @@
         }
 
         html {
-            scrollbar-color: #768da4 #edf2f7;
+            scrollbar-color: var(--muted) var(--paper-deep);
             scrollbar-width: thin;
         }
 
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #f4f7fa;
-            color: #172539;
-            line-height: 1.5;
-        }
-
-        .container {
             display: flex;
             flex-direction: column;
             min-height: 100vh;
-            max-width: 740px;
-            margin: 0 auto;
-            padding: clamp(1rem, 4vh, 1.75rem) clamp(1rem, 4vw, 2rem) 0.75rem;
+            font-family: var(--font-body);
+            background: var(--paper);
+            color: var(--ink);
+            line-height: 1.5;
         }
 
+        ::selection {
+            background: var(--signal);
+            color: var(--ink);
+        }
+
+        /* The sign above the platform: paper, the mark, one ink rule. */
         .app-header {
+            border-bottom: 2px solid var(--ink);
+        }
+
+        .app-header-inner {
             display: flex;
             align-items: center;
             gap: 0.6rem;
-            margin-bottom: 1rem;
+            max-width: 740px;
+            margin: 0 auto;
+            padding: 0.65rem clamp(1rem, 4vw, 2rem);
         }
 
-        .app-header img {
-            width: 40px;
-            height: 40px;
+        .app-mark {
+            width: 32px;
+            height: 32px;
             flex: 0 0 auto;
         }
 
         .app-header h1 {
             font-size: 1.25rem;
             font-weight: 700;
-            line-height: 1.25;
+            letter-spacing: -0.02em;
+            line-height: 1.15;
         }
 
         .version {
             margin-left: auto;
-            font-size: 0.8rem;
-            color: #52647b;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: var(--muted);
+        }
+
+        .container {
+            display: flex;
+            flex: 1;
+            flex-direction: column;
+            width: 100%;
+            max-width: 740px;
+            margin: 0 auto;
+            padding: clamp(0.9rem, 3.5vh, 1.5rem) clamp(1rem, 4vw, 2rem) 0.75rem;
         }
 
         .card {
-            background: #fff;
-            border: 1px solid #dce5ee;
-            border-radius: 14px;
+            background: var(--surface);
+            border: 2px solid var(--ink);
+            border-radius: var(--radius-md);
             padding: clamp(0.9rem, 3vw, 1.4rem);
             margin-bottom: 1rem;
-            box-shadow: 0 2px 5px rgba(24, 45, 70, 0.04);
         }
 
         .form-group {
@@ -77,7 +137,7 @@
             display: block;
             font-size: 0.875rem;
             font-weight: 600;
-            color: #374151;
+            color: var(--ink);
             margin-bottom: 0.35rem;
         }
 
@@ -88,27 +148,32 @@
             gap: 0.75rem;
             width: 100%;
             min-width: 0;
-            border: 1px dashed #aabfd1;
-            border-radius: 10px;
+            border: 2px dashed var(--ink);
+            border-radius: var(--radius-md);
             padding: 0.8rem;
             text-align: left;
             cursor: pointer;
             font: inherit;
             color: inherit;
-            background: #f6f9fc;
+            background: transparent;
+            transition: background-color 0.15s ease;
+        }
+
+        /* A chosen file closes the dashes into a solid frame. */
+        .drop-zone.has-file,
+        .diff-source.has-file {
+            border-style: solid;
+            background: var(--paper);
         }
 
         .drop-zone:hover,
-        .drop-zone.dragover,
         .diff-source:hover {
-            border-color: #176ab2;
-            background: #edf6ff;
+            background: var(--ink-tint);
         }
 
-        .drop-zone.has-file,
-        .diff-source.has-file {
-            border-color: #69a58a;
-            background: #f1faf5;
+        .drop-zone.dragover {
+            border-style: solid;
+            background: var(--signal-tint);
         }
 
         .icon {
@@ -127,9 +192,10 @@
             place-items: center;
             flex: 0 0 2.25rem;
             height: 2.25rem;
-            border-radius: 8px;
-            background: #e5eff9;
-            color: #1763a3;
+            border: 1px solid transparent;
+            border-radius: var(--radius-sm);
+            background: var(--ink-tint);
+            color: var(--ink);
         }
 
         .source-icon .icon {
@@ -138,8 +204,8 @@
         }
 
         .has-file .source-icon {
-            background: #dcefe4;
-            color: #246749;
+            border-color: var(--ink);
+            background: var(--signal);
         }
 
         .source-copy {
@@ -156,7 +222,7 @@
         }
 
         .source-hint {
-            color: #52647b;
+            color: var(--muted);
             font-size: 0.8rem;
         }
 
@@ -164,19 +230,25 @@
             width: 100%;
             min-height: 2.5rem;
             padding: 0.55rem 0.75rem;
-            background: #fff;
-            border: 1px solid #cbd6e2;
-            border-radius: 8px;
+            background: var(--surface);
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
             font: inherit;
             font-size: 0.9rem;
             color: inherit;
         }
 
+        .select-input::placeholder {
+            color: var(--muted);
+            opacity: 0.9;
+        }
+
         select.select-input {
             cursor: pointer;
             appearance: none;
+            -webkit-appearance: none;
             padding-right: 2rem;
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352647b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23141414' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
             background-repeat: no-repeat;
             background-position: right 0.75rem center;
         }
@@ -211,46 +283,46 @@
             font: inherit;
             font-size: 0.875rem;
             font-weight: 600;
-            border: 1px solid transparent;
-            border-radius: 8px;
+            color: var(--ink);
+            background: transparent;
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
             cursor: pointer;
             text-decoration: none;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 0.5rem;
+            transition: background-color 0.15s ease;
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(1px);
         }
 
         :where(button, input, select, summary, a, [tabindex]):focus-visible {
-            outline: 2px solid #176ab2;
+            outline: 2px solid var(--ink);
             outline-offset: 2px;
         }
 
         .btn-primary {
-            background: #1763a3;
-            color: #fff;
+            background: var(--signal);
         }
 
         .btn-primary:hover:not(:disabled) {
-            background: #124f85;
+            background: var(--signal-hover);
         }
 
-        .btn-primary:disabled {
-            background: #edf2f7;
-            border-color: #e0e8f0;
-            color: #52647b;
+        .btn-secondary:hover:not(:disabled) {
+            background: var(--ink-tint);
+        }
+
+        /* Greyed out by colour, not by opacity, so the label stays readable. */
+        .btn:disabled {
+            background: var(--paper-deep);
+            border-color: var(--line);
+            color: var(--muted);
             cursor: not-allowed;
-        }
-
-        .btn-secondary {
-            background: #fff;
-            border: 1px solid #d1d5db;
-            color: #374151;
-        }
-
-        .btn-secondary:hover {
-            background: #f9fafb;
-            border-color: #9ca3af;
         }
 
         .progress-section {
@@ -264,15 +336,14 @@
         .progress-header {
             display: flex;
             justify-content: space-between;
-            align-items: center;
+            align-items: baseline;
             gap: 0.75rem;
             margin-bottom: 0.75rem;
         }
 
         .progress-title {
             flex: 0 0 auto;
-            font-weight: 500;
-            color: #374151;
+            font-weight: 600;
         }
 
         .progress-status {
@@ -280,22 +351,26 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            font-size: 0.875rem;
-            color: #1763a3;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--muted);
             text-align: right;
         }
 
         .progress-bar {
-            height: 8px;
-            background: #e2e8f0;
-            border-radius: 4px;
+            height: 12px;
+            background: var(--paper);
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
             overflow: hidden;
         }
 
         .progress-fill {
             height: 100%;
-            background: #1763a3;
-            border-radius: 4px;
+            background: var(--signal);
+            /* An ink edge on the leading side; a shadow, not a border, so an
+               empty bar draws nothing at all. */
+            box-shadow: 1px 0 0 var(--ink);
             transition: width 0.3s ease;
             animation: pulse 1.5s ease-in-out infinite;
         }
@@ -329,17 +404,26 @@
             margin-bottom: 1rem;
         }
 
+        /* The heading stays ink; only the status icon carries the verdict. */
         .results-title {
             display: flex;
             align-items: center;
-            gap: 0.45rem;
-            font-size: 1.1rem;
-            font-weight: 600;
-            color: #246749;
+            gap: 0.5rem;
+            font-size: 1.15rem;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            line-height: 1.25;
         }
 
-        .results-title.has-errors {
-            color: #9a4210;
+        .results-title .icon {
+            width: 1.3rem;
+            height: 1.3rem;
+            stroke-width: 2;
+            color: var(--success);
+        }
+
+        .results-title.has-errors .icon {
+            color: var(--error);
         }
 
         .results-title .status-warning,
@@ -352,48 +436,60 @@
         }
 
         .results-time {
-            color: #64748b;
-            font-size: 0.875rem;
+            font-family: var(--font-mono);
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+
+        /* Count tiles read as one board divided by ink rules: the grid's own
+           background shows through a 1px gap, so the rules stay right at any
+           column count. */
+        .results-grid,
+        .diff-headline,
+        .diff-metrics {
+            display: grid;
+            gap: 1px;
+            background: var(--ink);
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
+            overflow: hidden;
         }
 
         .results-grid {
-            display: grid;
             grid-template-columns: repeat(3, 1fr);
-            gap: 0.75rem;
             margin-bottom: 1rem;
         }
 
-        .result-card {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            padding: 0.75rem;
-            text-align: center;
+        .result-card,
+        .diff-headline > div,
+        .diff-metric {
+            background: var(--paper);
+            padding: 0.6rem 0.85rem 0.65rem;
         }
 
         .result-count {
-            font-size: 1.65rem;
-            font-weight: 700;
+            font-family: var(--font-mono);
+            font-size: 1.9rem;
+            font-weight: 500;
+            line-height: 1.2;
             font-variant-numeric: tabular-nums;
         }
 
         .result-count.errors {
-            color: #dc2626;
+            color: var(--error);
         }
 
         .result-count.warnings {
-            color: #d97706;
+            color: var(--warning);
         }
 
         .result-count.infos {
-            color: #2563eb;
+            color: var(--info);
         }
 
         .result-label {
-            color: #64748b;
+            color: var(--muted);
             font-size: 0.8rem;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
             font-weight: 500;
         }
 
@@ -410,31 +506,42 @@
             flex: 1;
             min-height: 2.5rem;
             padding: 0.55rem 0.75rem;
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            color: #374151;
+            background: transparent;
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
+            color: var(--ink);
             text-decoration: none;
             text-align: center;
             font: inherit;
             font-size: 0.85rem;
             font-weight: 600;
             cursor: pointer;
+            transition: background-color 0.15s ease;
         }
 
         .report-link:hover {
-            background: #f1f5f9;
-            border-color: #cbd5e1;
+            background: var(--ink-tint);
+        }
+
+        /* The HTML report is where the findings are, so it is the one signal
+           action on the results screen. */
+        #htmlReportBtn {
+            background: var(--signal);
+        }
+
+        #htmlReportBtn:hover {
+            background: var(--signal-hover);
         }
 
         .error-message {
             display: none;
-            background: #fef2f2;
-            border: 1px solid #fecaca;
-            border-radius: 8px;
-            padding: 0.75rem 1rem;
-            color: #dc2626;
+            background: var(--error-tint);
+            border: 1px solid var(--error);
+            border-radius: var(--radius-sm);
+            padding: 0.7rem 0.9rem;
+            color: var(--error);
             font-size: 0.9rem;
+            font-weight: 500;
             margin-top: 1rem;
             overflow-wrap: anywhere;
         }
@@ -446,13 +553,14 @@
         footer {
             margin-top: auto;
             padding: 0.25rem 0;
-            color: #52647b;
+            color: var(--muted);
             font-size: 0.8rem;
         }
 
         footer a {
-            color: #1763a3;
-            text-underline-offset: 0.14em;
+            color: var(--ink);
+            text-decoration-thickness: 1px;
+            text-underline-offset: 3px;
         }
 
         @media (max-width: 480px) {
@@ -486,7 +594,6 @@
         .map-section h3 {
             font-size: 0.95rem;
             font-weight: 600;
-            color: #374151;
             margin-bottom: 0.75rem;
             display: flex;
             align-items: center;
@@ -495,8 +602,8 @@
 
         #error-map {
             height: 300px;
-            border-radius: 8px;
-            border: 1px solid #e2e8f0;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--ink);
         }
 
         .map-legend {
@@ -504,13 +611,13 @@
             gap: 1rem;
             margin-top: 0.5rem;
             font-size: 0.75rem;
-            color: #64748b;
+            color: var(--muted);
         }
 
         .legend-item {
             display: flex;
             align-items: center;
-            gap: 0.25rem;
+            gap: 0.35rem;
         }
 
         .legend-dot {
@@ -520,11 +627,84 @@
         }
 
         .legend-dot.stop {
-            background: #e74c3c;
+            background: var(--error);
         }
 
         .legend-dot.match {
-            background: #3498db;
+            background: var(--info);
+        }
+
+        /* Leaflet ships its own typeface, link blue, drop shadows and white
+           panels. vendor/leaflet.css is left as released; these rules put its
+           controls and popups on the same paper and ink as the rest. */
+        .leaflet-container {
+            font-family: var(--font-body);
+            background: var(--paper-deep);
+        }
+
+        .leaflet-container a {
+            color: var(--ink);
+        }
+
+        .leaflet-bar,
+        .leaflet-touch .leaflet-bar {
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
+            box-shadow: none;
+        }
+
+        .leaflet-bar a,
+        .leaflet-bar a.leaflet-disabled {
+            background-color: var(--surface);
+            border-bottom-color: var(--line);
+            color: var(--ink);
+        }
+
+        .leaflet-bar a:hover,
+        .leaflet-bar a:focus {
+            background-color: var(--paper-deep);
+        }
+
+        .leaflet-bar a.leaflet-disabled {
+            color: var(--muted);
+        }
+
+        .leaflet-popup-content-wrapper,
+        .leaflet-popup-tip {
+            background: var(--surface);
+            color: var(--ink);
+            border: 1px solid var(--ink);
+            box-shadow: none;
+        }
+
+        .leaflet-popup-content-wrapper {
+            border-radius: var(--radius-sm);
+        }
+
+        .leaflet-container a.leaflet-popup-close-button,
+        .leaflet-container a.leaflet-popup-close-button:hover {
+            color: var(--muted);
+        }
+
+        .leaflet-container .leaflet-control-attribution {
+            background: rgba(251, 250, 247, 0.85);
+            color: var(--muted);
+        }
+
+        .map-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            border: 2px solid var(--surface);
+            box-sizing: content-box;
+        }
+
+        .map-dot.stop {
+            background: var(--error);
+        }
+
+        .map-dot.match {
+            background: var(--info);
         }
 
         .btn-small {
@@ -533,19 +713,25 @@
             font-size: 0.8rem;
         }
 
+        /* The one dark panel, in the logo's colours: ink ground, signal
+           button. An update is news, not a warning. */
         .update-banner {
             display: flex;
             align-items: center;
             justify-content: space-between;
             flex-wrap: wrap;
             gap: 0.75rem;
-            background: #fff7ed;
-            border: 1px solid #fdba74;
-            color: #9a3412;
-            border-radius: 10px;
-            padding: 0.5rem 0.75rem;
-            margin-bottom: 0.75rem;
+            background: var(--panel);
+            color: var(--panel-text);
+            border-radius: var(--radius-sm);
+            padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+            margin-bottom: 0.9rem;
             font-size: 0.85rem;
+            font-weight: 500;
+        }
+
+        .update-banner .btn:focus-visible {
+            outline-color: var(--signal);
         }
 
         .update-banner.hidden {
@@ -556,33 +742,53 @@
             display: none !important;
         }
 
+        /* Two halves of one frame; the selected mode is filled with ink. */
         .mode-switch {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 4px;
-            padding: 4px;
-            margin-bottom: 0.9rem;
-            border: 1px solid #e0e8f0;
-            border-radius: 10px;
-            background: #f1f5f9;
+            margin-bottom: 1rem;
+            border: 1px solid var(--ink);
+            border-radius: var(--radius-sm);
         }
 
         .mode-btn {
             border: 0;
-            border-radius: 7px;
-            padding: 0.55rem;
+            padding: 0.5rem;
             background: transparent;
-            color: #52647b;
+            color: var(--muted);
             font: inherit;
-            font-size: 0.85rem;
+            font-size: 0.875rem;
             font-weight: 600;
             cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+
+        .mode-btn:first-child {
+            border-radius: 3px 0 0 3px;
+        }
+
+        .mode-btn:last-child {
+            border-left: 1px solid var(--ink);
+            border-radius: 0 3px 3px 0;
+        }
+
+        .mode-btn:hover:not(.active) {
+            background: var(--ink-tint);
+            color: var(--ink);
         }
 
         .mode-btn.active {
-            background: #fff;
-            color: #13578f;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+            background: var(--ink);
+            color: var(--surface);
+        }
+
+        /* Drawn inside the half, where an outside ring would cross its twin. */
+        .mode-btn:focus-visible {
+            outline-offset: -4px;
+        }
+
+        .mode-btn.active:focus-visible {
+            outline-color: var(--signal);
         }
 
         .diff-source-grid {
@@ -601,8 +807,6 @@
 
         .diff-headline,
         .diff-metrics {
-            display: grid;
-            gap: 0.65rem;
             margin-bottom: 0.75rem;
         }
 
@@ -614,36 +818,38 @@
             grid-template-columns: repeat(3, 1fr);
         }
 
-        .diff-headline > div,
-        .diff-metric {
-            padding: 0.7rem;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            background: #f8fafc;
-        }
-
         .diff-headline strong,
         .diff-metric strong {
             display: block;
+            font-family: var(--font-mono);
             font-size: 1.2rem;
+            font-weight: 500;
+            line-height: 1.3;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .diff-headline strong {
+            font-size: 1.6rem;
+            line-height: 1.2;
         }
 
         .diff-headline span,
         .diff-metric span {
-            color: #64748b;
-            font-size: 0.75rem;
+            color: var(--muted);
+            font-size: 0.78rem;
+            font-weight: 500;
         }
 
         .diff-headline .new-errors strong {
-            color: #dc2626;
+            color: var(--error);
         }
 
         .diff-headline .resolved-errors strong {
-            color: #16a34a;
+            color: var(--success);
         }
 
         .diff-details {
-            border-top: 1px solid #e2e8f0;
+            border-top: 1px solid var(--line);
         }
 
         .diff-actions {
@@ -667,7 +873,9 @@
         }
 
         .diff-details summary span {
-            color: #64748b;
+            color: var(--muted);
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
             font-weight: 400;
         }
 
@@ -690,14 +898,15 @@
             gap: 1rem;
             padding: 0.4rem 0.55rem;
             margin-bottom: 0.25rem;
-            border-radius: 6px;
-            background: #f8fafc;
-            color: #64748b;
+            border-radius: var(--radius-sm);
+            background: var(--paper);
+            color: var(--muted);
             font-size: 0.78rem;
         }
 
         .diff-list code {
-            color: #1e293b;
+            font-family: var(--font-mono);
+            color: var(--ink);
             min-width: 0;
             overflow-wrap: anywhere;
         }
@@ -716,6 +925,17 @@
 
             .diff-metrics {
                 grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            *,
+            *::before,
+            *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
             }
         }
 
@@ -750,13 +970,19 @@
             <path d="m6 9 6 6 6-6"/>
         </symbol>
     </svg>
-    <div class="container">
-        <header class="app-header">
-            <img src="./icons/icon.png" alt="">
+    <header class="app-header">
+        <div class="app-header-inner">
+            <svg class="app-mark" viewBox="0 0 64 64" aria-hidden="true">
+                <rect width="64" height="64" rx="8" fill="#141414"/>
+                <path d="M46 20c-4-5-10-8-17-7-11 2-18 12-16 23s12 18 23 16c9-2 15-10 15-19H35"
+                    fill="none" stroke="#f6c300" stroke-linecap="round" stroke-linejoin="round" stroke-width="7"/>
+            </svg>
             <h1>GTFS Guru</h1>
             <span class="version" id="versionText"></span>
-        </header>
+        </div>
+    </header>
 
+    <div class="container">
         <div class="update-banner hidden" id="updateBanner">
             <span id="updateText">Update available</span>
             <button class="btn btn-primary btn-small" id="updateBtn">Download update</button>
@@ -1734,6 +1960,11 @@
 
         // Map functionality
         var errorMap = null;
+        // Leaflet takes line colours as values, not classes: read the same
+        // tokens the legend and markers use.
+        const rootStyle = getComputedStyle(document.documentElement);
+        const MAP_ERROR = rootStyle.getPropertyValue('--error').trim();
+        const MAP_INFO = rootStyle.getPropertyValue('--info').trim();
 
         function showMap(geoErrors) {
             const mapSection = document.getElementById('mapSection');
@@ -1754,13 +1985,13 @@
 
             const stopIcon = L.divIcon({
                 className: 'custom-div-icon',
-                html: '<div style="background: #e74c3c; width: 10px; height: 10px; border-radius: 50%; border: 2px solid white;"></div>',
+                html: '<div class="map-dot stop"></div>',
                 iconSize: [10, 10],
                 iconAnchor: [5, 5]
             });
             const matchIcon = L.divIcon({
                 className: 'custom-div-icon',
-                html: '<div style="background: #3498db; width: 10px; height: 10px; border-radius: 50%; border: 2px solid white;"></div>',
+                html: '<div class="map-dot match"></div>',
                 iconSize: [10, 10],
                 iconAnchor: [5, 5]
             });
@@ -1771,7 +2002,7 @@
                     // Draw shape path if available (blue background line)
                     if (err.shapePath && err.shapePath.length > 0) {
                         L.polyline(err.shapePath, {
-                            color: '#3498db',
+                            color: MAP_INFO,
                             weight: 4,
                             opacity: 0.7
                         }).addTo(errorMap);
@@ -1787,7 +2018,7 @@
                         .bindPopup('<b>Closest point on shape</b>')
                         .addTo(errorMap);
                     L.polyline([[err.stopLat, err.stopLon], [err.matchLat, err.matchLon]], {
-                        color: '#e74c3c',
+                        color: MAP_ERROR,
                         weight: 2,
                         dashArray: '4, 4'
                     }).addTo(errorMap);
