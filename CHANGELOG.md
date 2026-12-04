@@ -7,6 +7,24 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-04
+
+### Changed
+
+- The desktop app has the same look as the website: warm paper, black ink,
+  one signal yellow for the primary action, and IBM Plex Sans and Plex Mono
+  bundled with the app, so it still needs no network for its interface. Every
+  screen is restyled, including the geographic errors map and feed
+  comparison. Nothing about how it validates or compares feeds has changed.
+- gtfs.guru is restyled as transit signage. The decorative gradients, grid
+  overlay, pill badges and stat strip are gone, cards became plain lists, and
+  the notice, changelog and compatibility pages follow the same style. Fonts
+  are self-hosted IBM Plex.
+- The website has a release notes page at `/changelog/`, generated from this
+  file, and the homepage links to it.
+
+The validator, its rules and its reports are the same as in 1.1.0.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
@@ -399,7 +417,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.0...v1.0.1
