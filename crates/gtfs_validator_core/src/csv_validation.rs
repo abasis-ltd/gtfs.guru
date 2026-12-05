@@ -597,7 +597,7 @@ impl RowValidator {
                         ));
                     }
                 },
-                ValueCheck::Float(kind) => match trimmed.parse::<f64>() {
+                ValueCheck::Float(kind) => match gtfs_guru_model::parse_java_double(trimmed) {
                     Ok(value) => {
                         let out_of_range =
                             match kind {
@@ -799,6 +799,11 @@ fn strip_utf8_bom(data: &[u8]) -> &[u8] {
 }
 
 pub fn validate_headers(file_name: &str, headers: &[String], notices: &mut NoticeContainer) {
+    // The byte scanner reports the parse failure for an oversized header.
+    // Canonical never gets a header to validate in that case.
+    if headers.len() > crate::csv_scan::MAX_COLUMNS {
+        return;
+    }
     let schema = schema_for_file(file_name);
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut normalized_headers: Vec<String> = Vec::with_capacity(headers.len());

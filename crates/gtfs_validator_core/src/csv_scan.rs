@@ -11,6 +11,8 @@
 //!   whitespace) by a delimiter or line end stops parsing. The table is then
 //!   unparsable: Java keeps the notices of the rows read before the failure
 //!   and drops every entity.
+//! * **Column count** (`csv_parsing_failed`): headers and records can have
+//!   up to 512 fields. Delimiters inside quoted values do not count.
 //!
 //! The parser state machine mirrors univocity's settings from
 //! `CsvFile.createDefaultParserSettings()`: the line separator is `\n` alone,
@@ -21,6 +23,7 @@ use crate::notice::{NoticeSeverity, ValidationNotice, NOTICE_CODE_CSV_PARSE_ERRO
 use crate::NoticeContainer;
 
 pub const NOTICE_CODE_INVALID_LINE_ENDING: &str = "invalid_line_ending";
+pub(crate) const MAX_COLUMNS: usize = 512;
 
 const LINE_ENDING_CR: &str = "CR";
 const LINE_ENDING_CRCRLF: &str = "CRCRLF";
@@ -53,6 +56,14 @@ pub struct UnescapedQuote {
     pub parsed_content: String,
 }
 
+#[derive(Debug, Clone)]
+struct ColumnLimit {
+    char_index: u64,
+    line_index: u64,
+    record: u64,
+    in_header: bool,
+}
+
 /// Incremental scanner; feed bytes in any chunking (BOM already stripped),
 /// then call [`CsvByteScanner::finish`].
 #[derive(Debug)]
@@ -74,6 +85,7 @@ pub struct CsvByteScanner {
     field: Vec<u8>,
     headers: Vec<String>,
     unescaped_quote: Option<UnescapedQuote>,
+    column_limit: Option<ColumnLimit>,
 }
 
 impl Default for CsvByteScanner {
@@ -113,6 +125,7 @@ impl CsvByteScanner {
             field: Vec::new(),
             headers: Vec::new(),
             unescaped_quote: None,
+            column_limit: None,
         }
     }
 
@@ -139,12 +152,16 @@ impl CsvByteScanner {
         if reached_eof && self.pending_carriage_returns > 0 {
             self.mark_invalid_line_ending(LINE_ENDING_CR);
         }
-        if self.in_header {
+        if reached_eof && self.state != QuoteState::Failed && self.line_has_content {
+            self.check_column_limit(self.newlines + 1);
+        }
+        if self.in_header && self.column_limit.is_none() {
             self.end_header_field();
         }
         ScanReport {
             invalid_line_ending: self.invalid_line_ending,
             unescaped_quote: self.unescaped_quote,
+            column_limit: self.column_limit,
             headers: self.headers,
         }
     }
@@ -269,6 +286,9 @@ impl CsvByteScanner {
     }
 
     fn end_field(&mut self) {
+        if self.check_column_limit(self.newlines) {
+            return;
+        }
         if self.in_header {
             self.end_header_field();
         }
@@ -279,6 +299,9 @@ impl CsvByteScanner {
 
     fn end_line(&mut self) {
         self.newlines += 1;
+        if self.check_column_limit(self.newlines) {
+            return;
+        }
         if self.line_has_content {
             if self.in_header {
                 self.end_header_field();
@@ -292,6 +315,21 @@ impl CsvByteScanner {
         self.line_has_content = false;
         self.state = QuoteState::FieldStart;
     }
+
+    fn check_column_limit(&mut self, line_index: u64) -> bool {
+        if self.column < MAX_COLUMNS as u64 {
+            return false;
+        }
+        self.column_limit = Some(ColumnLimit {
+            char_index: self.chars,
+            line_index,
+            record: self.record,
+            in_header: self.in_header,
+        });
+        self.state = QuoteState::Failed;
+        self.field.clear();
+        true
+    }
 }
 
 /// What a scan found in one file.
@@ -301,6 +339,7 @@ pub struct ScanReport {
     /// ending.
     pub invalid_line_ending: Option<(u64, &'static str)>,
     pub unescaped_quote: Option<UnescapedQuote>,
+    column_limit: Option<ColumnLimit>,
     /// Header names as univocity reports them in its error message.
     headers: Vec<String>,
 }
@@ -348,18 +387,28 @@ impl<R: std::io::Read> std::io::Read for ScanningReader<'_, R> {
 impl ScanReport {
     /// True when univocity would have stopped reading the file.
     pub fn parse_failed(&self) -> bool {
-        self.unescaped_quote.is_some()
+        self.unescaped_quote.is_some() || self.column_limit.is_some()
     }
 
     /// Row number (as stored in `CsvTable::row_numbers`) of the first record
     /// Java never got to parse, if parsing stopped.
     fn first_unparsed_row(&self) -> Option<u64> {
-        self.unescaped_quote.as_ref().map(|quote| quote.record + 2)
+        self.unescaped_quote
+            .as_ref()
+            .map(|quote| quote.record + 2)
+            .or_else(|| self.column_limit.as_ref().map(|limit| limit.record + 2))
     }
 
     /// Whether a row-level notice survives: Java reports nothing for the
     /// failing record or anything after it.
     pub fn keeps(&self, notice: &ValidationNotice) -> bool {
+        if self
+            .column_limit
+            .as_ref()
+            .is_some_and(|limit| limit.in_header)
+        {
+            return false;
+        }
         let Some(first_unparsed) = self.first_unparsed_row() else {
             return true;
         };
@@ -380,6 +429,19 @@ impl ScanReport {
     ) {
         if let Some(quote) = &self.unescaped_quote {
             notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
+        }
+        if let Some(limit) = &self.column_limit {
+            let message = format!("CSV record exceeds the maximum of {MAX_COLUMNS} columns");
+            notices.push(parse_error_notice(
+                file_name,
+                limit.char_index,
+                (MAX_COLUMNS + 1) as u64,
+                limit.line_index,
+                message,
+                "",
+            ));
+        }
+        if self.parse_failed() {
             table.rows.clear();
             table.row_numbers.clear();
         }
@@ -440,17 +502,35 @@ fn unescaped_quote_notice(
         "com.univocity.parsers.common.TextParsingException - Unescaped quote character '\"' inside quoted value of CSV field. To allow unescaped quotes, set 'parseUnescapedQuotes' to 'true' in the CSV parser settings. Cannot parse CSV input.\n{state}\nParser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null\n{state}",
         max_chars = max_chars_per_column(file_name),
     );
+    parse_error_notice(
+        file_name,
+        quote.char_index,
+        quote.column_index,
+        quote.line_index,
+        message,
+        &quote.parsed_content,
+    )
+}
+
+fn parse_error_notice(
+    file_name: &str,
+    char_index: u64,
+    column_index: u64,
+    line_index: u64,
+    message: String,
+    parsed_content: &str,
+) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
         NOTICE_CODE_CSV_PARSE_ERROR,
         NoticeSeverity::Error,
         message.clone(),
     );
-    notice.insert_context_field("charIndex", quote.char_index);
-    notice.insert_context_field("columnIndex", quote.column_index);
+    notice.insert_context_field("charIndex", char_index);
+    notice.insert_context_field("columnIndex", column_index);
     notice.insert_context_field("filename", file_name);
-    notice.insert_context_field("lineIndex", quote.line_index);
+    notice.insert_context_field("lineIndex", line_index);
     notice.insert_context_field("message", message);
-    notice.insert_context_field("parsedContent", quote.parsed_content.clone());
+    notice.insert_context_field("parsedContent", parsed_content);
     notice.field_order = vec![
         "charIndex".into(),
         "columnIndex".into(),
@@ -465,6 +545,40 @@ fn unescaped_quote_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn column_limit_counts_fields_in_headers_and_rows_across_chunks() {
+        let allowed = vec![r#""a,b""#; MAX_COLUMNS].join(",");
+        let overflow = format!("{allowed},last");
+        assert!(!scan(allowed.as_bytes()).parse_failed());
+
+        for suffix in ["", "\n"] {
+            for prefix in [String::new(), format!("name\nvalue\n")] {
+                let data = format!("{prefix}{overflow}{suffix}");
+                let mut scanner = CsvByteScanner::new();
+                for chunk in data.as_bytes().chunks(13) {
+                    scanner.push(chunk);
+                }
+                let scan = scanner.finish(true);
+                let limit = scan.column_limit.as_ref().unwrap();
+                assert_eq!(limit.in_header, prefix.is_empty());
+                assert_eq!(limit.line_index, if prefix.is_empty() { 1 } else { 3 });
+                assert_eq!(limit.char_index, data.len() as u64);
+
+                let mut table = CsvTable {
+                    headers: vec!["name".into()],
+                    rows: vec!["value"],
+                    row_numbers: vec![2],
+                };
+                let mut notices = NoticeContainer::new();
+                scan.apply("stops.txt", &mut table, &mut notices);
+                assert!(table.rows.is_empty());
+                let notice = notices.iter().next().unwrap();
+                assert_eq!(notice.code, NOTICE_CODE_CSV_PARSE_ERROR);
+                assert_eq!(notice.context["columnIndex"], (MAX_COLUMNS + 1) as u64);
+            }
+        }
+    }
 
     fn ending(data: &str) -> Option<(u64, &'static str)> {
         scan(data.as_bytes()).invalid_line_ending
