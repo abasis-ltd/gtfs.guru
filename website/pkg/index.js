@@ -44,44 +44,37 @@ export class GtfsValidator {
     this.pending = new Map();
     this.nextId = 0;
     this.ready = false;
+    this.stopError = null;
 
     this.readyPromise = new Promise((resolve, reject) => {
-      const handler = (event) => {
-        if (event.data.type === 'ready') {
+      this._rejectReady = reject;
+      this.worker.onmessage = ({ data: { id, type, payload } }) => {
+        if (type === 'ready') {
           this.ready = true;
-          this.worker.removeEventListener('message', handler);
           resolve();
-        } else if (event.data.type === 'error' && event.data.id == null) {
-          this.worker.removeEventListener('message', handler);
-          reject(new Error(event.data.payload));
+          return;
+        }
+        if (type === 'error' && id == null) {
+          this._stopWorker(new Error(payload));
+          return;
+        }
+
+        const handler = this.pending.get(id);
+        if (handler) {
+          this.pending.delete(id);
+          if (type === 'error') {
+            handler.reject(new Error(payload));
+          } else {
+            handler.resolve(payload);
+          }
         }
       };
-      this.worker.addEventListener('message', handler);
     });
+    // Callers can still await the rejection. Initialization may fail before they do.
+    this.readyPromise.catch(() => {});
 
-    this.worker.onmessage = (event) => {
-      const { id, type, payload } = event.data;
-
-      // Skip 'ready' messages in main handler
-      if (type === 'ready') return;
-
-      const handler = this.pending.get(id);
-      if (handler) {
-        this.pending.delete(id);
-        if (type === 'error') {
-          handler.reject(new Error(payload));
-        } else {
-          handler.resolve(payload);
-        }
-      }
-    };
-
-    this.worker.onerror = (error) => {
-      // Reject all pending promises on worker error
-      for (const [id, handler] of this.pending) {
-        handler.reject(error);
-        this.pending.delete(id);
-      }
+    this.worker.onerror = ({ message }) => {
+      this._stopWorker(new Error(message || 'Worker failed'));
     };
   }
 
@@ -90,7 +83,8 @@ export class GtfsValidator {
    * @returns {Promise<void>}
    */
   async waitUntilReady() {
-    return this.readyPromise;
+    await this.readyPromise;
+    if (this.stopError) throw this.stopError;
   }
 
   /**
@@ -100,19 +94,8 @@ export class GtfsValidator {
    * @returns {Promise<ValidationResult>}
    */
   async validate(input, options = {}) {
-    await this.readyPromise;
-
-    let zipBytes;
-
-    if (input instanceof Uint8Array) {
-      zipBytes = input.buffer;
-    } else if (input instanceof ArrayBuffer) {
-      zipBytes = input;
-    } else if (input instanceof Blob || input instanceof File) {
-      zipBytes = await input.arrayBuffer();
-    } else {
-      throw new Error('Input must be a File, Blob, ArrayBuffer, or Uint8Array');
-    }
+    await this.waitUntilReady();
+    const zipBytes = await this._toArrayBuffer(input);
 
     return this._send('validate', {
       zipBytes,
@@ -129,7 +112,7 @@ export class GtfsValidator {
    * @returns {Promise<Object>} Semantic feed diff
    */
   async diff(oldInput, newInput, options = {}) {
-    await this.readyPromise;
+    await this.waitUntilReady();
     const [oldZipBytes, newZipBytes] = await Promise.all([
       this._toArrayBuffer(oldInput),
       this._toArrayBuffer(newInput),
@@ -151,7 +134,7 @@ export class GtfsValidator {
    * @returns {Promise<string>}
    */
   async version() {
-    await this.readyPromise;
+    await this.waitUntilReady();
     return this._send('version');
   }
 
@@ -159,12 +142,21 @@ export class GtfsValidator {
    * Terminate the worker
    */
   terminate() {
+    this._stopWorker(new Error('Validator terminated'));
+  }
+
+  _stopWorker(error) {
+    if (this.stopError) return;
+    this.stopError = error;
+    this.ready = false;
+    this.worker.onmessage = null;
+    this.worker.onerror = null;
     this.worker.terminate();
-    // Reject any pending promises
-    for (const [id, handler] of this.pending) {
-      handler.reject(new Error('Validator terminated'));
-      this.pending.delete(id);
+    this._rejectReady(error);
+    for (const handler of this.pending.values()) {
+      handler.reject(error);
     }
+    this.pending.clear();
   }
 
   async _toArrayBuffer(input) {
@@ -185,10 +177,17 @@ export class GtfsValidator {
    * @private
    */
   _send(type, payload) {
+    if (this.stopError) return Promise.reject(this.stopError);
+
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ type, payload, id });
+      try {
+        this.worker.postMessage({ type, payload, id });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 }
