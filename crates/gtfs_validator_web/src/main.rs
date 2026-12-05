@@ -75,6 +75,7 @@ const DEFAULT_UPLOAD_IDLE_TIMEOUT_SECS: u64 = 60;
 /// window cannot hold a permit indefinitely either. Overridable via
 /// `GTFS_VALIDATOR_WEB_UPLOAD_TIMEOUT_SECONDS`.
 const DEFAULT_UPLOAD_TIMEOUT_SECS: u64 = 30 * 60;
+const DEFAULT_PENDING_UPLOAD_TTL_SECS: u64 = 15 * 60;
 
 /// Global create-job requests accepted per minute.
 const DEFAULT_MAX_CREATE_JOB_REQUESTS_PER_MINUTE: usize = 60;
@@ -161,7 +162,7 @@ struct VersionResponse {
     commit: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum JobStatus {
     AwaitingUpload,
@@ -178,6 +179,8 @@ struct Job {
     input_path: Option<PathBuf>,
     output_dir: Option<PathBuf>,
     error: Option<String>,
+    /// A request handler owns this job while it writes a staged upload.
+    uploading: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -215,6 +218,7 @@ struct AppState {
     running_jobs: Arc<Mutex<HashMap<String, (u64, CancellationToken)>>>,
     upload_idle_timeout: Duration,
     upload_timeout: Duration,
+    pending_upload_ttl_ms: u128,
 }
 
 impl AppState {
@@ -243,6 +247,11 @@ impl AppState {
             running_jobs: Arc::new(Mutex::new(HashMap::new())),
             upload_idle_timeout: load_upload_idle_timeout(),
             upload_timeout: load_upload_timeout(),
+            pending_upload_ttl_ms: load_timeout_secs(
+                "GTFS_VALIDATOR_WEB_PENDING_UPLOAD_TTL_SECONDS",
+                DEFAULT_PENDING_UPLOAD_TTL_SECS,
+            )
+            .as_millis(),
         }
     }
 }
@@ -764,6 +773,7 @@ async fn create_job(
         input_path,
         output_dir: Some(job_dir.join("output")),
         error: None,
+        uploading: false,
     };
     // Counting and inserting under one write lock: two concurrent creates
     // cannot both observe the last free slot and both take it.
@@ -799,7 +809,7 @@ async fn run_validator(
     let Some(job_id) = data.and_then(|name| extract_job_id(&name)) else {
         return StatusCode::BAD_REQUEST;
     };
-    match try_begin_processing(&state, &job_id) {
+    match try_begin_processing(&state, &job_id, false) {
         BeginOutcome::NotFound => StatusCode::NOT_FOUND,
         // Already claimed by another handler / a redelivered event. Ack so
         // Pub/Sub stops retrying instead of piling on duplicate work.
@@ -827,20 +837,22 @@ async fn upload_job(
     }
     // Claim the job before touching the body so a missing or already-running
     // id does not force the process to buffer hundreds of megabytes first.
-    match try_begin_processing(&state, &job_id) {
+    match try_begin_processing(&state, &job_id, true) {
         BeginOutcome::NotFound => return StatusCode::NOT_FOUND,
         BeginOutcome::AlreadyActive => return StatusCode::CONFLICT,
         BeginOutcome::Started => {}
     }
+    let job_dir = state.base_dir.join(&job_id);
+    let upload = UploadClaim {
+        state: &state,
+        job_id: &job_id,
+        partial_path: job_dir.join(format!("upload-{}.part", uuid::Uuid::new_v4())),
+        interrupted: true,
+    };
     let admission = match state.admission_semaphore.clone().try_acquire_owned() {
         Ok(permit) => permit,
         Err(_) => {
-            update_job_status(
-                &state,
-                &job_id,
-                JobStatus::Error,
-                Some("server is at capacity; please retry later".to_string()),
-            );
+            upload.fail("server is at capacity; please retry later");
             return StatusCode::TOO_MANY_REQUESTS;
         }
     };
@@ -848,32 +860,21 @@ async fn upload_job(
         Ok(permit) => permit,
         Err(_) => {
             drop(admission);
-            update_job_status(
-                &state,
-                &job_id,
-                JobStatus::Error,
-                Some("server is at capacity; please retry later".to_string()),
-            );
+            upload.fail("server is at capacity; please retry later");
             return StatusCode::TOO_MANY_REQUESTS;
         }
     };
-    let job_dir = state.base_dir.join(&job_id);
     if tokio::fs::create_dir_all(&job_dir).await.is_err() {
         drop(upload_permit);
         drop(admission);
-        update_job_status(
-            &state,
-            &job_id,
-            JobStatus::Error,
-            Some("failed to create job directory".to_string()),
-        );
+        upload.fail("failed to create job directory");
         return StatusCode::INTERNAL_SERVER_ERROR;
     }
     let input_path = job_dir.join("input.zip");
     let max_upload_bytes = state.max_upload_bytes;
     match stream_body_to_file(
         request.into_body(),
-        &input_path,
+        &upload.partial_path,
         max_upload_bytes,
         state.upload_idle_timeout,
         state.upload_timeout,
@@ -884,41 +885,77 @@ async fn upload_job(
         Err(StreamBodyError::TooLarge) => {
             drop(upload_permit);
             drop(admission);
-            update_job_status(
-                &state,
-                &job_id,
-                JobStatus::Error,
-                Some("upload exceeds the configured size limit".to_string()),
-            );
+            upload.fail("upload exceeds the configured size limit");
             return StatusCode::PAYLOAD_TOO_LARGE;
         }
         Err(StreamBodyError::Timeout) => {
             drop(upload_permit);
             drop(admission);
-            update_job_status(
-                &state,
-                &job_id,
-                JobStatus::Error,
-                Some("upload timed out".to_string()),
-            );
+            upload.fail("upload timed out");
             return StatusCode::REQUEST_TIMEOUT;
         }
         Err(StreamBodyError::Io) => {
             drop(upload_permit);
             drop(admission);
-            update_job_status(
-                &state,
-                &job_id,
-                JobStatus::Error,
-                Some("failed to persist upload".to_string()),
-            );
+            upload.fail("failed to persist upload");
             return StatusCode::INTERNAL_SERVER_ERROR;
         }
     }
-    drop(upload_permit);
+    if std::fs::rename(&upload.partial_path, &input_path).is_err() {
+        upload.fail("failed to commit uploaded file");
+        return StatusCode::INTERNAL_SERVER_ERROR;
+    }
     update_job_input(&state, &job_id, input_path);
+    upload.finish();
+    drop(upload_permit);
     spawn_job_processing_admitted(state, job_id, String::new(), admission);
     StatusCode::OK
+}
+
+/// Returns an interrupted upload to the same job ID when the handler is
+/// dropped before it can record an outcome.
+struct UploadClaim<'a> {
+    state: &'a AppState,
+    job_id: &'a str,
+    partial_path: PathBuf,
+    interrupted: bool,
+}
+
+impl UploadClaim<'_> {
+    fn fail(self, message: &str) {
+        update_job_status(
+            self.state,
+            self.job_id,
+            JobStatus::Error,
+            Some(message.into()),
+        );
+        self.finish();
+    }
+
+    fn finish(mut self) {
+        self.interrupted = false;
+    }
+}
+
+impl Drop for UploadClaim<'_> {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.partial_path);
+        if self.interrupted {
+            if let Ok(mut jobs) = self.state.jobs.write() {
+                if let Some(job) = jobs.get_mut(self.job_id) {
+                    job.status = JobStatus::AwaitingUpload;
+                    job.input_path = None;
+                    job.error = None;
+                }
+            }
+            persist_job_metadata(self.state, self.job_id);
+        }
+        if let Ok(mut jobs) = self.state.jobs.write() {
+            if let Some(job) = jobs.get_mut(self.job_id) {
+                job.uploading = false;
+            }
+        }
+    }
 }
 
 async fn job_status(
@@ -1251,9 +1288,10 @@ async fn stream_body_to_file_inner(
     total_timeout: Duration,
 ) -> Result<(), StreamBodyError> {
     let deadline = tokio::time::Instant::now() + total_timeout;
-    let mut file = tokio::fs::File::create(path)
-        .await
-        .map_err(|_| StreamBodyError::Io)?;
+    // Open before the first suspension point so dropping the request cannot
+    // leave an asynchronous create queued after its cleanup guard runs.
+    let file = std::fs::File::create(path).map_err(|_| StreamBodyError::Io)?;
+    let mut file = tokio::fs::File::from_std(file);
     let mut written = 0usize;
     let mut stream = body.into_data_stream();
     loop {
@@ -1373,18 +1411,20 @@ enum BeginOutcome {
 /// Atomically transition a job into `Processing`. Only jobs waiting for input
 /// or in a prior `Error` state may (re)start; this is the single point that
 /// prevents two workers writing the same job's output concurrently.
-fn try_begin_processing(state: &AppState, job_id: &str) -> BeginOutcome {
+fn try_begin_processing(state: &AppState, job_id: &str, uploading: bool) -> BeginOutcome {
     let started = {
         let Ok(mut jobs) = state.jobs.write() else {
             return BeginOutcome::NotFound;
         };
         match jobs.get_mut(job_id) {
             None => return BeginOutcome::NotFound,
+            Some(job) if job.uploading => false,
             Some(job) => match job.status {
                 JobStatus::Processing | JobStatus::Success => false,
                 JobStatus::AwaitingUpload | JobStatus::Error => {
                     job.status = JobStatus::Processing;
                     job.error = None;
+                    job.uploading = uploading;
                     true
                 }
             },
@@ -1798,14 +1838,16 @@ fn extract_job_id(name: &str) -> Option<String> {
 
 fn spawn_job_cleanup(state: AppState) {
     let ttl_ms = load_job_ttl_ms();
-    if ttl_ms == 0 {
-        return;
-    }
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(300));
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             interval.tick().await;
-            cleanup_jobs(&state, ttl_ms);
+            let state = state.clone();
+            if let Err(error) =
+                tokio::task::spawn_blocking(move || cleanup_jobs(&state, ttl_ms)).await
+            {
+                tracing::warn!(%error, "job cleanup task failed");
+            }
         }
     });
 }
@@ -1822,6 +1864,9 @@ fn cleanup_jobs(state: &AppState, ttl_ms: u128) {
     if let Ok(jobs) = state.jobs.read() {
         for (job_id, job) in jobs.iter() {
             known_ids.insert(job_id.clone());
+            if job.uploading {
+                continue;
+            }
             let job_dir = state.base_dir.join(job_id);
             // Prefer metadata timestamp; fall back to the directory mtime, then
             // to 0 (== expired) so a job whose metadata is unreadable is still
@@ -1844,28 +1889,58 @@ fn cleanup_jobs(state: &AppState, ttl_ms: u128) {
                     continue;
                 }
             }
-            if timed_out_processing || age >= ttl_ms {
-                expired.push((job_id.clone(), job.output_dir.clone()));
+            let expired_pending =
+                job.status == JobStatus::AwaitingUpload && age >= state.pending_upload_ttl_ms;
+            if timed_out_processing || expired_pending || (ttl_ms != 0 && age >= ttl_ms) {
+                expired.push((job_id.clone(), job.status, updated_at));
             }
         }
     }
 
+    let mut removed = Vec::new();
     if !expired.is_empty() {
         if let Ok(mut jobs) = state.jobs.write() {
-            for (job_id, output_dir) in &expired {
-                jobs.remove(job_id);
-                let job_dir = state.base_dir.join(job_id);
-                let _ = std::fs::remove_dir_all(&job_dir);
-                if let Some(output_dir) = output_dir.as_ref() {
-                    let _ = std::fs::remove_dir_all(output_dir);
+            for (job_id, status, updated_at) in expired {
+                let job_dir = state.base_dir.join(&job_id);
+                let still_expired = jobs
+                    .get(&job_id)
+                    .is_some_and(|job| !job.uploading && job.status == status)
+                    && read_metadata_timestamp(&job_dir.join("job.json"))
+                        .or_else(|| dir_mtime_millis(&job_dir))
+                        .unwrap_or(0)
+                        == updated_at;
+                if !still_expired {
+                    continue;
+                }
+                if status == JobStatus::Processing {
+                    if let Some(cancel) =
+                        state.running_jobs.lock().ok().and_then(|running| {
+                            running.get(&job_id).map(|(_, cancel)| cancel.clone())
+                        })
+                    {
+                        cancel.cancel();
+                        continue;
+                    }
+                }
+                if let Some(job) = jobs.remove(&job_id) {
+                    removed.push((job_dir, job.output_dir));
                 }
             }
+        }
+    }
+    for (job_dir, output_dir) in removed {
+        let _ = std::fs::remove_dir_all(&job_dir);
+        if let Some(output_dir) = output_dir {
+            let _ = std::fs::remove_dir_all(output_dir);
         }
     }
 
     // Reclaim orphan directories that never made it into the in-memory map
     // (e.g. a job.json that failed to parse on load): the loop above can never
     // see them, so they would otherwise leak disk indefinitely.
+    if ttl_ms == 0 {
+        return;
+    }
     if let Ok(entries) = std::fs::read_dir(&state.base_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -1940,10 +2015,36 @@ fn load_jobs(base_dir: &Path) -> HashMap<String, Job> {
             Ok(data) => data,
             Err(_) => continue,
         };
-        let metadata: JobMetadata = match serde_json::from_str(&data) {
+        let mut metadata: JobMetadata = match serde_json::from_str(&data) {
             Ok(meta) => meta,
             Err(_) => continue,
         };
+        if metadata.status == JobStatus::Processing {
+            metadata.status = if metadata.input_path.is_none() {
+                JobStatus::AwaitingUpload
+            } else {
+                JobStatus::Error
+            };
+            metadata.input_path = None;
+            metadata.error = (metadata.status == JobStatus::Error)
+                .then(|| "previous validation was interrupted; upload the feed again".to_owned());
+            metadata.updated_at_millis = current_millis();
+            let _ = std::fs::remove_file(path.join("input.zip"));
+            if let Ok(files) = std::fs::read_dir(&path) {
+                for file in files.flatten() {
+                    if file
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.starts_with("upload-") && name.ends_with(".part"))
+                    {
+                        let _ = std::fs::remove_file(file.path());
+                    }
+                }
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&metadata) {
+                let _ = std::fs::write(&meta_path, format!("{json}\n"));
+            }
+        }
         let job = metadata.to_job(&path);
         jobs.insert(job.id.clone(), job);
     }
@@ -1968,7 +2069,6 @@ fn persist_job_metadata(state: &AppState, job_id: &str) {
     let Ok(json) = serde_json::to_string_pretty(&metadata) else {
         return;
     };
-    let _ = std::fs::create_dir_all(&job_dir);
     let _ = std::fs::write(&meta_path, format!("{}\n", json));
 }
 
@@ -1977,7 +2077,7 @@ impl JobMetadata {
         let now = current_millis();
         Self {
             id: job.id.clone(),
-            status: job.status.clone(),
+            status: job.status,
             country_code: job.country_code.clone(),
             input_path: job
                 .input_path
@@ -2001,7 +2101,7 @@ impl JobMetadata {
             .or_else(|| Some(job_dir.join("output")));
         Job {
             id: self.id.clone(),
-            status: self.status.clone(),
+            status: self.status,
             country_code: self.country_code.clone(),
             input_path: self
                 .input_path
@@ -2009,6 +2109,7 @@ impl JobMetadata {
                 .map(|path| resolve_job_path(job_dir, path)),
             output_dir,
             error: self.error.clone(),
+            uploading: false,
         }
     }
 }
@@ -2176,8 +2277,108 @@ mod tests {
                 input_path: None,
                 output_dir: Some(job_dir.join("output")),
                 error: None,
+                uploading: false,
             },
         );
+    }
+
+    #[tokio::test]
+    async fn interrupted_upload_returns_the_job_and_cleans_the_staged_file() {
+        let mut state = timeout_test_state(&format!("gtfs_upload_{}", uuid::Uuid::new_v4()), 0);
+        let job_id = "job-interrupted";
+        insert_processing_job(&state, job_id);
+        update_job_status(&state, job_id, JobStatus::AwaitingUpload, None);
+        let (staged, reached_body) = tokio::sync::oneshot::channel();
+        let first = futures_util::stream::once(async {
+            Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"feed bytes"))
+        });
+        let remaining = futures_util::stream::once(async {
+            let _ = staged.send(());
+            std::future::pending::<Result<axum::body::Bytes, std::io::Error>>().await
+        });
+        let request = Request::new(Body::from_stream(first.chain(remaining)));
+        let worker = tokio::spawn(upload_job(
+            State(state.clone()),
+            AxumPath(job_id.into()),
+            request,
+        ));
+        tokio::time::timeout(Duration::from_secs(3), reached_body)
+            .await
+            .unwrap()
+            .unwrap();
+        let job_dir = state.base_dir.join(job_id);
+        assert!(get_job(&state, job_id).unwrap().uploading);
+        assert_eq!(job_dir.read_dir().unwrap().count(), 2);
+        cleanup_jobs(&state, 0);
+        assert!(get_job(&state, job_id).is_some());
+
+        worker.abort();
+        assert!(worker.await.unwrap_err().is_cancelled());
+        let job = get_job(&state, job_id).unwrap();
+        assert_eq!(job.status, JobStatus::AwaitingUpload);
+        assert!(!job.uploading);
+        assert_eq!(job_dir.read_dir().unwrap().count(), 1);
+        assert_eq!(
+            state.admission_semaphore.available_permits(),
+            state.max_queued_jobs
+        );
+        state.processing_timeout_ms = 60_000;
+        let fixture = include_bytes!("../../../test-gtfs-feeds/base-valid.zip");
+        let retry = Request::new(Body::from(&fixture[..]));
+        assert_eq!(
+            upload_job(State(state.clone()), AxumPath(job_id.into()), retry).await,
+            StatusCode::OK
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match get_job(&state, job_id).unwrap().status {
+                    JobStatus::Success => break,
+                    JobStatus::Processing => tokio::time::sleep(Duration::from_millis(10)).await,
+                    status => panic!("retry ended in {status:?}"),
+                }
+            }
+        })
+        .await
+        .expect("retried upload completed");
+        assert!(job_dir.join("output/report.json").is_file());
+        std::fs::remove_dir_all(&state.base_dir).unwrap();
+    }
+
+    #[test]
+    fn pending_jobs_expire_independently_of_completed_job_retention() {
+        let mut state = timeout_test_state(&format!("gtfs_pending_{}", uuid::Uuid::new_v4()), 1);
+        state.pending_upload_ttl_ms = 0;
+        insert_processing_job(&state, "pending");
+        insert_processing_job(&state, "completed");
+        update_job_status(&state, "pending", JobStatus::AwaitingUpload, None);
+        update_job_status(&state, "completed", JobStatus::Success, None);
+
+        cleanup_jobs(&state, 0);
+        assert!(get_job(&state, "pending").is_none());
+        assert!(!state.base_dir.join("pending").exists());
+        assert!(get_job(&state, "completed").is_some());
+        std::fs::remove_dir_all(&state.base_dir).unwrap();
+    }
+
+    #[test]
+    fn restart_restores_upload_slots_and_marks_interrupted_workers() {
+        let state = timeout_test_state(&format!("gtfs_restart_{}", uuid::Uuid::new_v4()), 1);
+        insert_processing_job(&state, "uploading");
+        insert_processing_job(&state, "running");
+        let staged = state.base_dir.join("uploading/upload-staged.part");
+        let input = state.base_dir.join("running/input.zip");
+        std::fs::write(&staged, "unfinished").unwrap();
+        std::fs::write(&input, "archive").unwrap();
+        update_job_input(&state, "running", input.clone());
+        persist_job_metadata(&state, "uploading");
+
+        let recovered = load_jobs(&state.base_dir);
+        assert_eq!(recovered["uploading"].status, JobStatus::AwaitingUpload);
+        assert_eq!(recovered["running"].status, JobStatus::Error);
+        assert!(recovered["running"].input_path.is_none());
+        assert!(!staged.exists());
+        assert!(!input.exists());
+        std::fs::remove_dir_all(&state.base_dir).unwrap();
     }
 
     /// The processing timeout must stop the validation itself, not only
