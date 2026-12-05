@@ -201,6 +201,59 @@ fn validate(
     run_validation(Some(py), path, country_code, date, None)
 }
 
+/// Validate a local GTFS-Realtime protobuf snapshot, optionally with its schedule.
+#[pyfunction]
+#[pyo3(signature = (rt_path, static_path=None))]
+fn validate_rt(
+    py: Python<'_>,
+    rt_path: &str,
+    static_path: Option<&str>,
+) -> PyResult<ValidationResult> {
+    py.detach(|| {
+        let started = Instant::now();
+        let file = std::fs::File::open(rt_path)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let rt = gtfs_guru_rt::RtFeed::from_reader(file, rt_path.to_string(), chrono::Utc::now())
+            .map_err(|error| PyValueError::new_err(format!("{error:#}")))?;
+        let schedule = static_path
+            .map(GtfsInput::from_path)
+            .transpose()
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let outcome = gtfs_guru_rt::validate(
+            rt,
+            schedule
+                .as_ref()
+                .map(|input| validate_input(input, &default_runner())),
+            gtfs_guru_rt::DEFAULT_MAX_AGE,
+        );
+        let elapsed = started.elapsed().as_secs_f64();
+        let mut context = ReportSummaryContext::new()
+            .with_validation_time_seconds(elapsed)
+            .with_validator_version(env!("CARGO_PKG_VERSION"));
+        if let Some(input) = &schedule {
+            context = context.with_gtfs_input(input.path());
+        }
+        if let Some(feed) = &outcome.schedule {
+            context = context.with_feed(feed);
+        }
+        let mut summary = ReportSummary::from_context(context);
+        summary.realtime = Some(outcome.realtime);
+        let (error_count, warning_count, info_count) = outcome.notices.severity_counts();
+        let report = ValidationReport::from_container_with_summary(&outcome.notices, summary);
+        let report_json = serde_json::to_string_pretty(&report)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(ValidationResult {
+            is_valid: error_count == 0,
+            error_count,
+            warning_count,
+            info_count,
+            validation_time_seconds: elapsed,
+            raw_notices: outcome.notices.into_vec(),
+            report_json,
+        })
+    })
+}
+
 /// Progress information during validation.
 #[pyclass(skip_from_py_object)]
 #[derive(Clone)]
@@ -427,7 +480,8 @@ fn version() -> &'static str {
 /// Get list of all available notice codes.
 #[pyfunction]
 fn notice_codes(py: Python<'_>) -> Py<PyAny> {
-    let schema = gtfs_guru_core::build_notice_schema_map();
+    let mut schema = gtfs_guru_core::build_notice_schema_map();
+    schema.extend(gtfs_guru_rt::notice_schema());
     let list = PyList::empty(py);
     for code in schema.keys() {
         list.append(code).ok();
@@ -438,7 +492,8 @@ fn notice_codes(py: Python<'_>) -> Py<PyAny> {
 /// Get schema for all notice types.
 #[pyfunction]
 fn notice_schema(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    let schema = gtfs_guru_core::build_notice_schema_map();
+    let mut schema = gtfs_guru_core::build_notice_schema_map();
+    schema.extend(gtfs_guru_rt::notice_schema());
     let json = serde_json::to_value(&schema).map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(json_to_py(py, &json))
 }
@@ -514,6 +569,7 @@ fn rust_notice_to_py(notice: &RustNotice) -> Notice {
 #[pymodule]
 fn gtfs_guru(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_rt, m)?)?;
     m.add_function(wrap_pyfunction!(validate_async, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
     m.add_function(wrap_pyfunction!(notice_codes, m)?)?;

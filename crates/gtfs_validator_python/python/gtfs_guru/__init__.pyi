@@ -178,6 +178,9 @@ def validate(
     ...
 
 
+def validate_rt(rt_path: str, static_path: Optional[str] = None) -> ValidationResult: ...
+
+
 async def validate_async(
     path: str,
     country_code: Optional[str] = None,

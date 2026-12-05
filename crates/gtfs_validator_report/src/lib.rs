@@ -201,6 +201,32 @@ pub struct ReportSummary {
     pub counts: Option<ReportCounts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gtfs_features: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub realtime: Option<RealtimeReportSummary>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScheduleStatus {
+    Checked,
+    Partial,
+    NotProvided,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeReportSummary {
+    pub source: String,
+    pub fetched_at: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<u64>,
+    pub entity_count: usize,
+    pub schedule_status: ScheduleStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cross_checks_skipped: Option<usize>,
+    pub max_age_seconds: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -281,6 +307,7 @@ impl ReportSummary {
             memory_usage_records,
             counts,
             gtfs_features,
+            realtime: None,
         }
     }
 }

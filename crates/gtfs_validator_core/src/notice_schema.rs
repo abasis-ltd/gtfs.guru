@@ -91,7 +91,7 @@ pub struct FieldSchema {
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ReferencesSchema {
     #[serde(rename = "fileReferences")]
     pub file_references: Vec<String>,
@@ -127,6 +127,8 @@ pub struct NoticeSchema {
     pub schema_type: String,
     #[serde(rename = "shortSummary", skip_serializing_if = "Option::is_none")]
     pub short_summary: Option<String>,
+    #[serde(rename = "canonicalRuleId", skip_serializing_if = "Option::is_none")]
+    pub canonical_rule_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,6 +153,7 @@ impl NoticeSchema {
             severity_level,
             schema_type: "object".into(),
             short_summary: None,
+            canonical_rule_id: None,
             description: None,
             references: None,
             properties: BTreeMap::new(),

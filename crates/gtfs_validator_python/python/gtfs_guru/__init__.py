@@ -14,6 +14,7 @@ from .gtfs_guru import (
     notice_schema,
     validate,
     validate_async,
+    validate_rt,
     version,
 )
 
@@ -25,6 +26,7 @@ __all__ = [
     "notice_schema",
     "validate",
     "validate_async",
+    "validate_rt",
     "version",
 ]
 

@@ -548,6 +548,7 @@ jobs:
           publish_or_skip gtfs-guru-core
           publish_or_skip gtfs-guru-report
           publish_or_skip gtfs-guru-profile
+          publish_or_skip gtfs-guru-rt
           publish_or_skip gtfs-guru
           publish_or_skip gtfs-guru-mcp
 

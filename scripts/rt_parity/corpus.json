@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "java": {
+    "repository": "https://github.com/MobilityData/gtfs-realtime-validator.git",
+    "revision": "7041fa3fcaf674bf730e17325c179d329cdff6f2"
+  },
+  "cases": [
+    {
+      "id": "king-county-metro",
+      "provider": "King County Metro (Puget Sound)",
+      "schedule_feed_id": "mdb-1330",
+      "realtime_feed_id": "mdb-1540",
+      "captured_at": "2026-12-05T15:01:56+00:00",
+      "entity_count": 711,
+      "schedule": {
+        "path": "puget-sound/2026-12-05T150156Z/static.zip",
+        "bytes": 10790867,
+        "sha256": "dbcea36bdf4dca4f22f6e5d55255a8e2a6ed95f296826871363d78b0e0500872"
+      },
+      "realtime": {
+        "path": "puget-sound/2026-12-05T150156Z/tripupdates.pb",
+        "bytes": 731688,
+        "sha256": "0fbec0a4401b879fd8a9d864b2f7d273e27cf48b19d204471eca2533d5024249"
+      },
+      "rust": {
+        "rt_missing_entity_timestamp": 437,
+        "rt_missing_schedule_relationship": 1422,
+        "rt_missing_vehicle_id": 435,
+        "rt_non_increasing_stop_times": 28
+      },
+      "java": {
+        "E022": 28,
+        "W001": 437,
+        "W002": 435,
+        "W009": 1403
+      },
+      "expected_differences": {
+        "W009": {
+          "rust": 1422,
+          "java": 1403,
+          "reason": "Java skips later stops in 19 trip updates whose first stop specifies schedule_relationship."
+        }
+      }
+    },
+    {
+      "id": "adelaide",
+      "provider": "Adelaide Metro",
+      "schedule_feed_id": "mdb-660",
+      "realtime_feed_id": "mdb-1773",
+      "captured_at": "2026-12-05T17:44:18+00:00",
+      "entity_count": 16,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/adelaide/static.zip",
+        "bytes": 17854660,
+        "sha256": "ce3fd7dc9ef6f21c72ce80b6451294ba4665ed93e8526cba4526cb47115cb71d"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/adelaide/canonical/tripupdates.pb",
+        "bytes": 7028,
+        "sha256": "4b2fa11a1d7056733cbbf89d77d93b1d38d3697a7a9d4e0f54b3e0cf0d13cfed"
+      },
+      "rust": {
+        "rt_missing_schedule_relationship": 16
+      },
+      "java": {
+        "W009": 16
+      },
+      "expected_differences": {}
+    },
+    {
+      "id": "eurostar",
+      "provider": "Eurostar",
+      "schedule_feed_id": "tdg-82199",
+      "realtime_feed_id": "tdg-83406",
+      "captured_at": "2026-12-05T17:44:20+00:00",
+      "entity_count": 1204,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/eurostar/static.zip",
+        "bytes": 638837,
+        "sha256": "5fd6c0a56db1e8b6f6e683c6cb84b9aa522cfb09ae85846ed0bd82d25a04b9fe"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/eurostar/canonical/tripupdates.pb",
+        "bytes": 424948,
+        "sha256": "f8f2c6e8a5f898477ca0aa8f88bdcb0bc8e8cc49d27695b246dda2fcaf21d61d"
+      },
+      "rust": {},
+      "java": {},
+      "expected_differences": {}
+    },
+    {
+      "id": "krakow-trams",
+      "provider": "Kraków trams",
+      "schedule_feed_id": "mdb-1270",
+      "realtime_feed_id": "mdb-2339",
+      "captured_at": "2026-12-05T17:44:15+00:00",
+      "entity_count": 250,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/krakow-trams/static.zip",
+        "bytes": 4951910,
+        "sha256": "b2743a97407749088f845da8ca5f266a3026bdb5ef018774a656b7276d31ec39"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/krakow-trams/canonical/tripupdates.pb",
+        "bytes": 151420,
+        "sha256": "612fbc4d121910be87c644d938f8b69daf56232fe438dfddbee3508a61f3a8e8"
+      },
+      "rust": {
+        "rt_missing_entity_timestamp": 250,
+        "rt_missing_schedule_relationship": 250,
+        "rt_missing_stop_time_events": 3,
+        "rt_unknown_trip_id": 16
+      },
+      "java": {
+        "E003": 16,
+        "E043": 3,
+        "W001": 250,
+        "W009": 250
+      },
+      "expected_differences": {}
+    },
+    {
+      "id": "malaga",
+      "provider": "Málaga EMT",
+      "schedule_feed_id": "mdb-2212",
+      "realtime_feed_id": "mdb-2214",
+      "captured_at": "2026-12-05T17:44:17+00:00",
+      "entity_count": 244,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/malaga/static.zip",
+        "bytes": 6688261,
+        "sha256": "02b2acdb591b70bd88b1dea5d940835636325892d8571953e25c545eca4e14db"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/malaga/canonical/tripupdates.pb",
+        "bytes": 39143,
+        "sha256": "5eb858f17687e51d445858be266b99f5dc69b39061b2f1dde8438248e83213b5"
+      },
+      "rust": {
+        "rt_missing_schedule_relationship": 488,
+        "rt_missing_vehicle_id": 123
+      },
+      "java": {
+        "W002": 123,
+        "W009": 483
+      },
+      "expected_differences": {
+        "W009": {
+          "rust": 488,
+          "java": 483,
+          "reason": "Java skips later stops in 5 trip updates whose first stop specifies schedule_relationship."
+        }
+      }
+    },
+    {
+      "id": "montpellier",
+      "provider": "Montpellier TaM",
+      "schedule_feed_id": "tdg-84199",
+      "realtime_feed_id": "tdg-84200",
+      "captured_at": "2026-12-05T17:44:21+00:00",
+      "entity_count": 440,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/montpellier/static.zip",
+        "bytes": 6899109,
+        "sha256": "5b27a660de09574459496bf54acc87a206c4e45cd39292bc43e9446931fade13"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/montpellier/canonical/tripupdates.pb",
+        "bytes": 339573,
+        "sha256": "087b307f715d591aaf2ba6a313ec679101be7c67b6720b64ea8666c7c4f1fb24"
+      },
+      "rust": {
+        "rt_missing_vehicle_id": 299,
+        "rt_non_increasing_stop_times": 116,
+        "rt_unknown_stop_id": 8,
+        "rt_unknown_trip_id": 11
+      },
+      "java": {
+        "E002": 7,
+        "E003": 11,
+        "E011": 8,
+        "E022": 116,
+        "E037": 214,
+        "W002": 299
+      },
+      "expected_differences": {
+        "E002": {
+          "rust": 0,
+          "java": 7,
+          "reason": "Known difference in stop-update ordering checks on this snapshot, separate from E022."
+        }
+      }
+    },
+    {
+      "id": "nantes",
+      "provider": "Nantes Naolib",
+      "schedule_feed_id": "tdg-84101",
+      "realtime_feed_id": "tdg-84184",
+      "captured_at": "2026-12-05T17:44:18+00:00",
+      "entity_count": 624,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/nantes/static.zip",
+        "bytes": 21636256,
+        "sha256": "aa57f6476a85ae69d6425fb23f6457a173e000ef8e227e76a36fa6965876b9d7"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/nantes/canonical/tripupdates.pb",
+        "bytes": 836650,
+        "sha256": "af258d5389cf365ba2e2072b4ccb5bea92a356200b9c76e649fde60b8d0415fa"
+      },
+      "rust": {},
+      "java": {},
+      "expected_differences": {}
+    },
+    {
+      "id": "nyc-subway-ace",
+      "provider": "New York City Subway ACE",
+      "schedule_feed_id": "mdb-516",
+      "realtime_feed_id": "mdb-1630",
+      "captured_at": "2026-12-05T17:44:15+00:00",
+      "entity_count": 132,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/nyc-subway-ace/static.zip",
+        "bytes": 5606305,
+        "sha256": "acb122715bd90aeacf61f4559722ccf0b7de9c63317200a6dd7480246488f1e6"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/nyc-subway-ace/canonical/tripupdates.pb",
+        "bytes": 62500,
+        "sha256": "ee2724212d6690a419ed7264fddf2a9f5b9b6d527b6cf52f8e1cdc263019038b"
+      },
+      "rust": {
+        "rt_future_timestamp": 29,
+        "rt_missing_entity_timestamp": 66,
+        "rt_missing_schedule_relationship": 187,
+        "rt_missing_stop_time_updates": 11,
+        "rt_missing_vehicle_id": 132,
+        "rt_timestamp_after_header": 30,
+        "rt_unknown_stop_id": 24,
+        "rt_unknown_trip_id": 132
+      },
+      "java": {
+        "E003": 132,
+        "E011": 24,
+        "E012": 30,
+        "E041": 11,
+        "E050": 29,
+        "W001": 66,
+        "W002": 132,
+        "W009": 187
+      },
+      "expected_differences": {}
+    },
+    {
+      "id": "sound-transit",
+      "provider": "Sound Transit",
+      "schedule_feed_id": "mdb-3728",
+      "realtime_feed_id": "mdb-3731",
+      "captured_at": "2026-12-05T17:44:15+00:00",
+      "entity_count": 35,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/sound-transit/static.zip",
+        "bytes": 2686972,
+        "sha256": "8e01420a2f2ed2c4111c38d316b42653401703bdc6c3171c8cb9814793a1be14"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/sound-transit/canonical/tripupdates.pb",
+        "bytes": 21803,
+        "sha256": "085dce546074236ff4eb8c6827d2ee36161823673ef39606b963ca0f5e44e2b6"
+      },
+      "rust": {
+        "rt_start_time_mismatch": 3
+      },
+      "java": {
+        "E023": 3
+      },
+      "expected_differences": {}
+    },
+    {
+      "id": "victoria",
+      "provider": "Victoria BC Transit",
+      "schedule_feed_id": "mdb-2571",
+      "realtime_feed_id": "mdb-2573",
+      "captured_at": "2026-12-05T17:44:16+00:00",
+      "entity_count": 378,
+      "schedule": {
+        "path": "mobilitydb-rt/2026-12-05/victoria/static.zip",
+        "bytes": 14251113,
+        "sha256": "ca7adb1360e231aedcd2fdaed95d257d4474b21477872e2c5f0794f6cfdffaad"
+      },
+      "realtime": {
+        "path": "mobilitydb-rt/2026-12-05/victoria/canonical/tripupdates.pb",
+        "bytes": 582994,
+        "sha256": "8721869be40b36bb4c813a3f275e1f9a78641c41093ec99e5d2c242738f9f843"
+      },
+      "rust": {
+        "rt_missing_entity_timestamp": 378,
+        "rt_missing_stop_time_events": 18,
+        "rt_missing_vehicle_id": 378,
+        "rt_non_increasing_stop_times": 7867,
+        "rt_stop_sequence_mismatch": 33
+      },
+      "java": {
+        "E022": 7867,
+        "E037": 7,
+        "E043": 18,
+        "E045": 33,
+        "W001": 378,
+        "W002": 378
+      },
+      "expected_differences": {}
+    }
+  ]
+}
