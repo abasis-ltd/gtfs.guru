@@ -216,7 +216,13 @@ pub(crate) fn url(value: &str) -> Option<String> {
     if trimmed.contains("://") {
         return None;
     }
-    if !(trimmed.contains('.') || trimmed.starts_with("www.")) {
+    // The host must be present in the input. The URL parser otherwise treats
+    // part of a relative path or a mistyped scheme as a host.
+    let authority = trimmed.split(['/', '?', '#']).next()?;
+    if !authority.contains('.') || authority.contains(['\\', '@']) {
+        return None;
+    }
+    if trimmed.chars().any(char::is_control) {
         return None;
     }
 
@@ -365,8 +371,22 @@ mod tests {
             url("example.com/feed").as_deref(),
             Some("https://example.com/feed")
         );
+        assert_eq!(
+            url("example.com:8443/feed").as_deref(),
+            Some("https://example.com:8443/feed")
+        );
         assert_eq!(url("https://example.com"), None);
         assert_eq!(url("nonsense"), None);
+    }
+
+    #[test]
+    fn refuses_ambiguous_replacements_for_invalid_urls() {
+        assert_eq!(url("https//example.com"), None);
+        assert_eq!(url("http:/www.example.com"), None);
+        assert_eq!(url("/path/feed.zip"), None);
+        assert_eq!(url("feed/download.zip"), None);
+        assert_eq!(url("example.com\\feed.zip"), None);
+        assert_eq!(url("feed@example.com"), None);
     }
 
     #[test]
