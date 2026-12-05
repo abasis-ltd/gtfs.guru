@@ -145,7 +145,12 @@ impl ValidationResult {
 
     /// Save HTML report to file.
     fn save_html(&self, path: &str) -> PyResult<()> {
-        // For now, just save a simple HTML version
+        // Escape report data before embedding it as text inside <pre>.
+        let escaped_report = self
+            .report_json
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
         let html = format!(
             r#"<!DOCTYPE html>
 <html>
@@ -158,7 +163,7 @@ impl ValidationResult {
 <pre>{}</pre>
 </body>
 </html>"#,
-            self.error_count, self.warning_count, self.info_count, self.report_json
+            self.error_count, self.warning_count, self.info_count, escaped_report
         );
         std::fs::write(path, html).map_err(|e| PyValueError::new_err(e.to_string()))
     }

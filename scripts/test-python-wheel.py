@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import tempfile
+from html import escape
 from pathlib import Path
 
 import gtfs_guru
@@ -27,6 +28,12 @@ def main():
     assert "code_a" not in codes and "code_b" not in codes
 
     with tempfile.TemporaryDirectory() as feed_dir, tempfile.TemporaryDirectory() as report_dir:
+        invalid_timezone = "UTC < local > & UTC"
+        (Path(feed_dir) / "agency.txt").write_text(
+            "agency_id,agency_name,agency_url,agency_timezone\n"
+            f"demo,Transit,https://example.test,{invalid_timezone}\n",
+            encoding="utf-8",
+        )
         result = gtfs_guru.validate(feed_dir)
         assert isinstance(result, gtfs_guru.ValidationResult)
         assert result.error_count > 0
@@ -50,7 +57,10 @@ def main():
         result.save_json(str(json_path))
         result.save_html(str(html_path))
         assert json.loads(json_path.read_text(encoding="utf-8")) == payload
-        assert "GTFS Validation Report" in html_path.read_text(encoding="utf-8")
+        html = html_path.read_text(encoding="utf-8")
+        assert "GTFS Validation Report" in html
+        assert invalid_timezone in result.to_json()
+        assert f"<pre>{escape(result.to_json(), quote=False)}</pre>" in html
 
         progress_stages = []
 
