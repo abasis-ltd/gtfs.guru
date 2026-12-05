@@ -14,6 +14,7 @@ name = "gtfs-guru"
 path = "src/main.rs"
 
 [dependencies]
+gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.1.2" }
 anyhow = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
@@ -35,3 +36,7 @@ version = "1.1.2"
 [dependencies.gtfs-guru-profile]
 path = "../gtfs_validator_profile"
 version = "1.1.2"
+
+[dev-dependencies]
+prost = "0.14"
+tempfile = "3"

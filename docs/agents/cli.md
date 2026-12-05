@@ -28,6 +28,15 @@
 - `--threads` controls the reported thread count in the summary.
 - Run `gtfs-guru --help` for the full flag list.
 
+## GTFS-Realtime
+
+- `gtfs-guru rt --rt tripupdates.pb -i feed.zip -o out` validates the snapshot
+  and schedule into one report.
+- `--rt-url` fetches one HTTP(S) snapshot. `--no-static` explicitly requests
+  realtime-only checks. `--rt-at` sets the capture time for a local message.
+- `--stdout`, `--sarif`, and `--fail-on` apply to the combined findings.
+- See [the GTFS-Realtime guide](../rt-mvp.md) for the archived Puget Sound pair.
+
 ## Feed Diff
 
 - `gtfs-guru diff old.zip new.zip` compares two local archives or directories.

@@ -103,20 +103,100 @@ impl GtfsGuruMcp {
     }
 
     async fn analyze(&self, params: AnalyzeGtfsParams) -> Result<AnalyzedFeed, String> {
+        let service = self.clone();
+        self.run_validation_task(move || service.analyze_sync(params))
+            .await
+    }
+
+    async fn run_validation_task<T: Send + 'static>(
+        &self,
+        task: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    ) -> Result<T, String> {
         let permit = self
             .validation_permits
             .clone()
             .acquire_owned()
             .await
             .map_err(|error| format!("validation queue closed: {error}"))?;
-        let service = self.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            service.analyze_sync(params)
+            task()
         })
         .await
         .map_err(|error| format!("validation task failed: {error}"))?
-        .map_err(|error| error.to_string())
+        .map_err(|error| format!("{error:#}"))
+    }
+
+    fn validate_schedule(&self, source: &str) -> anyhow::Result<gtfs_guru_core::ValidationOutcome> {
+        let runner = default_runner();
+        if looks_like_url(source) {
+            self.require_url_access()?;
+            let bytes = download_public_feed(
+                source,
+                self.config.max_download_bytes,
+                DEFAULT_DOWNLOAD_TIMEOUT,
+            )?;
+            Ok(validate_bytes(&bytes, &runner))
+        } else {
+            let path = self.resolve_allowed_path(Path::new(source))?;
+            let input = GtfsInput::from_path(&path)
+                .with_context(|| format!("open GTFS input {}", path.display()))?;
+            Ok(validate_input(&input, &runner))
+        }
+    }
+
+    fn require_url_access(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.config.allow_urls,
+            "URL validation is disabled; restart gtfs-guru-mcp with --allow-url to enable it"
+        );
+        Ok(())
+    }
+
+    fn analyze_rt_sync(&self, params: ValidateRtParams) -> anyhow::Result<ValidateRtResponse> {
+        let rt = if looks_like_url(&params.source) {
+            self.require_url_access()?;
+            let max_bytes = self
+                .config
+                .max_download_bytes
+                .min(gtfs_guru_rt::MAX_MESSAGE_BYTES);
+            let bytes = download_public_feed(&params.source, max_bytes, DEFAULT_DOWNLOAD_TIMEOUT)?;
+            gtfs_guru_rt::RtFeed::from_reader(bytes.as_slice(), params.source.clone(), Utc::now())?
+        } else {
+            let path = self.resolve_allowed_path(Path::new(&params.source))?;
+            let file =
+                std::fs::File::open(&path).with_context(|| format!("open {}", path.display()))?;
+            gtfs_guru_rt::RtFeed::from_reader(file, params.source.clone(), Utc::now())?
+        };
+        let analysis_date = Utc::now().date_naive();
+        let _date_guard = set_validation_date(Some(analysis_date));
+        let _notice_limit_guard = set_notice_group_limit(Some(
+            self.config
+                .notice_samples_per_group
+                .max(self.config.notice_examples_per_group),
+        ));
+        let schedule = params
+            .schedule_source
+            .as_deref()
+            .map(|source| self.validate_schedule(source))
+            .transpose()?;
+        let outcome = gtfs_guru_rt::validate(
+            rt,
+            schedule,
+            params
+                .max_age_seconds
+                .unwrap_or(gtfs_guru_rt::DEFAULT_MAX_AGE),
+        );
+        Ok(ValidateRtResponse {
+            source: params.source,
+            schedule_source: params.schedule_source,
+            realtime: serde_json::to_value(outcome.realtime)?,
+            validation: ValidationOverview::from_notices(&outcome.notices),
+            notice_examples: build_notice_examples(
+                &outcome.notices,
+                self.config.notice_examples_per_group,
+            ),
+        })
     }
 
     fn analyze_sync(&self, params: AnalyzeGtfsParams) -> anyhow::Result<AnalyzedFeed> {
@@ -133,26 +213,7 @@ impl GtfsGuruMcp {
             .notice_samples_per_group
             .max(self.config.notice_examples_per_group);
         let _notice_limit_guard = set_notice_group_limit(Some(stored_notice_limit));
-        let runner = default_runner();
-
-        let outcome = if looks_like_url(&params.source) {
-            if !self.config.allow_urls {
-                bail!(
-                    "URL validation is disabled; restart gtfs-guru-mcp with --allow-url to enable it"
-                );
-            }
-            let bytes = download_public_feed(
-                &params.source,
-                self.config.max_download_bytes,
-                DEFAULT_DOWNLOAD_TIMEOUT,
-            )?;
-            validate_bytes(&bytes, &runner)
-        } else {
-            let path = self.resolve_allowed_path(Path::new(&params.source))?;
-            let input = GtfsInput::from_path(&path)
-                .with_context(|| format!("open GTFS input {}", path.display()))?;
-            validate_input(&input, &runner)
-        };
+        let outcome = self.validate_schedule(&params.source)?;
 
         let validation = ValidationOverview::from_notices(&outcome.notices);
         let notice_examples =
@@ -337,6 +398,25 @@ impl GtfsGuruMcp {
     }
 
     #[tool(
+        description = "Validate a GTFS-Realtime protobuf snapshot, optionally together with its GTFS Schedule ZIP or directory. Returns exact grouped totals and bounded examples. Public HTTP(S) URLs require --allow-url.",
+        annotations(
+            title = "Validate GTFS-Realtime",
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = true
+        )
+    )]
+    pub async fn validate_gtfs_rt(
+        &self,
+        Parameters(params): Parameters<ValidateRtParams>,
+    ) -> Result<Json<ValidateRtResponse>, String> {
+        let service = self.clone();
+        self.run_validation_task(move || service.analyze_rt_sync(params))
+            .await
+            .map(Json)
+    }
+
+    #[tool(
         description = "Explain a GTFS feed in human-readable, evidence-backed terms. Returns the same deterministic profile plus bounded concrete notice examples with file/row/field context so claims can be checked. This tool is read-only.",
         annotations(
             title = "Explain GTFS",
@@ -442,11 +522,11 @@ impl ServerHandler for GtfsGuruMcp {
             .with_server_info(
                 Implementation::new("gtfs-guru-mcp", env!("CARGO_PKG_VERSION"))
                     .with_title("GTFS Guru")
-                    .with_description("Validation-focused MCP server for GTFS schedule feeds")
+                    .with_description("Validation-focused MCP server for GTFS Schedule and Realtime feeds")
                     .with_website_url("https://gtfs.guru"),
             )
             .with_instructions(
-                "Use list_gtfs_feeds to discover which feeds this server can read and their absolute paths; call it before searching the filesystem yourself when the user names a feed without a full path. Use validate_gtfs for structured validation, explain_gtfs for a concise evidence-backed explanation, and get_notice_details before making claims about a notice. After summarizing the exact grouped totals, present concrete ERROR noticeExamples with their file, row, field, and context, then WARNING examples; omit INFO examples unless the user asks. Do not claim that a feed is guaranteed to be accepted by a downstream trip planner."
+                "Use list_gtfs_feeds to discover which feeds this server can read and their absolute paths; call it before searching the filesystem yourself when the user names a feed without a full path. Use validate_gtfs for a schedule, validate_gtfs_rt for a realtime snapshot with an optional schedule, explain_gtfs for an evidence-backed schedule explanation, and get_notice_details for notice references. After summarizing the exact grouped totals, present concrete ERROR noticeExamples with their file, row, field, and context, then WARNING examples; omit INFO examples unless the user asks. Do not claim that a feed is guaranteed to be accepted by a downstream trip planner."
             )
     }
 }
@@ -470,6 +550,29 @@ pub struct AnalyzeGtfsParams {
     #[serde(default)]
     #[schemars(description = "Enable recommended-field and other thorough validation rules")]
     pub thorough: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidateRtParams {
+    #[schemars(description = "GTFS-Realtime protobuf file or explicitly enabled public URL")]
+    pub source: String,
+    #[schemars(
+        description = "Optional GTFS Schedule ZIP, directory or explicitly enabled public ZIP URL"
+    )]
+    pub schedule_source: Option<String>,
+    #[schemars(description = "Maximum header age in seconds before warning (default 90)")]
+    pub max_age_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ValidateRtResponse {
+    pub source: String,
+    pub schedule_source: Option<String>,
+    pub realtime: Value,
+    pub validation: ValidationOverview,
+    pub notice_examples: Vec<NoticeExample>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -639,7 +742,11 @@ fn build_notice_examples(
 fn notice_schemas() -> &'static BTreeMap<String, gtfs_guru_core::notice_schema::NoticeSchema> {
     static SCHEMAS: OnceLock<BTreeMap<String, gtfs_guru_core::notice_schema::NoticeSchema>> =
         OnceLock::new();
-    SCHEMAS.get_or_init(build_notice_schema_map)
+    SCHEMAS.get_or_init(|| {
+        let mut schemas = build_notice_schema_map();
+        schemas.extend(gtfs_guru_rt::notice_schema());
+        schemas
+    })
 }
 
 impl NoticeExample {
@@ -1111,7 +1218,8 @@ mod tests {
                 "explain_gtfs",
                 "get_notice_details",
                 "list_gtfs_feeds",
-                "validate_gtfs"
+                "validate_gtfs",
+                "validate_gtfs_rt",
             ]
         );
         fs::remove_dir_all(root).ok();
@@ -1226,6 +1334,72 @@ mod tests {
         assert_eq!(example.row, Some(2));
         assert_eq!(example.context["stopId"], "stop");
         fs::remove_dir_all(root).ok();
+    }
+
+    #[tokio::test]
+    async fn validates_realtime_with_schedule_and_checks_source_permissions() {
+        use gtfs_guru_rt::proto::{
+            trip_descriptor::ScheduleRelationship, FeedEntity, FeedHeader, FeedMessage,
+            TripDescriptor, TripUpdate,
+        };
+        use prost::Message;
+
+        let root = temp_dir("realtime");
+        write_minimal_feed(&root);
+        let source = root.join("tripupdates.pb");
+        let timestamp = Utc::now().timestamp() as u64;
+        let msg = FeedMessage {
+            header: FeedHeader {
+                gtfs_realtime_version: "2.0".to_string(),
+                incrementality: Some(0),
+                timestamp: Some(timestamp),
+                ..Default::default()
+            },
+            entity: vec![FeedEntity {
+                id: "canceled".to_string(),
+                trip_update: Some(TripUpdate {
+                    trip: TripDescriptor {
+                        trip_id: Some("absent-trip".to_string()),
+                        schedule_relationship: Some(ScheduleRelationship::Canceled.into()),
+                        ..Default::default()
+                    },
+                    timestamp: Some(timestamp),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+        };
+        fs::write(&source, msg.encode_to_vec()).unwrap();
+        let service = GtfsGuruMcp::new(McpConfig::local(vec![root.clone()]).unwrap());
+        let response = service
+            .validate_gtfs_rt(Parameters(ValidateRtParams {
+                source: source.display().to_string(),
+                schedule_source: Some(root.display().to_string()),
+                max_age_seconds: None,
+            }))
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(response.realtime["scheduleStatus"], "checked");
+        let example = response
+            .notice_examples
+            .iter()
+            .find(|example| example.code == "rt_unknown_trip_id")
+            .unwrap();
+        assert_eq!(example.context["tripId"], "absent-trip");
+        assert_eq!(example.total_occurrences, 1);
+
+        let error = service
+            .validate_gtfs_rt(Parameters(ValidateRtParams {
+                source: "https://example.com/tripupdates.pb".into(),
+                schedule_source: None,
+                max_age_seconds: None,
+            }))
+            .await
+            .err()
+            .expect("URL validation must be disabled");
+        assert!(error.contains("URL validation is disabled"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn temp_dir(label: &str) -> PathBuf {

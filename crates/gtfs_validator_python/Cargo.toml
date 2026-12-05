@@ -14,6 +14,7 @@ name = "gtfs_guru"
 crate-type = ["cdylib"]
 
 [dependencies]
+gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.1.2" }
 pyo3 = { version = "0.29", features = ["extension-module", "abi3-py38", "generate-import-lib"] }
 pyo3-async-runtimes = { version = "0.29", features = ["tokio-runtime"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }

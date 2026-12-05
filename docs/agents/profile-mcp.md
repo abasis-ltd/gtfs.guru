@@ -28,6 +28,9 @@
 - `validate_gtfs`: profile, exact grouped validation results, and up to three
   concrete examples per code/severity group. Examples carry the available
   file, row, field, message, context values, and suggested fix when one exists.
+- `validate_gtfs_rt`: validate one protobuf snapshot from `source` and optionally
+  its schedule from `scheduleSource`. Returns the combined exact totals,
+  concrete notice examples, and the status of the schedule cross-checks.
 - `explain_gtfs`: the same validation payload plus a deterministic explanation.
 - `get_notice_details`: canonical notice metadata and references.
 

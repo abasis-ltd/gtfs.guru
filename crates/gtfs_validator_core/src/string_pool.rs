@@ -71,6 +71,11 @@ impl StringPool {
         }
     }
 
+    /// Look up an existing ID without interning an external reference.
+    pub fn lookup(&self, value: &str) -> Option<StringId> {
+        self.inner.map.get(value).map(|id| *id)
+    }
+
     pub fn resolve(&self, id: StringId) -> String {
         if id.0 == 0 {
             return String::new();

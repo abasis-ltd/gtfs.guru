@@ -101,6 +101,9 @@ so a feed that passes in CI passes in the desktop app.
 # Validate a feed; writes report.json, report.html, and system_errors.json
 gtfs-guru -i gtfs.zip -o ./report
 
+# Validate a GTFS-Realtime snapshot together with its schedule
+gtfs-guru rt --rt tripupdates.pb -i gtfs.zip -o ./report
+
 # Validate straight from a URL
 gtfs-guru -u https://example.com/gtfs.zip -o ./report
 

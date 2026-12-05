@@ -33,6 +33,14 @@ for error in result.errors():
     print(f"{error.code}: {error.message}")
 ```
 
+For a local GTFS-Realtime snapshot, pass the matching schedule to get one
+combined report:
+
+```python
+result = gtfs_guru.validate_rt("tripupdates.pb", static_path="static.zip")
+result.save_json("report.json")
+```
+
 ## API Reference
 
 ### Functions

@@ -29,7 +29,8 @@ list.
 | Tool | Purpose |
 | --- | --- |
 | `list_gtfs_feeds` | Discover feeds under the `--allow-dir` roots, with the absolute path the other tools take |
-| `validate_gtfs` | Validate a feed and return exact grouped notice totals plus concrete examples |
+| `validate_gtfs` | Validate a schedule and return exact grouped notice totals plus concrete examples |
+| `validate_gtfs_rt` | Validate a realtime snapshot from `source` with an optional `scheduleSource` |
 | `explain_gtfs` | A plain-language summary derived only from deterministic profile facts |
 | `get_notice_details` | Full description and severity of a single notice code |
 

@@ -1,0 +1,102 @@
+#![forbid(unsafe_code)]
+
+use std::io::Read;
+
+use anyhow::{bail, Context};
+use chrono::{DateTime, Utc};
+use gtfs_guru_core::{GtfsFeed, NoticeContainer, ValidationOutcome};
+use gtfs_guru_report::{RealtimeReportSummary, ScheduleStatus};
+use prost::Message;
+
+#[allow(deprecated)]
+mod cross;
+mod rules;
+
+pub use rules::notice_schema;
+
+pub mod proto {
+    // The pinned upstream schema uses list indentation that Clippy rejects.
+    #![allow(
+        deprecated,
+        clippy::doc_lazy_continuation,
+        clippy::doc_overindented_list_items
+    )]
+    include!(concat!(env!("OUT_DIR"), "/transit_realtime.rs"));
+}
+
+pub const DEFAULT_MAX_AGE: u64 = 90;
+pub const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
+pub const CROSS_CHECK_COUNT: usize = 12;
+
+pub struct RtFeed {
+    message: proto::FeedMessage,
+    source: String,
+    fetched_at: DateTime<Utc>,
+}
+
+impl RtFeed {
+    pub fn from_reader(
+        reader: impl Read,
+        source: String,
+        fetched_at: DateTime<Utc>,
+    ) -> anyhow::Result<Self> {
+        let mut bytes = Vec::new();
+        reader
+            .take(MAX_MESSAGE_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .context("read GTFS-Realtime message")?;
+        if bytes.len() > MAX_MESSAGE_BYTES {
+            bail!("GTFS-Realtime message exceeds the {MAX_MESSAGE_BYTES}-byte limit");
+        }
+        let message = proto::FeedMessage::decode(bytes.as_slice())
+            .context("decode GTFS-Realtime FeedMessage")?;
+        Ok(Self {
+            message,
+            source,
+            fetched_at,
+        })
+    }
+}
+
+pub struct RtOutcome {
+    pub schedule: Option<GtfsFeed>,
+    pub notices: NoticeContainer,
+    pub realtime: RealtimeReportSummary,
+}
+
+pub fn validate(rt: RtFeed, schedule: Option<ValidationOutcome>, max_age: u64) -> RtOutcome {
+    let (schedule_status, feed, mut notices) = match schedule {
+        Some(outcome) => (
+            match outcome.feed.as_ref() {
+                Some(feed) if cross::has_unusable_tables(feed) => ScheduleStatus::Partial,
+                Some(_) => ScheduleStatus::Checked,
+                None => ScheduleStatus::Unreadable,
+            },
+            outcome.feed,
+            outcome.notices,
+        ),
+        None => (ScheduleStatus::NotProvided, None, NoticeContainer::new()),
+    };
+    rules::check(&rt, max_age, &mut notices);
+    if let Some(feed) = &feed {
+        cross::check(&rt, feed, &mut notices);
+    }
+    RtOutcome {
+        schedule: feed,
+        notices,
+        realtime: RealtimeReportSummary {
+            source: rt.source,
+            fetched_at: rt.fetched_at.to_rfc3339(),
+            version: rt.message.header.gtfs_realtime_version,
+            timestamp: rt.message.header.timestamp,
+            entity_count: rt.message.entity.len(),
+            schedule_status,
+            cross_checks_skipped: matches!(
+                schedule_status,
+                ScheduleStatus::NotProvided | ScheduleStatus::Unreadable
+            )
+            .then_some(CROSS_CHECK_COUNT),
+            max_age_seconds: max_age,
+        },
+    }
+}

@@ -3,6 +3,8 @@
 // this binary is a compile error.
 #![deny(unsafe_code)]
 
+mod rt;
+
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -197,6 +199,8 @@ struct Args {
 enum Command {
     /// Compare two GTFS feeds and their validation results.
     Diff(DiffArgs),
+    /// Validate a GTFS-Realtime snapshot with an optional GTFS Schedule feed.
+    Rt(rt::RtArgs),
     /// Emit deterministic, model-friendly facts about a GTFS feed as JSON.
     Profile(ProfileArgs),
     /// Explain a GTFS feed using deterministic facts and validation results.
@@ -329,6 +333,7 @@ fn main() -> anyhow::Result<()> {
             Command::Profile(profile_args) => run_profile(profile_args),
             Command::Explain(explain_args) => run_explain(explain_args),
             Command::SpecSurface(surface_args) => run_spec_surface(surface_args),
+            Command::Rt(rt_args) => rt::run(rt_args),
         };
     }
     if args.stdout {
@@ -1287,7 +1292,8 @@ fn export_notice_schema(args: &Args) -> anyhow::Result<()> {
         .context("--export_notices_schema requires --output_base")?;
     std::fs::create_dir_all(output)
         .with_context(|| format!("create output dir {}", output.display()))?;
-    let schema = build_notice_schema_map();
+    let mut schema = build_notice_schema_map();
+    schema.extend(gtfs_guru_rt::notice_schema());
     let json = if args.pretty {
         serde_json::to_string_pretty(&schema)
     } else {
