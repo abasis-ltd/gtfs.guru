@@ -1,12 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
+use std::{fmt::Display, hash::Hash};
 
 use crate::feed::{
     AGENCY_FILE, AREAS_FILE, BOOKING_RULES_FILE, CALENDAR_FILE, FARE_ATTRIBUTES_FILE,
-    FARE_MEDIA_FILE, FARE_PRODUCTS_FILE, LEVELS_FILE, LOCATION_GROUPS_FILE, NETWORKS_FILE,
-    PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, STOPS_FILE, TRANSFERS_FILE, TRIPS_FILE,
+    FARE_MEDIA_FILE, FARE_PRODUCTS_FILE, FREQUENCIES_FILE, LEVELS_FILE, LOCATION_GROUPS_FILE,
+    NETWORKS_FILE, PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, SHAPES_FILE, STOPS_FILE,
+    TRANSFERS_FILE, TRIPS_FILE,
 };
 use crate::validation_context::thorough_mode_enabled;
-use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
+use crate::{
+    CsvTable, GtfsFeed, NoticeContainer, NoticeSeverity, StringPool, ValidationNotice, Validator,
+};
 use gtfs_guru_model::StringId;
 
 const CODE_DUPLICATE_KEY: &str = "duplicate_key";
@@ -438,6 +442,60 @@ impl Validator for DuplicateKeyValidator {
                 }
             }
         }
+
+        if let Some(shapes) = &feed.shapes {
+            check_duplicate_keys(
+                notices,
+                &feed.pool,
+                shapes,
+                SHAPES_FILE,
+                "shape_id,shape_pt_sequence",
+                |row| (row.shape_id, row.shape_pt_sequence),
+            );
+        }
+        if let Some(frequencies) = &feed.frequencies {
+            check_duplicate_keys(
+                notices,
+                &feed.pool,
+                frequencies,
+                FREQUENCIES_FILE,
+                "trip_id,start_time",
+                |row| (row.trip_id, row.start_time),
+            );
+        }
+    }
+}
+
+fn check_duplicate_keys<T, V: Eq + Hash + Display>(
+    notices: &mut NoticeContainer,
+    pool: &StringPool,
+    table: &CsvTable<T>,
+    filename: &str,
+    fields: &str,
+    key_of: impl Fn(&T) -> (StringId, V),
+) {
+    let mut first_rows = HashMap::new();
+    for (index, row) in table.rows.iter().enumerate() {
+        let key = key_of(row);
+        if key.0 == StringId(0) {
+            continue;
+        }
+        let row_number = table.row_number(index);
+        match first_rows.entry(key) {
+            Entry::Occupied(first) => {
+                let (id, value) = first.key();
+                notices.push(duplicate_key_notice(
+                    filename,
+                    row_number,
+                    fields,
+                    &format!("{},{}", pool.resolve(*id), value),
+                    *first.get(),
+                ));
+            }
+            Entry::Vacant(slot) => {
+                slot.insert(row_number);
+            }
+        }
     }
 }
 
@@ -472,8 +530,78 @@ fn duplicate_key_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CsvTable;
-    use gtfs_guru_model::{FareProduct, Route, RouteType, Stop, Trip};
+    use gtfs_guru_model::{FareProduct, Frequency, GtfsTime, Route, RouteType, Shape, Stop, Trip};
+
+    #[test]
+    fn duplicate_shape_points_reference_the_first_csv_row() {
+        let mut feed = GtfsFeed::default();
+        let shape = feed.pool.intern("shape1");
+        let point = |shape_id, shape_pt_sequence| Shape {
+            shape_id,
+            shape_pt_sequence,
+            ..Default::default()
+        };
+        feed.shapes = Some(CsvTable {
+            headers: vec!["shape_id".into(), "shape_pt_sequence".into()],
+            rows: vec![
+                point(shape, 4),
+                point(shape, 5),
+                point(shape, 4),
+                point(shape, 4),
+                point(StringId(0), 4),
+                point(StringId(0), 4),
+            ],
+            row_numbers: vec![5, 6, 9, 10, 11, 12],
+        });
+
+        let mut notices = NoticeContainer::new();
+        DuplicateKeyValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 2);
+        for (notice, duplicate_row) in notices.iter().zip([9, 10]) {
+            assert_eq!(notice.code, CODE_DUPLICATE_KEY);
+            assert_eq!(notice.context["filename"], SHAPES_FILE);
+            assert_eq!(notice.context["oldCsvRowNumber"], 5);
+            assert_eq!(notice.context["newCsvRowNumber"], duplicate_row);
+            assert_eq!(notice.context["fieldName1"], "shape_id,shape_pt_sequence");
+            assert_eq!(notice.context["fieldValue1"], "shape1,4");
+        }
+    }
+
+    #[test]
+    fn frequencies_with_the_same_trip_and_start_time_are_duplicates() {
+        let mut feed = GtfsFeed::default();
+        let trip_id = feed.pool.intern("trip1");
+        let other_trip = feed.pool.intern("trip2");
+        let frequency = |trip_id, end| Frequency {
+            trip_id,
+            start_time: GtfsTime::from_seconds(8 * 3600),
+            end_time: GtfsTime::from_seconds(end * 3600),
+            headway_secs: 600,
+            ..Default::default()
+        };
+        feed.frequencies = Some(CsvTable {
+            headers: vec!["trip_id".into(), "start_time".into()],
+            rows: vec![
+                frequency(trip_id, 9),
+                frequency(other_trip, 9),
+                frequency(trip_id, 10),
+            ],
+            row_numbers: vec![2, 3, 5],
+        });
+
+        let mut notices = NoticeContainer::new();
+        DuplicateKeyValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.code, CODE_DUPLICATE_KEY);
+        assert_eq!(notice.context["filename"], FREQUENCIES_FILE);
+        assert_eq!(notice.context["oldCsvRowNumber"], 2);
+        assert_eq!(notice.context["newCsvRowNumber"], 5);
+        assert_eq!(notice.context["fieldName1"], "trip_id,start_time");
+        assert_eq!(notice.context["fieldValue1"], "trip1,08:00:00");
+    }
 
     #[test]
     fn detects_duplicate_stop_id() {
