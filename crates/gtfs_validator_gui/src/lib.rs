@@ -436,30 +436,6 @@ fn create_report_directory(kind: &str) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_existing_reports_registered_for_this_session_can_be_opened() {
-        let directory = create_report_directory("validation-test").unwrap();
-        let another = create_report_directory("validation-test").unwrap();
-        assert_ne!(directory, another);
-        let report = directory.join("report.json");
-        let unrelated = another.join("report.json");
-        std::fs::write(&report, "{}").unwrap();
-        std::fs::write(&unrelated, "{}").unwrap();
-
-        let state = AppState::default();
-        state.register_reports([report.to_str().unwrap()]).unwrap();
-        assert!(state.can_open_report(&report));
-        assert!(!state.can_open_report(&unrelated));
-        std::fs::remove_dir_all(directory).unwrap();
-        std::fs::remove_dir_all(another).unwrap();
-        assert!(!state.can_open_report(&report));
-    }
-}
-
 fn run_validation(
     path: Option<String>,
     url: Option<String>,
@@ -728,4 +704,28 @@ fn download_url_to_path(url: &str, path: &std::path::Path) -> Result<(), anyhow:
     let mut file = std::fs::File::create(path)?;
     std::io::copy(&mut response, &mut file)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_existing_reports_registered_for_this_session_can_be_opened() {
+        let directory = create_report_directory("validation-test").unwrap();
+        let another = create_report_directory("validation-test").unwrap();
+        assert_ne!(directory, another);
+        let report = directory.join("report.json");
+        let unrelated = another.join("report.json");
+        std::fs::write(&report, "{}").unwrap();
+        std::fs::write(&unrelated, "{}").unwrap();
+
+        let state = AppState::default();
+        state.register_reports([report.to_str().unwrap()]).unwrap();
+        assert!(state.can_open_report(&report));
+        assert!(!state.can_open_report(&unrelated));
+        std::fs::remove_dir_all(directory).unwrap();
+        std::fs::remove_dir_all(another).unwrap();
+        assert!(!state.can_open_report(&report));
+    }
 }
