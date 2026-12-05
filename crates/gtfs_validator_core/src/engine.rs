@@ -121,6 +121,9 @@ pub fn validate_bytes_reader_and_progress_and_timing(
             }
         }
     }
+    if reader.has_nested_gtfs_files().unwrap_or(false) {
+        notices.push(crate::input::invalid_input_files_notice());
+    }
 
     let load_started = Instant::now();
     let load_result = catch_unwind(AssertUnwindSafe(|| {
@@ -318,6 +321,7 @@ fn thread_execution_error_notice(exception: &str, message: &str) -> ValidationNo
 mod tests {
     use super::*;
     use std::fs;
+    use std::io::{Cursor, Write};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(prefix: &str) -> std::path::PathBuf {
@@ -385,5 +389,49 @@ mod tests {
         );
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn zip_reports_nested_gtfs_files_the_same_from_path_and_memory() {
+        const CODE: &str = "invalid_input_files_in_subfolder";
+        let dir = temp_dir("gtfs_nested_zip");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("feed.zip");
+        let runner = ValidatorRunner::new();
+
+        for (member, expected) in [("agency.txt", 0), ("feed/AGENCY.TXT", 1)] {
+            let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            writer
+                .start_file(member, zip::write::FileOptions::default())
+                .unwrap();
+            writer
+                .write_all(
+                    b"agency_name,agency_url,agency_timezone\nTest,https://example.com,UTC\n",
+                )
+                .unwrap();
+            writer
+                .start_file("docs/README.md", zip::write::FileOptions::default())
+                .unwrap();
+            writer.write_all(b"Feed information").unwrap();
+            let bytes = writer.finish().unwrap().into_inner();
+            fs::write(&path, &bytes).unwrap();
+            let input = GtfsInput::from_path(&path).unwrap();
+
+            for outcome in [
+                validate_input(&input, &runner),
+                validate_bytes(&bytes, &runner),
+            ] {
+                assert_eq!(
+                    outcome
+                        .notices
+                        .iter()
+                        .filter(|notice| notice.code == CODE)
+                        .count(),
+                    expected,
+                    "{member}",
+                );
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
