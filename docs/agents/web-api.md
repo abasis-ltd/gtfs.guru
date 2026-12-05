@@ -22,6 +22,8 @@
   between body chunks (default: 60). Without it a half-finished `PUT /upload/:id`
   holds its upload and admission permits until the client disconnects.
 - `GTFS_VALIDATOR_WEB_UPLOAD_TIMEOUT_SECONDS` caps the whole upload (default: 1800).
+- `GTFS_VALIDATOR_WEB_PENDING_UPLOAD_TTL_SECONDS` expires jobs that still need
+  their archive (default: 900). The cleanup sweep runs once a minute.
 - `GTFS_VALIDATOR_WEB_PUBSUB_TOKEN` is required for `POST /run-validator`. Send it as
   `x-pubsub-token` or `Authorization: Bearer ...`. Unset or empty → 401.
 - `GTFS_VALIDATOR_MAX_MEMBER_BYTES` / `GTFS_VALIDATOR_MAX_TOTAL_BYTES` cap zip
@@ -43,6 +45,8 @@
   cap is refused with 413 before the job is claimed; the job is then claimed
   before the body is read, so a missing id returns 404 without buffering the
   upload. A body that exceeds the cap while streaming also returns 413.
+  If the connection drops during the upload, the job returns to
+  `awaiting_upload` and the same ID accepts a new upload.
 - `POST /run-validator` is the optional Pub/Sub restart hook and requires
   `GTFS_VALIDATOR_WEB_PUBSUB_TOKEN`.
 - `GET /jobs/:job_id/status` returns status and report URLs.
