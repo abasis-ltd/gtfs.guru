@@ -940,9 +940,15 @@ fn sort_stop_time_chunks(
         .and_then(|(row, _)| bounds.get(row))
         .map(|(start, _, _)| *start)
         .ok_or_else(|| "cannot locate the first data row".to_string())?;
+    let line_ending: &[u8] = match &body[..first_start] {
+        [.., b'\r', b'\n'] => b"\r\n",
+        [.., b'\r'] => b"\r",
+        _ => b"\n",
+    };
+    let row_count = sortable.len();
     let mut out = Vec::with_capacity(body.len() + 64);
     out.extend_from_slice(&body[..first_start]);
-    for entry in sortable {
+    for (position, entry) in sortable.into_iter().enumerate() {
         let (start, end, chunk_end) = bounds
             .get(&entry.row)
             .copied()
@@ -952,7 +958,12 @@ fn sort_stop_time_chunks(
         } else {
             out.extend_from_slice(&body[start..end]);
         }
-        out.extend_from_slice(&body[end..chunk_end]);
+        // A record at EOF may lack a terminator. Add one if it moves before another record.
+        if end == chunk_end && position + 1 < row_count {
+            out.extend_from_slice(line_ending);
+        } else {
+            out.extend_from_slice(&body[end..chunk_end]);
+        }
     }
     Ok(out)
 }
@@ -1342,6 +1353,20 @@ mod tests {
         );
         assert_eq!(result.applied, vec![planned]);
         assert!(result.conflicts.is_empty());
+    }
+
+    #[test]
+    fn sorts_stop_times_without_a_final_newline() {
+        let planned = sort_edit();
+        let refs = [&planned];
+        for line_ending in ["\n", "\r\n", "\r"] {
+            let data = ["trip_id,stop_sequence", "T1,3", "T1,1", "T1,2"].join(line_ending);
+            let expected = ["trip_id,stop_sequence", "T1,1", "T1,2", "T1,3", ""].join(line_ending);
+            let result = rewrite_csv("stop_times.txt", data.as_bytes(), &refs).expect("rewrite");
+            assert_eq!(result.bytes, expected.as_bytes(), "{line_ending:?}");
+            assert_eq!(result.applied, vec![planned.clone()]);
+            assert!(result.conflicts.is_empty());
+        }
     }
 
     #[test]
