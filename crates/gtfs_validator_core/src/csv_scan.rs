@@ -553,7 +553,7 @@ mod tests {
         assert!(!scan(allowed.as_bytes()).parse_failed());
 
         for suffix in ["", "\n"] {
-            for prefix in [String::new(), format!("name\nvalue\n")] {
+            for prefix in ["", "name\nvalue\n"] {
                 let data = format!("{prefix}{overflow}{suffix}");
                 let mut scanner = CsvByteScanner::new();
                 for chunk in data.as_bytes().chunks(13) {
