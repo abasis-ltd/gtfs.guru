@@ -16,9 +16,7 @@ def find_server(work):
     arch = platform.machine().lower()
     bundled = Path(__file__).resolve().parents[1] / "bin" / f"linux-{arch}" / "gtfs-guru-mcp"
     if sys.platform == "linux" and bundled.is_file():
-        if os.access(bundled, os.X_OK):
-            return bundled
-        # Some ZIP importers discard Unix permission bits.
+        # Imports can discard execute bits or mount the plugin directory noexec.
         staged = work / "gtfs-guru-mcp"
         shutil.copyfile(bundled, staged)
         staged.chmod(0o700)
