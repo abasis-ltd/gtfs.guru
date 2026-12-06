@@ -309,6 +309,168 @@
         "W002": 378
       },
       "expected_differences": {}
+    },
+    {
+      "id": "king-county-metro-vehiclepositions",
+      "provider": "King County Metro (Puget Sound)",
+      "schedule_feed_id": "mdb-1330",
+      "realtime_feed_id": "mdb-1542",
+      "captured_at": "2026-12-05T18:34:30+00:00",
+      "entity_count": 402,
+      "schedule": {
+        "path": "puget-sound/2026-12-05T150156Z/static.zip",
+        "bytes": 10790867,
+        "sha256": "dbcea36bdf4dca4f22f6e5d55255a8e2a6ed95f296826871363d78b0e0500872"
+      },
+      "realtime": {
+        "path": "puget-sound/2026-12-05T183430Z/vehiclepositions.pb",
+        "bytes": 39082,
+        "sha256": "b666303e59eaae01139bb22f315796a1da7c176841bcd2a49d220557aad881e1"
+      },
+      "rust": {
+        "rt_duplicate_vehicle_id": 5,
+        "rt_missing_entity_timestamp": 6,
+        "rt_missing_schedule_relationship": 402,
+        "rt_stop_sequence_mismatch": 3
+      },
+      "java": {
+        "E028": 6,
+        "E029": 6,
+        "E052": 5,
+        "W001": 6,
+        "W009": 402
+      },
+      "expected_differences": {
+        "E045": {
+          "java": 0,
+          "rust": 3,
+          "reason": "Rust also checks stop ID and sequence on VehiclePositions. Java E045 checks TripUpdates only."
+        }
+      }
+    },
+    {
+      "id": "king-county-metro-vehiclepositions-mutated",
+      "provider": "King County Metro (Puget Sound)",
+      "schedule_feed_id": "mdb-1330",
+      "realtime_feed_id": "mdb-1542",
+      "captured_at": "2026-12-05T18:34:30+00:00",
+      "entity_count": 402,
+      "schedule": {
+        "path": "puget-sound/2026-12-05T150156Z/static.zip",
+        "bytes": 10790867,
+        "sha256": "dbcea36bdf4dca4f22f6e5d55255a8e2a6ed95f296826871363d78b0e0500872"
+      },
+      "realtime": {
+        "path": "puget-sound/2026-12-05T183430Z/vehiclepositions-mutated.pb",
+        "bytes": 39082,
+        "sha256": "cc068ed2ea644b9a7a91580fa77ff0109aeef456856985354a610b676718fffb"
+      },
+      "rust": {
+        "rt_duplicate_vehicle_id": 5,
+        "rt_invalid_vehicle_bearing": 1,
+        "rt_missing_entity_timestamp": 6,
+        "rt_missing_schedule_relationship": 402,
+        "rt_stop_sequence_mismatch": 3
+      },
+      "java": {
+        "E027": 1,
+        "E028": 6,
+        "E029": 6,
+        "E052": 5,
+        "W001": 6,
+        "W009": 402
+      },
+      "expected_differences": {
+        "E045": {
+          "java": 0,
+          "rust": 3,
+          "reason": "Rust also checks stop ID and sequence on VehiclePositions. Java E045 checks TripUpdates only."
+        }
+      },
+      "mutation": {
+        "original": "king-county-metro-vehiclepositions",
+        "field": "entity[247].vehicle.position.bearing",
+        "before": 270,
+        "after": 361,
+        "rule": "E027"
+      }
+    },
+    {
+      "id": "king-county-metro-alerts",
+      "provider": "King County Metro (Puget Sound)",
+      "schedule_feed_id": "mdb-1330",
+      "realtime_feed_id": "mdb-1541",
+      "captured_at": "2026-12-05T18:34:30+00:00",
+      "entity_count": 78,
+      "schedule": {
+        "path": "puget-sound/2026-12-05T150156Z/static.zip",
+        "bytes": 10790867,
+        "sha256": "dbcea36bdf4dca4f22f6e5d55255a8e2a6ed95f296826871363d78b0e0500872"
+      },
+      "realtime": {
+        "path": "puget-sound/2026-12-05T183430Z/alerts.pb",
+        "bytes": 48576,
+        "sha256": "e18f05fcdc199fb8df81fa64ec6f132a979715e918329725201958804571d206"
+      },
+      "rust": {
+        "rt_alert_unknown_entity": 1,
+        "rt_missing_schedule_relationship": 7
+      },
+      "java": {
+        "E011": 1,
+        "W008": 1,
+        "W009": 7
+      },
+      "expected_differences": {
+        "E011": {
+          "java": 1,
+          "rust": 0,
+          "reason": "Both report alert 90381 referencing missing stop 71371. Rust groups alert selectors under rt_alert_unknown_entity."
+        }
+      }
+    },
+    {
+      "id": "king-county-metro-alerts-mutated",
+      "provider": "King County Metro (Puget Sound)",
+      "schedule_feed_id": "mdb-1330",
+      "realtime_feed_id": "mdb-1541",
+      "captured_at": "2026-12-05T18:34:30+00:00",
+      "entity_count": 78,
+      "schedule": {
+        "path": "puget-sound/2026-12-05T150156Z/static.zip",
+        "bytes": 10790867,
+        "sha256": "dbcea36bdf4dca4f22f6e5d55255a8e2a6ed95f296826871363d78b0e0500872"
+      },
+      "realtime": {
+        "path": "puget-sound/2026-12-05T183430Z/alerts-mutated.pb",
+        "bytes": 48577,
+        "sha256": "8f1a4fcdd4882d217e0a6191982d3a41150260ee2f449c57a3592beb5922e530"
+      },
+      "rust": {
+        "rt_alert_unknown_entity": 1,
+        "rt_invalid_posix_time": 1,
+        "rt_missing_schedule_relationship": 7
+      },
+      "java": {
+        "E001": 1,
+        "E011": 1,
+        "W008": 1,
+        "W009": 7
+      },
+      "expected_differences": {
+        "E011": {
+          "java": 1,
+          "rust": 0,
+          "reason": "Both report alert 90381 referencing missing stop 71371. Rust groups alert selectors under rt_alert_unknown_entity."
+        }
+      },
+      "mutation": {
+        "original": "king-county-metro-alerts",
+        "field": "entity[0].alert.active_period[0].end",
+        "before": 1798804740,
+        "after": 1798804740000,
+        "rule": "E001"
+      }
     }
   ]
 }

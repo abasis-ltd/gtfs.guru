@@ -23,6 +23,12 @@ snapshot being validated. Repeated fields use zero-based indices, for example
 `entity[3].trip_update.stop_time_update[5].arrival.time`. Existing notice
 fields such as `fieldName`, `entityId`, and `tripId` are still available.
 
+In `report.html`, expand a realtime notice and choose **Inspect record** on
+an affected row. The dialog shows the protobuf path, available IDs and a
+record excerpt from the validated snapshot. Stop-time excerpts show arrival
+and departure together. Unrelated repeated collections are omitted. The
+excerpts travel with the HTML file and can be opened offline.
+
 Use `rt inspect` with the same local snapshot to print the field or a parent
 record as JSON.
 
@@ -120,12 +126,31 @@ For a new capture, pass the recorded time as GTFS Guru's `--rt-at` and set
 the local protobuf's modification time to the same value before invoking the
 [Java batch validator](https://github.com/MobilityData/gtfs-realtime-validator/blob/7041fa3fcaf674bf730e17325c179d329cdff6f2/gtfs-realtime-validator-lib/README.md#batch-processing).
 
+## VehiclePositions and Alerts
+
+The corpus includes two complete King County Metro snapshots captured at
+2026-12-05 18:34:30 UTC and a one-field mutation of each. Both use the same
+`mdb-1330` schedule as the Puget Sound TripUpdates fixture. The original
+bytes, capture time, SHA-256 digests and each mutation path are pinned in
+`scripts/rt_parity/corpus.json`.
+
+| Source | Entities | Controlled change | Added notices (Rust / Java) |
+| --- | ---: | --- | --- |
+| [VehiclePositions, mdb-1542](https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1542) | 402 | Entity `1796495640_18734`, bearing 270° to 361° | E027: 1 / 1 |
+| [Alerts, mdb-1541](https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1541) | 78 | Alert `82885`, first active period end 1798804740 seconds to 1798804740000 milliseconds | E001: 1 / 1 |
+
+All other counts match the original snapshot for each validator. Three
+VehiclePositions have conflicting stop IDs and sequences. GTFS Guru checks
+these under E045, while the pinned Java code applies E045 to TripUpdates.
+Both tools find alert 90381 referencing unknown stop 71371. GTFS Guru reports
+`rt_alert_unknown_entity` and Java reports E011.
+
 ## Regression gate
 
-`scripts/rt_parity/corpus.json` pins the 10 comparable pairs, including King
-County Metro, with Mobility Database IDs, UTC capture times, expected entity
+`scripts/rt_parity/corpus.json` pins 14 cases (10 TripUpdates, two VehiclePositions and two Alerts)
+with Mobility Database IDs, UTC capture times, expected entity
 counts, file sizes and SHA-256 digests. It records exact realtime rule totals
-for both tools. The signed differences (GTFS Guru minus Java) are +19 W009 on
+for both tools. For TripUpdates, the differences (GTFS Guru minus Java) are +19 W009 on
 King County Metro, +5 W009 on Málaga, and −7 E002 on Montpellier. A difference
 that grows, shrinks, disappears, or moves to another feed or rule fails the gate.
 Findings outside the mapped rule set are checked against each tool's own
@@ -148,8 +173,12 @@ To move the corpus to another machine or CI runner:
 
 ```bash
 python3 scripts/rt_parity.py pack
-python3 scripts/rt_parity.py check --archive benchmark-feeds/rt-parity-2026-12-05.zip
+python3 scripts/rt_parity.py check --archive benchmark-feeds/rt-parity-2026-12-06.zip
 ```
+
+The 14-case gate requires the expanded archive. When publishing it, update
+`GTFS_RT_CORPUS_URL` to the new artifact. The 10-case archive is pinned for
+older versions.
 
 The pack command verifies each file before writing the portable archive.
 The runner also verifies every file from the archive before validation.

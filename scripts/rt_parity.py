@@ -18,10 +18,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/rt_parity/corpus.json"
 INPUT_DIR = ROOT / "benchmark-feeds"
-ARCHIVE = INPUT_DIR / "rt-parity-2026-12-05.zip"
+ARCHIVE = INPUT_DIR / "rt-parity-2026-12-06.zip"
 OUT_DIR = INPUT_DIR / "rt-parity-actual"
 JAVA_CACHE = INPUT_DIR / "rt-parity-tools"
-FILENAMES = {"schedule": "static.zip", "realtime": "tripupdates.pb"}
+INPUT_KINDS = ("schedule", "realtime")
 
 
 def read_json(path):
@@ -50,12 +50,13 @@ def verify_blob(source, pin, name, destination=None):
 
 
 def archive_member(case, kind):
-    return f"{case['id']}/{FILENAMES[kind]}"
+    filename = "static.zip" if kind == "schedule" else Path(case[kind]["path"]).name
+    return f"{case['id']}/{filename}"
 
 
 def verify_local(cases, input_dir):
     for case in cases:
-        for kind in FILENAMES:
+        for kind in INPUT_KINDS:
             pin = case[kind]
             path = input_dir / pin["path"]
             with path.open("rb") as input_file:
@@ -68,7 +69,7 @@ def pack(cases, input_dir, output):
         path = Path(temp) / "corpus.zip"
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for case in cases:
-                for kind in FILENAMES:
+                for kind in INPUT_KINDS:
                     pin = case[kind]
                     name = archive_member(case, kind)
                     with (input_dir / pin["path"]).open("rb") as input_file:
@@ -82,12 +83,12 @@ def input_paths(cases, input_dir, archive):
     if archive is None:
         verify_local(cases, input_dir)
         yield {
-            case["id"]: {kind: input_dir / case[kind]["path"] for kind in FILENAMES}
+            case["id"]: {kind: input_dir / case[kind]["path"] for kind in INPUT_KINDS}
             for case in cases
         }
         return
 
-    expected = {archive_member(case, kind) for case in cases for kind in FILENAMES}
+    expected = {archive_member(case, kind) for case in cases for kind in INPUT_KINDS}
     with tempfile.TemporaryDirectory(prefix="gtfs-rt-corpus-") as temp:
         paths = {}
         with zipfile.ZipFile(archive) as source:
@@ -96,7 +97,7 @@ def input_paths(cases, input_dir, archive):
                 raise ValueError(f"{archive}: expected exactly the pinned corpus files")
             for case in cases:
                 paths[case["id"]] = {}
-                for kind in FILENAMES:
+                for kind in INPUT_KINDS:
                     name = archive_member(case, kind)
                     pin = case[kind]
                     destination = Path(temp) / name

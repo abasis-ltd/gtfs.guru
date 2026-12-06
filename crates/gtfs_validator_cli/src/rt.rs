@@ -7,8 +7,8 @@ use chrono::{DateTime, Utc};
 use clap::{ArgGroup, Args, Subcommand};
 use gtfs_guru_core::{default_runner, set_validation_date, validate_input, GtfsInput};
 use gtfs_guru_report::{
-    write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, SarifReport,
-    ValidationReport,
+    write_html_report_with_records, HtmlReportContext, ReportSummary, ReportSummaryContext,
+    SarifReport, ValidationReport,
 };
 use gtfs_guru_rt::{RtFeed, DEFAULT_MAX_AGE};
 use reqwest::blocking::Client;
@@ -101,9 +101,10 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
     }
     let started = Instant::now();
     let at = args.rt_at.unwrap_or_else(Utc::now);
-    let rt = if let Some(path) = &args.rt {
+    let include_records = args.output.is_some();
+    let (rt, inspector) = if let Some(path) = &args.rt {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        RtFeed::from_reader(file, path.display().to_string(), at)?
+        RtFeed::read_for_report(file, path.display().to_string(), at, include_records)?
     } else {
         let url = args
             .rt_url
@@ -120,7 +121,7 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
             .context("download GTFS-Realtime snapshot")?;
-        RtFeed::from_reader(response, url.to_string(), Utc::now())?
+        RtFeed::read_for_report(response, url.to_string(), Utc::now(), include_records)?
     };
 
     let _date = args
@@ -166,7 +167,13 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
         fs::create_dir_all(output)
             .with_context(|| format!("create output directory {}", output.display()))?;
         let html_context = HtmlReportContext::from_summary(&summary, source);
-        write_html_report(output.join("report.html"), &notices, &summary, html_context)?;
+        write_html_report_with_records(
+            output.join("report.html"),
+            &notices,
+            &summary,
+            html_context,
+            Some(&|path| inspector.as_ref()?.record(path)),
+        )?;
         ValidationReport::from_container_with_summary(&notices, summary)
             .write_json_with_format(output.join("report.json"), args.pretty)?;
         system_errors.write_json_with_format(output.join("system_errors.json"), args.pretty)?;

@@ -43,6 +43,23 @@ class ParityTest(unittest.TestCase):
                 issues, _ = compare(case, RULES, {**rust, W009: java_count}, java)
                 self.assertIn("parity", issues)
 
+    def test_controlled_mutations_add_exactly_one_notice(self):
+        for feed, rule, code in [
+            ("vehiclepositions", "E027", "rt_invalid_vehicle_bearing"),
+            ("alerts", "E001", "rt_invalid_posix_time"),
+        ]:
+            with self.subTest(feed=feed):
+                original = self.cases[f"king-county-metro-{feed}"]
+                mutated = self.cases[f"{original['id']}-mutated"]
+                self.assertEqual(mutated["mutation"]["original"], original["id"])
+                self.assertEqual(mutated["mutation"]["rule"], rule)
+                for key in ("schedule", "captured_at", "entity_count"):
+                    self.assertEqual(original[key], mutated[key])
+                for side, key in [("rust", code), ("java", rule)]:
+                    expected = original[side].copy()
+                    expected[key] = expected.get(key, 0) + 1
+                    self.assertEqual(mutated[side], expected)
+
     def test_equal_but_changed_counts_are_rejected(self):
         case = self.cases["king-county-metro"]
         issues, _ = compare(case, RULES, {**case["rust"], E022: 29}, {**case["java"], "E022": 29})
@@ -85,7 +102,7 @@ class ArchiveTest(unittest.TestCase):
             # A same-size replacement must fail independently of its ZIP CRC.
             with zipfile.ZipFile(archive, "w") as replacement:
                 replacement.writestr("test/static.zip", originals["schedule"])
-                replacement.writestr("test/tripupdates.pb", b"modified")
+                replacement.writestr("test/realtime", b"modified")
             with self.assertRaisesRegex(ValueError, "SHA-256 differs"):
                 with input_paths([case], path, archive):
                     self.fail("unverified archive reached the validator")
@@ -96,7 +113,7 @@ class ArchiveTest(unittest.TestCase):
             with zipfile.ZipFile(archive, "w") as source:
                 source.writestr("unexpected.txt", b"snapshot")
             with self.assertRaisesRegex(ValueError, "expected exactly"):
-                with input_paths([{"id": "test"}], Path(temp), archive):
+                with input_paths([{"id": "test", "realtime": {"path": "alerts.pb"}}], Path(temp), archive):
                     self.fail("unexpected archive reached the validator")
 
 

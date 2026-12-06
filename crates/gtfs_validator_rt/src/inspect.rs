@@ -2,7 +2,8 @@ use std::io::Read;
 
 use anyhow::{bail, ensure, Context};
 use prost_reflect::{
-    DescriptorPool, DynamicMessage, FieldDescriptor, Kind, ReflectMessage, SerializeOptions, Value,
+    DescriptorPool, DynamicMessage, FieldDescriptor, Kind, MessageDescriptor, ReflectMessage,
+    SerializeOptions, Value,
 };
 use serde_json::Value as JsonValue;
 
@@ -12,13 +13,8 @@ const DESCRIPTORS: &[u8] =
 /// Read a protobuf field or message at a dot-separated path with zero-based indices.
 /// An unset singular field is returned as JSON null.
 pub fn inspect(reader: impl Read, path: &str) -> anyhow::Result<JsonValue> {
-    let descriptors = DescriptorPool::decode(DESCRIPTORS).context("load GTFS-Realtime schema")?;
-    let feed = descriptors
-        .get_message_by_name("transit_realtime.FeedMessage")
-        .context("FeedMessage descriptor is missing")?;
     let bytes = super::read_snapshot(reader)?;
-    let mut current = DynamicMessage::decode(feed, bytes.as_slice())
-        .context("decode GTFS-Realtime FeedMessage")?;
+    let mut current = RecordInspector::decode(&bytes)?.0;
 
     let mut segments = path.split('.');
     let mut segment = segments.next().unwrap_or_default();
@@ -58,6 +54,77 @@ pub fn inspect(reader: impl Read, path: &str) -> anyhow::Result<JsonValue> {
         };
         segment = next;
     }
+}
+
+fn feed_descriptor() -> anyhow::Result<MessageDescriptor> {
+    let descriptors = DescriptorPool::decode(DESCRIPTORS).context("load GTFS-Realtime schema")?;
+    descriptors
+        .get_message_by_name("transit_realtime.FeedMessage")
+        .context("FeedMessage descriptor is missing")
+}
+
+/// Read excerpts from the same decoded snapshot that produced the validation notices.
+pub struct RecordInspector(DynamicMessage);
+
+impl RecordInspector {
+    pub(crate) fn decode(bytes: &[u8]) -> anyhow::Result<Self> {
+        Ok(Self(
+            DynamicMessage::decode(feed_descriptor()?, bytes)
+                .context("decode GTFS-Realtime FeedMessage")?,
+        ))
+    }
+
+    /// Show the closest record, including both events for stop-time findings.
+    /// Omit unrelated repeated collections, which may contain the rest of a trip.
+    pub fn record(&self, path: &str) -> Option<JsonValue> {
+        let mut current = &self.0;
+        let mut stop_record = None;
+        for segment in path.split('.') {
+            let (name, index) = parse_segment(segment).ok()?;
+            let descriptor = current.descriptor().get_field_by_name(name)?;
+            let value = current
+                .fields()
+                .find(|(f, _)| f == &descriptor)
+                .map(|(_, v)| v);
+            let value = match index {
+                Some(index) => value?.as_list()?.get(index),
+                None => value,
+            };
+            if let Some(child) = value.and_then(Value::as_message) {
+                current = child;
+                if name == "stop_time_update" && index.is_some() {
+                    stop_record = Some(child);
+                }
+            } else {
+                let mut record = record_json(stop_record.unwrap_or(current))?;
+                if value.is_none() && stop_record.is_none() {
+                    record[name] = if descriptor.is_list() {
+                        JsonValue::Array(vec![])
+                    } else {
+                        JsonValue::Null
+                    };
+                }
+                return Some(record);
+            }
+        }
+        record_json(stop_record.unwrap_or(current))
+    }
+}
+
+fn record_json(message: &DynamicMessage) -> Option<JsonValue> {
+    let mut record = serde_json::Map::new();
+    for (field, value) in message.fields() {
+        if field.is_list() || field.is_map() {
+            continue;
+        }
+        let json = if let Value::Message(child) = value {
+            record_json(child)?
+        } else {
+            render_field(&field, Some(value.clone()), false).ok()?
+        };
+        record.insert(field.name().into(), json);
+    }
+    Some(JsonValue::Object(record))
 }
 
 fn parse_segment(segment: &str) -> anyhow::Result<(&str, Option<usize>)> {

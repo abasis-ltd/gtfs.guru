@@ -15,7 +15,7 @@ mod inspect;
 mod rules;
 
 #[cfg(feature = "inspect")]
-pub use inspect::inspect;
+pub use inspect::{inspect, RecordInspector};
 pub use rules::notice_schema;
 
 pub mod proto {
@@ -45,8 +45,28 @@ impl RtFeed {
         fetched_at: DateTime<Utc>,
     ) -> anyhow::Result<Self> {
         let bytes = read_snapshot(reader)?;
-        let message = proto::FeedMessage::decode(bytes.as_slice())
-            .context("decode GTFS-Realtime FeedMessage")?;
+        Self::decode(&bytes, source, fetched_at)
+    }
+
+    /// Keep a reflective view of the original bytes only when rendering HTML.
+    #[cfg(feature = "inspect")]
+    pub fn read_for_report(
+        reader: impl Read,
+        source: String,
+        fetched_at: DateTime<Utc>,
+        include_records: bool,
+    ) -> anyhow::Result<(Self, Option<RecordInspector>)> {
+        let bytes = read_snapshot(reader)?;
+        let feed = Self::decode(&bytes, source, fetched_at)?;
+        let records = include_records
+            .then(|| RecordInspector::decode(&bytes))
+            .transpose()?;
+        Ok((feed, records))
+    }
+
+    fn decode(bytes: &[u8], source: String, fetched_at: DateTime<Utc>) -> anyhow::Result<Self> {
+        let message =
+            proto::FeedMessage::decode(bytes).context("decode GTFS-Realtime FeedMessage")?;
         Ok(Self {
             message,
             source,

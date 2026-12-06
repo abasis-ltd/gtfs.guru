@@ -146,6 +146,61 @@ fn combined_report_and_exit_status_include_both_feeds() {
 }
 
 #[test]
+fn html_embeds_the_stop_record_for_a_departure_before_arrival() {
+    use gtfs_guru_rt::proto::trip_update::{StopTimeEvent, StopTimeUpdate};
+
+    let dir = tempfile::tempdir().unwrap();
+    write_inputs(dir.path());
+    let path = dir.path().join("tripupdates.pb");
+    let mut feed = FeedMessage::decode(fs::read(&path).unwrap().as_slice()).unwrap();
+    let update = feed.entity[0].trip_update.as_mut().unwrap();
+    update.stop_time_update = vec![StopTimeUpdate {
+        stop_id: Some("<Terminal & Park>".into()),
+        arrival: Some(StopTimeEvent {
+            time: Some(1796483000),
+            ..Default::default()
+        }),
+        departure: Some(StopTimeEvent {
+            time: Some(1796482990),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }];
+    fs::write(&path, feed.encode_to_vec()).unwrap();
+    let status = cli()
+        .current_dir(dir.path())
+        .args([
+            "rt",
+            "--rt",
+            "tripupdates.pb",
+            "--no-static",
+            "--rt-at",
+            "2026-12-05T15:01:56Z",
+            "-o",
+            "out",
+        ])
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{status:?}");
+    let html = fs::read_to_string(dir.path().join("out/report.html")).unwrap();
+    let path = "entity[0].trip_update.stop_time_update[0].departure.time";
+    let (_, after) = html
+        .split_once(&format!("<template><code>{path}</code>"))
+        .unwrap();
+    let (record, _) = after.split_once("</template>").unwrap();
+    for expected in [
+        "missing-trip",
+        "&lt;Terminal &amp; Park&gt;",
+        "&quot;arrival&quot;",
+        "1796483000",
+        "&quot;departure&quot;",
+        "1796482990",
+    ] {
+        assert!(record.contains(expected), "{record}");
+    }
+}
+
+#[test]
 fn inspect_resolves_messages_lists_and_unset_fields() {
     use serde_json::json;
 

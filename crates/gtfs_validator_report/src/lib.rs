@@ -34,7 +34,10 @@ mod badge;
 pub use badge::{Badge, DEFAULT_BADGE_LABEL};
 
 mod html;
-pub use html::{generate_html_report_string, write_html_report, HtmlReportContext};
+pub use html::{
+    generate_html_report_string, write_html_report, write_html_report_with_records,
+    HtmlReportContext,
+};
 
 mod sarif;
 pub use sarif::SarifReport;
