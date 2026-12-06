@@ -27,6 +27,10 @@ pub(crate) struct RtArgs {
     #[arg(long, value_name = "FILE")]
     rt: Option<PathBuf>,
 
+    /// Earlier local snapshot of the same feed, in capture order (E017 and E018).
+    #[arg(long, value_name = "FILE")]
+    previous_rt: Option<PathBuf>,
+
     /// HTTP(S) URL of a GTFS-Realtime protobuf message.
     #[arg(long, value_name = "URL")]
     rt_url: Option<reqwest::Url>,
@@ -124,6 +128,16 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
         RtFeed::read_for_report(response, url.to_string(), Utc::now(), include_records)?
     };
 
+    let previous = args
+        .previous_rt
+        .as_ref()
+        .map(|path| {
+            let file = File::open(path)
+                .with_context(|| format!("open previous snapshot {}", path.display()))?;
+            RtFeed::from_reader(file, path.display().to_string(), at)
+                .with_context(|| format!("decode previous snapshot {}", path.display()))
+        })
+        .transpose()?;
     let _date = args
         .rt_at
         .map(|at| set_validation_date(Some(at.date_naive())));
@@ -136,7 +150,8 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
         .filter(|schedule| schedule.feed.is_none())
         .map(|schedule| ValidationReport::from_container(&schedule.notices))
         .unwrap_or_else(ValidationReport::empty);
-    let outcome = gtfs_guru_rt::validate(rt, schedule, args.rt_max_age);
+    let outcome =
+        gtfs_guru_rt::validate_with_previous(rt, previous.as_ref(), schedule, args.rt_max_age);
     let mut context = ReportSummaryContext::new()
         .with_validator_version(env!("CARGO_PKG_VERSION"))
         .with_validation_time_seconds(started.elapsed().as_secs_f64());

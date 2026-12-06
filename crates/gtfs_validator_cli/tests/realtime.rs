@@ -201,6 +201,51 @@ fn html_embeds_the_stop_record_for_a_departure_before_arrival() {
 }
 
 #[test]
+fn previous_snapshot_adds_one_error_to_the_current_report() {
+    let dir = tempfile::tempdir().unwrap();
+    write_inputs(dir.path());
+    let original = fs::read(dir.path().join("tripupdates.pb")).unwrap();
+    let mut current = FeedMessage::decode(original.as_slice()).unwrap();
+    current.entity[0].id = "updated".into();
+    fs::write(dir.path().join("second.pb"), current.encode_to_vec()).unwrap();
+
+    let result = cli()
+        .current_dir(dir.path())
+        .args([
+            "rt",
+            "--previous-rt",
+            "tripupdates.pb",
+            "--rt",
+            "second.pb",
+            "--no-static",
+            "--rt-at",
+            "2026-12-05T15:01:56Z",
+            "--fail-on",
+            "error",
+            "-o",
+            "out",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    let report = json(&dir.path().join("out/report.json"));
+    let summary = &report["summary"]["realtime"];
+    assert_eq!(summary["previousSource"], "tripupdates.pb");
+    assert_eq!(summary["previousTimestamp"], summary["timestamp"]);
+    let notices = report["notices"].as_array().unwrap();
+    let finding = notices
+        .iter()
+        .find(|n| n["code"] == "rt_changed_feed_same_timestamp")
+        .unwrap();
+    assert_eq!(finding["totalNotices"], 1);
+    let sample = &finding["sampleNotices"][0];
+    assert_eq!(sample["filename"], "second.pb");
+    assert_eq!(sample["entityPath"], "header.timestamp");
+    assert_eq!(sample["previousTimestamp"], summary["timestamp"]);
+    assert_eq!(sample["previousSource"], "tripupdates.pb");
+}
+
+#[test]
 fn inspect_resolves_messages_lists_and_unset_fields() {
     use serde_json::json;
 
