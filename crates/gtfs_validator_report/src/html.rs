@@ -1053,7 +1053,17 @@ fn render_realtime(out: &mut String, realtime: &crate::RealtimeReportSummary) {
     out.push_str("    <section><h2 class=\"section-title\">GTFS-Realtime</h2>\n");
     out.push_str("<p>Source <strong>");
     push_escaped(out, &realtime.source);
-    out.push_str("</strong></p><p>Snapshot checked at ");
+    out.push_str("</strong></p>");
+    if let Some(previous) = &realtime.previous_source {
+        out.push_str("<p>Previous snapshot <strong>");
+        push_escaped(out, previous);
+        out.push_str("</strong>");
+        if let Some(timestamp) = realtime.previous_timestamp {
+            write!(out, " (header timestamp {timestamp})").ok();
+        }
+        out.push_str("</p>");
+    }
+    out.push_str("<p>Snapshot checked at ");
     push_escaped(out, &realtime.fetched_at);
     write!(
         out,

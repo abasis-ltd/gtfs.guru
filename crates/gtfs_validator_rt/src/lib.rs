@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use gtfs_guru_core::{GtfsFeed, NoticeContainer, ValidationOutcome};
 use gtfs_guru_report::{RealtimeReportSummary, ScheduleStatus};
 use prost::Message;
+use sha2::{Digest, Sha256};
 
 #[allow(deprecated)]
 mod cross;
@@ -36,6 +37,7 @@ pub const CROSS_CHECK_COUNT: usize = 14;
 
 pub struct RtFeed {
     message: proto::FeedMessage,
+    wire_digest: [u8; 32],
     service_alerts: Option<proto::FeedMessage>,
     source: String,
     fetched_at: DateTime<Utc>,
@@ -71,6 +73,7 @@ impl RtFeed {
         let message =
             proto::FeedMessage::decode(bytes).context("decode GTFS-Realtime FeedMessage")?;
         Ok(Self {
+            wire_digest: Sha256::digest(bytes).into(),
             message,
             service_alerts: None,
             source,
@@ -104,6 +107,17 @@ pub struct RtOutcome {
 }
 
 pub fn validate(rt: RtFeed, schedule: Option<ValidationOutcome>, max_age: u64) -> RtOutcome {
+    validate_with_previous(rt, None, schedule, max_age)
+}
+
+/// Validate the current snapshot. The optional previous snapshot is from the
+/// same feed, in capture order, regardless of its header timestamp.
+pub fn validate_with_previous(
+    rt: RtFeed,
+    previous: Option<&RtFeed>,
+    schedule: Option<ValidationOutcome>,
+    max_age: u64,
+) -> RtOutcome {
     let (schedule_status, feed, mut notices) = match schedule {
         Some(outcome) => (
             match outcome.feed.as_ref() {
@@ -117,6 +131,9 @@ pub fn validate(rt: RtFeed, schedule: Option<ValidationOutcome>, max_age: u64) -
         None => (ScheduleStatus::NotProvided, None, NoticeContainer::new()),
     };
     rules::check(&rt, max_age, &mut notices);
+    if let Some(previous) = previous {
+        rules::check_sequence(previous, &rt, &mut notices);
+    }
     if let Some(feed) = &feed {
         cross::check(&rt, feed, &mut notices);
     }
@@ -125,6 +142,8 @@ pub fn validate(rt: RtFeed, schedule: Option<ValidationOutcome>, max_age: u64) -
         notices,
         realtime: RealtimeReportSummary {
             source: rt.source,
+            previous_source: previous.map(|feed| feed.source.clone()),
+            previous_timestamp: previous.and_then(|feed| feed.message.header.timestamp),
             fetched_at: rt.fetched_at.to_rfc3339(),
             version: rt.message.header.gtfs_realtime_version,
             timestamp: rt.message.header.timestamp,

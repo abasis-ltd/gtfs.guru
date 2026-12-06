@@ -1869,6 +1869,7 @@ dependencies = [
  "prost-reflect",
  "protox",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

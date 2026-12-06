@@ -221,6 +221,10 @@ pub enum ScheduleStatus {
 #[serde(rename_all = "camelCase")]
 pub struct RealtimeReportSummary {
     pub source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_timestamp: Option<u64>,
     pub fetched_at: String,
     pub version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
