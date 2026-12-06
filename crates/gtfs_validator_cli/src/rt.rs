@@ -31,6 +31,10 @@ pub(crate) struct RtArgs {
     #[arg(long, value_name = "URL")]
     rt_url: Option<reqwest::Url>,
 
+    /// Companion Service Alerts protobuf for the same capture, used for detour checks.
+    #[arg(long, requires = "input", value_name = "FILE")]
+    rt_alerts: Option<PathBuf>,
+
     /// GTFS Schedule ZIP or unpacked directory.
     #[arg(short, long, value_name = "PATH")]
     input: Option<PathBuf>,
@@ -102,7 +106,7 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
     let started = Instant::now();
     let at = args.rt_at.unwrap_or_else(Utc::now);
     let include_records = args.output.is_some();
-    let (rt, inspector) = if let Some(path) = &args.rt {
+    let (mut rt, inspector) = if let Some(path) = &args.rt {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
         RtFeed::read_for_report(file, path.display().to_string(), at, include_records)?
     } else {
@@ -123,6 +127,12 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
             .context("download GTFS-Realtime snapshot")?;
         RtFeed::read_for_report(response, url.to_string(), Utc::now(), include_records)?
     };
+    if let Some(path) = &args.rt_alerts {
+        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let alerts = RtFeed::from_reader(file, path.display().to_string(), at)
+            .with_context(|| format!("read companion Service Alerts {}", path.display()))?;
+        rt = rt.with_service_alerts(alerts);
+    }
 
     let _date = args
         .rt_at

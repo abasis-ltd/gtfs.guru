@@ -1751,7 +1751,27 @@ fn distance_meters_vec(a: Vec3, b: Vec3) -> f64 {
     angular_distance(a, b) * EARTH_RADIUS_METERS
 }
 
-#[allow(dead_code)]
+/// Distance from a point to the shorter great-circle arc between two endpoints.
+/// Coordinates are (latitude, longitude) in degrees.
+pub fn distance_to_segment_meters(
+    (lat, lon): (f64, f64),
+    (left_lat, left_lon): (f64, f64),
+    (right_lat, right_lon): (f64, f64),
+) -> f64 {
+    closest_point_on_segment(
+        LatLng { lat, lon },
+        LatLng {
+            lat: left_lat,
+            lon: left_lon,
+        },
+        LatLng {
+            lat: right_lat,
+            lon: right_lon,
+        },
+    )
+    .1
+}
+
 fn closest_point_on_segment(point: LatLng, left: LatLng, right: LatLng) -> (LatLng, f64) {
     let p = lat_lng_to_vec(point);
     let a = lat_lng_to_vec(left);

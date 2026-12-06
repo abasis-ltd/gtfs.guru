@@ -13,7 +13,7 @@ gtfs-guru rt --rt-url https://example.com/tripupdates.pb --no-static --stdout
 
 `-o` writes `report.json`, `report.html`, and `system_errors.json`.
 `--fail-on error` exits 2 after writing the reports if there are errors.
-`--no-static` runs realtime checks and records that all 12 cross-checks were
+`--no-static` runs realtime checks and records that all 14 cross-checks were
 skipped. A schedule with unreadable reference tables runs the checks for
 available tables and records a partial result. `--rt-at` takes the capture time
 of a local file in RFC3339 format. `--rt-max-age` defaults to 90 seconds.
@@ -128,6 +128,24 @@ the local protobuf's modification time to the same value before invoking the
 
 ## VehiclePositions and Alerts
 
+E028 measures the ground distance to the schedule coverage bounds and reports
+positions more than one mile outside them. It uses `shapes.txt`, with valid
+stop coordinates as a fallback. E029 measures the shortest distance to a
+segment of the scheduled trip's shape and reports distances above 200 m.
+Positions outside coverage are reported under E028.
+
+E029 accounts for `DETOUR` alerts in the snapshot or a companion Alerts file
+from the same capture. Selectors match the trip or route and all supplied
+qualifiers. The position timestamp determines whether the detour applies.
+When the position has no timestamp, the check uses the feed header time and
+then the capture time. The alert's `impact_period` takes precedence over
+the legacy `active_period`.
+
+```bash
+gtfs-guru rt --rt vehiclepositions.pb --rt-alerts alerts.pb -i static.zip \
+  --rt-at 2026-12-05T18:34:30Z --stdout
+```
+
 The corpus includes two complete King County Metro snapshots captured at
 2026-12-05 18:34:30 UTC and a one-field mutation of each. Both use the same
 `mdb-1330` schedule as the Puget Sound TripUpdates fixture. The original
@@ -139,8 +157,21 @@ bytes, capture time, SHA-256 digests and each mutation path are pinned in
 | [VehiclePositions, mdb-1542](https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1542) | 402 | Entity `1796495640_18734`, bearing 270° to 361° | E027: 1 / 1 |
 | [Alerts, mdb-1541](https://mobilitydatabase.org/feeds/gtfs_rt/mdb-1541) | 78 | Alert `82885`, first active period end 1798804740 seconds to 1798804740000 milliseconds | E001: 1 / 1 |
 
-All other counts match the original snapshot for each validator. Three
-VehiclePositions have conflicting stop IDs and sequences. GTFS Guru checks
+All other counts match the original snapshot for each validator. For both
+VehiclePositions fixtures, E028 reports six records at `(0, 0)` in both
+validators. The pinned Java batch run reports six E029 findings from the position
+snapshot. The same snapshot alone gives four in GTFS Guru. Two vehicles
+flagged by Java are about 177 m and 138 m from their trip shapes when measured
+on the Earth in meters. Java constructs its buffer in degrees.
+[Pinned Java implementation](https://github.com/MobilityData/gtfs-realtime-validator/blob/7041fa3fcaf674bf730e17325c179d329cdff6f2/gtfs-realtime-validator-lib/src/main/java/edu/usf/cutr/gtfsrtvalidator/lib/validation/GtfsMetadata.java)
+
+The regression run supplies the frozen companion Alerts snapshot to GTFS Guru.
+Alert `98487` covers the positions of vehicles `9645` and `9677`, reducing
+the expected E029 count to two. The remaining vehicles are `7050` (664.1 m)
+and `7430` (237.8 m). The [GTFS best practices](https://gtfs.org/documentation/realtime/realtime-best-practices/#position)
+describe the 200 m threshold and the detour exception.
+
+Three VehiclePositions have conflicting stop IDs and sequences. GTFS Guru checks
 these under E045, while the pinned Java code applies E045 to TripUpdates.
 Both tools find alert 90381 referencing unknown stop 71371. GTFS Guru reports
 `rt_alert_unknown_entity` and Java reports E011.
@@ -200,7 +231,7 @@ cross-reference rules.
 Out: monitoring and checks across multiple snapshots or separate realtime feeds,
 the remaining cross-reference rules, and the browser and desktop GUI.
 
-The MVP has 23 realtime rules, 12 cross-reference checks, and a configurable
+The initial MVP had 23 realtime rules, 12 cross-reference checks, and a configurable
 snapshot age warning. The notice schema lists upstream rule IDs where there is
 a direct counterpart.
 
