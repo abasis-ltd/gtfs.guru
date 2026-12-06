@@ -60,6 +60,24 @@ class ParityTest(unittest.TestCase):
                     expected[key] = expected.get(key, 0) + 1
                     self.assertEqual(mutated[side], expected)
 
+    def test_vehicle_geometry_differences_are_pinned_to_the_alert_snapshot(self):
+        rules = {
+            "E028": "rt_vehicle_outside_coverage",
+            "E029": "rt_vehicle_off_trip_shape",
+            "E045": "rt_stop_sequence_mismatch",
+        }
+        for case_id in ("king-county-metro-vehiclepositions", "king-county-metro-vehiclepositions-mutated"):
+            with self.subTest(case_id=case_id):
+                case = self.cases[case_id]
+                self.assertEqual(case["alerts_case"], "king-county-metro-alerts")
+                issues, diffs = compare(case, rules, case["rust"], case["java"])
+                self.assertEqual(issues, {})
+                self.assertEqual(diffs["E029"], {"rust": 2, "java": 6})
+                self.assertNotIn("E028", diffs)
+                without_alerts = {**case["rust"], rules["E029"]: 4}
+                issues, _ = compare(case, rules, without_alerts, case["java"])
+                self.assertEqual(set(issues), {"rust_counts", "parity"})
+
     def test_equal_but_changed_counts_are_rejected(self):
         case = self.cases["king-county-metro"]
         issues, _ = compare(case, RULES, {**case["rust"], E022: 29}, {**case["java"], "E022": 29})

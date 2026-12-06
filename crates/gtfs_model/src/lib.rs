@@ -463,7 +463,7 @@ pub enum RouteType {
 }
 
 impl RouteType {
-    fn from_i32(value: i32) -> Self {
+    pub fn from_i32(value: i32) -> Self {
         match value {
             0 => RouteType::Tram,
             1 => RouteType::Subway,

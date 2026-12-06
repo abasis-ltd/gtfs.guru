@@ -7,12 +7,13 @@ use gtfs_guru_core::feed::{
 };
 use gtfs_guru_core::{GtfsFeed, NoticeContainer};
 use gtfs_guru_model::{
-    Calendar, DirectionId, ExceptionType, GtfsDate, LocationType, ServiceAvailability, Stop,
+    Calendar, DirectionId, ExceptionType, GtfsDate, LocationType, Route, ServiceAvailability, Stop,
     StopTime, StringId, Trip,
 };
 
 use crate::proto::{trip_descriptor::ScheduleRelationship, EntitySelector, TripDescriptor};
 use crate::rules::{nonempty, parse_date, parse_time, Checks, Location, Rule, Scope};
+use crate::vehicle_geometry::VehicleGeometry;
 use crate::RtFeed;
 
 const REFERENCE_TABLES: &[&str] = &[
@@ -37,7 +38,7 @@ struct Schedule<'a> {
     feed: &'a GtfsFeed,
     trips: HashMap<StringId, &'a Trip>,
     stops: HashMap<StringId, &'a Stop>,
-    routes: HashSet<StringId>,
+    routes: HashMap<StringId, &'a Route>,
     agencies: HashSet<StringId>,
     frequency_trips: HashSet<StringId>,
     calendars: HashMap<StringId, &'a Calendar>,
@@ -64,7 +65,7 @@ impl<'a> Schedule<'a> {
                 .routes
                 .rows
                 .iter()
-                .map(|route| route.route_id)
+                .map(|route| (route.route_id, route))
                 .collect(),
             agencies: feed
                 .agency
@@ -164,7 +165,9 @@ impl<'a> Schedule<'a> {
         let route = nonempty(descriptor.route_id.as_deref());
         if let Some(route) = route {
             if !self.feed.table_has_errors(ROUTES_FILE)
-                && !self.id(route).is_some_and(|id| self.routes.contains(&id))
+                && !self
+                    .id(route)
+                    .is_some_and(|id| self.routes.contains_key(&id))
             {
                 checks.flag(Rule::UnknownRoute, "trip.route_id", location);
             }
@@ -339,7 +342,7 @@ impl<'a> Schedule<'a> {
                     .route_id
                     .as_deref()
                     .and_then(|id| self.id(id))
-                    .is_some_and(|id| self.routes.contains(&id)),
+                    .is_some_and(|id| self.routes.contains_key(&id)),
             ),
             (
                 "alert.informed_entity.trip.route_id",
@@ -347,7 +350,7 @@ impl<'a> Schedule<'a> {
                 trip_route,
                 trip_route
                     .and_then(|id| self.id(id))
-                    .is_some_and(|id| self.routes.contains(&id)),
+                    .is_some_and(|id| self.routes.contains_key(&id)),
             ),
             (
                 "alert.informed_entity.trip.trip_id",
@@ -376,6 +379,7 @@ impl<'a> Schedule<'a> {
 pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer) {
     let mut checks = Checks { rt, notices };
     let schedule = Schedule::new(feed);
+    let mut vehicle_geometry = None;
     for (index, entity) in rt.message.entity.iter().enumerate() {
         let location = Location::for_entity(index, entity);
         if let Some(update) = &entity.trip_update {
@@ -413,6 +417,27 @@ pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer)
                     .filter(|_| trip.schedule_relationship() != ScheduleRelationship::Replacement)
             });
             schedule.check_stop(trip, location, None, &mut checks);
+            if vehicle.position.is_some() {
+                let route = trip.and_then(|trip| schedule.routes.get(&trip.route_id).copied());
+                let scheduled_stop = if nonempty(location.stop).is_none()
+                    && !feed.table_has_errors(STOP_TIMES_FILE)
+                {
+                    trip.zip(location.sequence)
+                        .and_then(|(trip, sequence)| {
+                            schedule.stop_at_sequence(trip.trip_id, sequence)
+                        })
+                        .map(|stop| feed.pool.resolve(stop.stop_id))
+                } else {
+                    None
+                };
+                let location = Location {
+                    stop: nonempty(location.stop).or(scheduled_stop.as_deref()),
+                    ..location
+                };
+                vehicle_geometry
+                    .get_or_insert_with(|| VehicleGeometry::new(feed, rt))
+                    .check_position(vehicle, trip, route, location, &mut checks);
+            }
         }
         if let Some(alert) = &entity.alert {
             for (index, selector) in alert.informed_entity.iter().enumerate() {

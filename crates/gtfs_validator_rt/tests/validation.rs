@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use gtfs_guru_core::{GtfsFeed, NoticeContainer, ValidationOutcome};
 use gtfs_guru_model::{
     Calendar, CalendarDate, DirectionId, ExceptionType, Frequency, GtfsDate, GtfsTime,
-    LocationType, Route, ServiceAvailability, Stop, StopTime, Trip,
+    LocationType, Route, ServiceAvailability, Shape, Stop, StopTime, Trip,
 };
 use gtfs_guru_report::ScheduleStatus;
 use gtfs_guru_rt::proto::{
@@ -171,14 +171,17 @@ fn schedule() -> GtfsFeed {
 }
 
 fn run(message: FeedMessage, schedule: Option<ValidationOutcome>) -> RtOutcome {
+    validate(read_snapshot(message), schedule, DEFAULT_MAX_AGE)
+}
+
+fn read_snapshot(message: FeedMessage) -> RtFeed {
     let bytes = message.encode_to_vec();
-    let rt = RtFeed::from_reader(
+    RtFeed::from_reader(
         bytes.as_slice(),
         "feed.pb".into(),
         DateTime::<Utc>::from_timestamp(NOW as i64, 0).unwrap(),
     )
-    .unwrap();
-    validate(rt, schedule, DEFAULT_MAX_AGE)
+    .unwrap()
 }
 
 fn with_schedule(feed: GtfsFeed) -> Option<ValidationOutcome> {
@@ -273,7 +276,50 @@ const RT_CASES: &[RtCase] = &[
 
 type CrossCase = (&'static str, fn(&mut FeedMessage, &mut GtfsFeed));
 
+fn place_vehicle(
+    fixture: &mut FeedMessage,
+    schedule: &mut GtfsFeed,
+    latitude: f32,
+    longitude: f32,
+) {
+    let trip = update(fixture).trip.clone();
+    let vehicle = vehicles(fixture);
+    vehicle.trip = Some(trip);
+    let position = vehicle.position.as_mut().unwrap();
+    position.latitude = latitude;
+    position.longitude = longitude;
+
+    let shape_id = schedule.pool.intern("night-shape");
+    schedule.trips.rows[0].shape_id = Some(shape_id);
+    schedule
+        .shapes
+        .get_or_insert_with(Default::default)
+        .rows
+        .extend([
+            Shape {
+                shape_id,
+                shape_pt_lat: 47.6,
+                shape_pt_lon: -122.2,
+                shape_pt_sequence: 2,
+                shape_dist_traveled: None,
+            },
+            Shape {
+                shape_id,
+                shape_pt_lat: 47.6,
+                shape_pt_lon: -122.4,
+                shape_pt_sequence: 1,
+                shape_dist_traveled: None,
+            },
+        ]);
+}
+
 const CROSS_CASES: &[CrossCase] = &[
+    ("rt_vehicle_outside_coverage", |m, feed| {
+        place_vehicle(m, feed, 0.0, 0.0)
+    }),
+    ("rt_vehicle_off_trip_shape", |m, feed| {
+        place_vehicle(m, feed, 47.603, -122.3)
+    }),
     ("rt_unknown_trip_id", |m, _| {
         update(m).trip.trip_id = Some("unknown-trip".into())
     }),
@@ -528,7 +574,7 @@ fn cross_reference_rules_fire_only_when_schedule_is_available() {
             !rt_only.notices.iter().any(|notice| notice.code == *code),
             "{code}"
         );
-        assert_eq!(rt_only.realtime.cross_checks_skipped, Some(12));
+        assert_eq!(rt_only.realtime.cross_checks_skipped, Some(14));
         let combined = run(fixture, with_schedule(feed));
         let notice = combined
             .notices
@@ -539,6 +585,117 @@ fn cross_reference_rules_fire_only_when_schedule_is_available() {
         assert_eq!(notice.row, None);
         assert_eq!(notice.context["entityId"], "update-1");
     }
+}
+
+#[test]
+fn vehicle_shape_distances_and_detour_scope_follow_the_observation_time() {
+    use gtfs_guru_rt::proto::{alert::Effect, TimeRange};
+
+    let mut fixture = message();
+    let mut feed = schedule();
+    place_vehicle(&mut fixture, &mut feed, 47.603, -122.3);
+    vehicles(&mut fixture).current_stop_sequence = Some(1);
+    let alerts = |end, route, direction, stop: Option<&str>| {
+        let mut alerts = message();
+        alerts.entity = vec![FeedEntity {
+            id: "detour".into(),
+            alert: Some(Alert {
+                effect: Some(Effect::Detour.into()),
+                impact_period: vec![TimeRange {
+                    start: Some(NOW - 3),
+                    end,
+                }],
+                informed_entity: vec![EntitySelector {
+                    route_id: Some(route),
+                    direction_id: Some(direction),
+                    stop_id: stop.map(str::to_owned),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }];
+        read_snapshot(alerts)
+    };
+
+    let check = |fixture: FeedMessage, companion| {
+        let mut rt = read_snapshot(fixture);
+        if let Some(alerts) = companion {
+            rt = rt.with_service_alerts(alerts);
+        }
+        validate(rt, with_schedule(feed.clone()), DEFAULT_MAX_AGE)
+    };
+
+    for (companion, off_shape) in [
+        (None, true),
+        (Some(alerts(Some(NOW - 2), "route-1".into(), 0, None)), true),
+        (Some(alerts(None, "route-2".into(), 0, None)), true),
+        (Some(alerts(None, "route-1".into(), 1, None)), true),
+        (
+            Some(alerts(None, "route-1".into(), 0, Some("stop-2"))),
+            true,
+        ),
+        (
+            Some(alerts(None, "route-1".into(), 0, Some("stop-1"))),
+            false,
+        ),
+        (Some(alerts(None, "route-1".into(), 0, None)), false),
+    ] {
+        let outcome = check(fixture.clone(), companion);
+        let notice = outcome
+            .notices
+            .iter()
+            .find(|notice| notice.code == "rt_vehicle_off_trip_shape");
+        assert_eq!(notice.is_some(), off_shape);
+        if let Some(notice) = notice {
+            assert!((320.0..340.0).contains(&notice.context["distanceMeters"].as_f64().unwrap()));
+            assert_eq!(notice.context["limitMeters"], 200.0);
+            assert_eq!(notice.context["shapeId"], "night-shape");
+            assert_eq!(notice.context["entityPath"], "entity[0].vehicle.position");
+        }
+        assert!(!outcome
+            .notices
+            .iter()
+            .any(|notice| notice.code == "rt_vehicle_outside_coverage"));
+    }
+
+    vehicles(&mut fixture).position.as_mut().unwrap().latitude = 47.601;
+    assert!(!check(fixture.clone(), None)
+        .notices
+        .iter()
+        .any(|notice| notice.code == "rt_vehicle_off_trip_shape"));
+
+    vehicles(&mut fixture).position.as_mut().unwrap().latitude = 0.0;
+    let outside = check(fixture, Some(alerts(None, "route-1".into(), 0, None)));
+    assert!(outside
+        .notices
+        .iter()
+        .any(|notice| notice.code == "rt_vehicle_outside_coverage"));
+    assert!(!outside
+        .notices
+        .iter()
+        .any(|notice| notice.code == "rt_vehicle_off_trip_shape"));
+}
+
+#[test]
+fn coverage_falls_back_to_stops_without_a_shape_table() {
+    let mut fixture = message();
+    let trip = update(&mut fixture).trip.clone();
+    let vehicle = vehicles(&mut fixture);
+    vehicle.trip = Some(trip);
+    vehicle.position.as_mut().unwrap().latitude = 48.0;
+    let mut feed = schedule();
+    feed.stops.rows[0].stop_lat = Some(47.6);
+    feed.stops.rows[0].stop_lon = Some(-122.3);
+    let outcome = run(fixture, with_schedule(feed));
+    assert!(outcome
+        .notices
+        .iter()
+        .any(|notice| notice.code == "rt_vehicle_outside_coverage"));
+    assert!(!outcome
+        .notices
+        .iter()
+        .any(|notice| notice.code == "rt_vehicle_off_trip_shape"));
 }
 
 #[test]

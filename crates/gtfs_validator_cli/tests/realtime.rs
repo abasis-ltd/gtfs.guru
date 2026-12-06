@@ -325,7 +325,7 @@ fn realtime_only_stdout_reports_skipped_checks_and_applies_freshness() {
         report["summary"]["realtime"]["scheduleStatus"],
         "notProvided"
     );
-    assert_eq!(report["summary"]["realtime"]["crossChecksSkipped"], 12);
+    assert_eq!(report["summary"]["realtime"]["crossChecksSkipped"], 14);
     let notices = report["notices"].as_array().unwrap();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0]["code"], "rt_stale_feed");

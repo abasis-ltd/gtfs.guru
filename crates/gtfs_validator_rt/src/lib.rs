@@ -14,6 +14,8 @@ mod cross;
 #[cfg(feature = "inspect")]
 mod inspect;
 mod rules;
+#[allow(deprecated)] // Existing feeds still publish Alert.active_period.
+mod vehicle_geometry;
 
 #[cfg(feature = "inspect")]
 pub use inspect::{inspect, RecordInspector};
@@ -31,11 +33,12 @@ pub mod proto {
 
 pub const DEFAULT_MAX_AGE: u64 = 90;
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
-pub const CROSS_CHECK_COUNT: usize = 12;
+pub const CROSS_CHECK_COUNT: usize = 14;
 
 pub struct RtFeed {
     message: proto::FeedMessage,
     wire_digest: [u8; 32],
+    service_alerts: Option<proto::FeedMessage>,
     source: String,
     fetched_at: DateTime<Utc>,
 }
@@ -72,9 +75,16 @@ impl RtFeed {
         Ok(Self {
             wire_digest: Sha256::digest(bytes).into(),
             message,
+            service_alerts: None,
             source,
             fetched_at,
         })
+    }
+
+    /// Use a companion snapshot's Service Alerts as context for vehicle geometry.
+    pub fn with_service_alerts(mut self, alerts: Self) -> Self {
+        self.service_alerts = Some(alerts.message);
+        self
     }
 }
 

@@ -20,7 +20,7 @@ use crate::RtFeed;
 const SPEC: &str = "https://gtfs.org/documentation/realtime/reference/";
 const CANONICAL_RULES: &str =
     "https://github.com/MobilityData/gtfs-realtime-validator/blob/master/RULES.md";
-const MAX_POSIX_SECONDS: u64 = 253_402_300_799; // 9999-12-31 UTC.
+pub(crate) const MAX_POSIX_SECONDS: u64 = 253_402_300_799; // 9999-12-31 UTC.
 const MAX_CLOCK_SKEW: u64 = 60;
 
 // One catalog supplies the emitted codes, messages, severities, and exported schema.
@@ -53,6 +53,8 @@ rules! {
     DepartureBeforeArrival, "rt_departure_before_arrival", Error, "E025", "Departure time precedes arrival time at this stop.";
     Position, "rt_invalid_vehicle_position", Error, "E026", "Vehicle latitude and longitude must be within the WGS84 coordinate ranges.";
     Bearing, "rt_invalid_vehicle_bearing", Error, "E027", "Vehicle bearing must be between 0 and 360 degrees.";
+    OutsideCoverage, "rt_vehicle_outside_coverage", Error, "E028", "This vehicle position is outside the GTFS coverage area.";
+    OffTripShape, "rt_vehicle_off_trip_shape", Error, "E029", "This vehicle position is more than 200 meters from its scheduled trip shape.";
     Version, "rt_invalid_version", Error, "E038", "The feed header must specify a supported GTFS-Realtime version (1.0 or 2.0).";
     IsDeleted, "rt_is_deleted_in_full_dataset", Error, "E039", "A FULL_DATASET feed must omit is_deleted.";
     MissingStop, "rt_missing_stop_reference", Error, "E040", "The stop time update must specify stop_id or stop_sequence.";
@@ -127,8 +129,18 @@ pub fn notice_schema() -> BTreeMap<String, NoticeSchema> {
                 url_references: links,
                 ..Default::default()
             });
+            let geometry_fields: &[(&str, &str)] = match rule {
+                Rule::OutsideCoverage => &[("distanceMeters", "number"), ("limitMeters", "number")],
+                Rule::OffTripShape => &[
+                    ("distanceMeters", "number"),
+                    ("limitMeters", "number"),
+                    ("shapeId", "string"),
+                ],
+                _ => &[],
+            };
             schema.properties = CONTEXT_FIELDS
                 .iter()
+                .chain(geometry_fields)
                 .map(|&(name, kind)| {
                     (
                         name.into(),
@@ -258,7 +270,12 @@ impl Checks<'_> {
         self.notices.push(notice);
     }
 
-    fn notice(&self, rule: Rule, field: &str, location: Location<'_>) -> ValidationNotice {
+    pub(crate) fn notice(
+        &self,
+        rule: Rule,
+        field: &str,
+        location: Location<'_>,
+    ) -> ValidationNotice {
         let (code, severity, _, description) = rule.definition();
         let mut notice = ValidationNotice::new(code, severity, description);
         notice.file = Some(self.rt.source.clone());

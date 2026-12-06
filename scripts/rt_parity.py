@@ -192,16 +192,19 @@ def compare(case, mapping, rust, java):
     return issues, differences
 
 
-def run_case(case, inputs, out, binary, jar, mapping):
+def run_case(case, inputs, out, binary, jar, mapping, alerts=None):
     out.mkdir(exist_ok=True)
     for artifact in ("java.json", "java.log"):
         (out / artifact).unlink(missing_ok=True)
     rust_path = out / "rust.json"
+    command = [
+        binary, "rt", "--input", inputs["schedule"], "--rt", inputs["realtime"],
+        "--rt-at", case["captured_at"], "--stdout",
+    ]
+    if alerts is not None:
+        command.extend(["--rt-alerts", alerts])
     with rust_path.open("w", encoding="utf-8") as result:
-        run_logged([
-            binary, "rt", "--input", inputs["schedule"], "--rt", inputs["realtime"],
-            "--rt-at", case["captured_at"], "--stdout",
-        ], out / "rust.log", 120, stdout=result)
+        run_logged(command, out / "rust.log", 120, stdout=result)
 
     report = read_json(rust_path)
     summary = report["summary"]["realtime"]
@@ -234,6 +237,7 @@ def run_case(case, inputs, out, binary, jar, mapping):
 
 def check(manifest, args):
     cases = manifest["cases"]
+    cases_by_id = {case["id"]: case for case in cases}
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     binary = args.bin.resolve()
@@ -247,7 +251,14 @@ def check(manifest, args):
         for case in cases:
             case_id = case["id"]
             try:
-                result = run_case(case, paths[case_id], out / case_id, binary, jar, mapping)
+                alerts = None
+                if "alerts_case" in case:
+                    companion = cases_by_id[case["alerts_case"]]
+                    if (companion["captured_at"] != case["captured_at"]
+                            or companion["schedule"]["sha256"] != case["schedule"]["sha256"]):
+                        raise ValueError(f"{companion['id']}: expected the same capture and schedule")
+                    alerts = paths[companion["id"]]["realtime"]
+                result = run_case(case, paths[case_id], out / case_id, binary, jar, mapping, alerts)
             except (OSError, ValueError, KeyError) as error:
                 result = {"id": case_id, "issues": {"execution": str(error)}}
             results.append(result)

@@ -312,6 +312,7 @@
     },
     {
       "id": "king-county-metro-vehiclepositions",
+      "alerts_case": "king-county-metro-alerts",
       "provider": "King County Metro (Puget Sound)",
       "schedule_feed_id": "mdb-1330",
       "realtime_feed_id": "mdb-1542",
@@ -331,7 +332,9 @@
         "rt_duplicate_vehicle_id": 5,
         "rt_missing_entity_timestamp": 6,
         "rt_missing_schedule_relationship": 402,
-        "rt_stop_sequence_mismatch": 3
+        "rt_stop_sequence_mismatch": 3,
+        "rt_vehicle_off_trip_shape": 2,
+        "rt_vehicle_outside_coverage": 6
       },
       "java": {
         "E028": 6,
@@ -341,6 +344,11 @@
         "W009": 402
       },
       "expected_differences": {
+        "E029": {
+          "java": 6,
+          "rust": 2,
+          "reason": "Two positions are within 200 m in the spherical calculation. Companion alert 98487 covers two other positions on a detour."
+        },
         "E045": {
           "java": 0,
           "rust": 3,
@@ -350,6 +358,7 @@
     },
     {
       "id": "king-county-metro-vehiclepositions-mutated",
+      "alerts_case": "king-county-metro-alerts",
       "provider": "King County Metro (Puget Sound)",
       "schedule_feed_id": "mdb-1330",
       "realtime_feed_id": "mdb-1542",
@@ -370,7 +379,9 @@
         "rt_invalid_vehicle_bearing": 1,
         "rt_missing_entity_timestamp": 6,
         "rt_missing_schedule_relationship": 402,
-        "rt_stop_sequence_mismatch": 3
+        "rt_stop_sequence_mismatch": 3,
+        "rt_vehicle_off_trip_shape": 2,
+        "rt_vehicle_outside_coverage": 6
       },
       "java": {
         "E027": 1,
@@ -381,6 +392,11 @@
         "W009": 402
       },
       "expected_differences": {
+        "E029": {
+          "java": 6,
+          "rust": 2,
+          "reason": "Two positions are within 200 m in the spherical calculation. Companion alert 98487 covers two other positions on a detour."
+        },
         "E045": {
           "java": 0,
           "rust": 3,
