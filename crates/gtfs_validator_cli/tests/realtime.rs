@@ -59,6 +59,14 @@ fn json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+fn inspect(dir: &Path, path: &str) -> std::process::Output {
+    cli()
+        .current_dir(dir)
+        .args(["rt", "inspect", "--rt", "tripupdates.pb", "--path", path])
+        .output()
+        .unwrap()
+}
+
 #[test]
 fn combined_report_and_exit_status_include_both_feeds() {
     let dir = tempfile::tempdir().unwrap();
@@ -99,24 +107,97 @@ fn combined_report_and_exit_status_include_both_feeds() {
     assert_eq!(rt["totalNotices"], 1);
     assert_eq!(rt["sampleNotices"][0]["entityId"], "canceled-trip");
     assert_eq!(rt["sampleNotices"][0]["tripId"], "missing-trip");
+    let path = "entity[0].trip_update.trip.trip_id";
+    assert_eq!(rt["sampleNotices"][0]["entityPath"], path);
+    assert_eq!(rt["sampleNotices"][0]["fieldName"], "trip.trip_id");
     assert!(rt["sampleNotices"][0].get("csvRowNumber").is_none());
+    let inspected = inspect(
+        dir.path(),
+        rt["sampleNotices"][0]["entityPath"].as_str().unwrap(),
+    );
+    assert!(inspected.status.success(), "{inspected:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&inspected.stdout).unwrap(),
+        "missing-trip"
+    );
 
     let html = fs::read_to_string(out.join("report.html")).unwrap();
     assert!(html.contains("GTFS Schedule and Realtime Validation Report"));
     assert!(html.contains("rt_unknown_trip_id"));
     assert!(html.contains("missing_stop_name"));
+    assert!(html.contains(path));
     let sarif = json(&out.join("rt.sarif.json"));
     let findings = sarif["runs"][0]["results"].as_array().unwrap();
     assert!(findings
         .iter()
         .any(|finding| finding["ruleId"] == "missing_stop_name"));
-    assert!(findings
+    let rt_finding = findings
         .iter()
-        .any(|finding| finding["ruleId"] == "rt_unknown_trip_id"));
+        .find(|finding| finding["ruleId"] == "rt_unknown_trip_id")
+        .unwrap();
+    assert!(rt_finding["message"]["text"]
+        .as_str()
+        .unwrap()
+        .contains(path));
     assert_eq!(
         json(&out.join("system_errors.json"))["notices"],
         serde_json::json!([])
     );
+}
+
+#[test]
+fn inspect_resolves_messages_lists_and_unset_fields() {
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    write_inputs(dir.path());
+    for (path, expected) in [
+        ("header.timestamp", json!("1796482901")),
+        ("header.incrementality", json!("FULL_DATASET")),
+        (
+            "entity[0].trip_update.trip",
+            json!({"trip_id": "missing-trip", "schedule_relationship": "CANCELED"}),
+        ),
+        ("entity[0].vehicle.vehicle.id", Value::Null),
+        ("entity[0].trip_update.stop_time_update", json!([])),
+    ] {
+        let result = inspect(dir.path(), path);
+        assert!(result.status.success(), "{path}: {result:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+            expected,
+            "{path}"
+        );
+    }
+
+    let result = inspect(dir.path(), "entity");
+    assert!(result.status.success(), "{result:?}");
+    let entities: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(entities.as_array().unwrap().len(), 1);
+    assert_eq!(entities[0]["id"], "canceled-trip");
+}
+
+#[test]
+fn inspect_errors_are_written_to_stderr_without_json() {
+    let dir = tempfile::tempdir().unwrap();
+    write_inputs(dir.path());
+    for (path, diagnostic) in [
+        ("entity[1].id", "out of bounds"),
+        ("entity[0].missing_field", "unknown protobuf field"),
+        ("entity[-1]", "invalid index"),
+        ("entity[0].", "invalid protobuf field"),
+        ("entity.id", "requires an index"),
+        ("header[0]", "is not repeated"),
+        ("header.timestamp.timezone", "has no child fields"),
+    ] {
+        let result = inspect(dir.path(), path);
+        assert_eq!(result.status.code(), Some(1), "{path}: {result:?}");
+        assert!(result.stdout.is_empty(), "{path}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(diagnostic),
+            "{path}: {result:?}"
+        );
+    }
 }
 
 #[test]

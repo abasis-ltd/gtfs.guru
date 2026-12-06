@@ -374,6 +374,8 @@ fn compares_all_absolute_time_pairs_across_an_untimed_stop() {
     assert!(notices
         .iter()
         .any(|notice| notice.field.as_deref() == Some("arrival.time")
+            && notice.context["entityPath"]
+                == "entity[0].trip_update.stop_time_update[2].arrival.time"
             && notice.context["previousFieldName"] == "departure.time"
             && notice.context["previousTimestamp"] == time + 15));
 
@@ -395,7 +397,7 @@ fn warns_for_descriptors_and_only_the_first_implicit_stop_per_update() {
     second_update.stop_time_update[0].schedule_relationship =
         Some(StopRelationship::Scheduled.into());
     fixture.entity.push(FeedEntity {
-        id: "update-2".into(),
+        id: "update-1".into(),
         trip_update: Some(second_update),
         ..Default::default()
     });
@@ -421,13 +423,97 @@ fn warns_for_descriptors_and_only_the_first_implicit_stop_per_update() {
             (
                 notice.context["entityId"].as_str(),
                 notice.context["stopSequence"].as_u64(),
+                notice.context["entityPath"].as_str().unwrap(),
             )
         })
         .collect();
     assert_eq!(
         stop_warnings,
-        [(Some("update-1"), Some(1)), (Some("update-2"), Some(2))]
+        [
+            (
+                Some("update-1"),
+                Some(1),
+                "entity[0].trip_update.stop_time_update[0].schedule_relationship"
+            ),
+            (
+                Some("update-1"),
+                Some(2),
+                "entity[1].trip_update.stop_time_update[1].schedule_relationship"
+            ),
+        ]
     );
+}
+
+#[test]
+#[allow(deprecated)] // TimeRange is still published by existing producers.
+fn paths_follow_protobuf_fields_in_vehicle_alert_and_cross_reference_notices() {
+    use gtfs_guru_rt::proto::{trip_update::stop_time_update::StopTimeProperties, TimeRange};
+
+    let mut fixture = message();
+    fixture.header.timestamp = None;
+    stop(&mut fixture).arrival.as_mut().unwrap().time = Some(-1);
+    stop(&mut fixture).stop_time_properties = Some(StopTimeProperties {
+        assigned_stop_id: Some("unknown-stop".into()),
+        ..Default::default()
+    });
+    let trip = update(&mut fixture).trip.clone();
+    let vehicle = vehicles(&mut fixture);
+    vehicle.trip = Some(trip);
+    vehicle.current_stop_sequence = Some(100);
+    vehicle.vehicle = None;
+    vehicle.timestamp = None;
+    fixture.entity[0].alert = Some(Alert {
+        active_period: vec![
+            TimeRange::default(),
+            TimeRange {
+                end: Some(u64::MAX),
+                ..Default::default()
+            },
+        ],
+        informed_entity: vec![
+            EntitySelector::default(),
+            EntitySelector {
+                stop_id: Some("unknown-stop".into()),
+                trip: Some(TripDescriptor::default()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    let outcome = run(fixture, with_schedule(schedule()));
+    for (field, path) in [
+        ("header.timestamp", "header.timestamp"),
+        (
+            "arrival",
+            "entity[0].trip_update.stop_time_update[0].arrival.time",
+        ),
+        (
+            "stop_id",
+            "entity[0].trip_update.stop_time_update[0].stop_time_properties.assigned_stop_id",
+        ),
+        ("stop_sequence", "entity[0].vehicle.current_stop_sequence"),
+        ("vehicle.id", "entity[0].vehicle.vehicle.id"),
+        ("vehicle.timestamp", "entity[0].vehicle.timestamp"),
+        (
+            "alert.active_period.end",
+            "entity[0].alert.active_period[1].end",
+        ),
+        (
+            "trip.schedule_relationship",
+            "entity[0].alert.informed_entity[1].trip.schedule_relationship",
+        ),
+        (
+            "alert.informed_entity.stop_id",
+            "entity[0].alert.informed_entity[1].stop_id",
+        ),
+    ] {
+        assert!(
+            outcome.notices.iter().any(|notice| {
+                notice.field.as_deref() == Some(field) && notice.context["entityPath"] == path
+            }),
+            "{path}"
+        );
+    }
 }
 
 #[test]

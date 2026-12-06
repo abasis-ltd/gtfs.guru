@@ -12,7 +12,7 @@ use gtfs_guru_model::{
 };
 
 use crate::proto::{trip_descriptor::ScheduleRelationship, EntitySelector, TripDescriptor};
-use crate::rules::{nonempty, parse_date, parse_time, Checks, Location, Rule};
+use crate::rules::{nonempty, parse_date, parse_time, Checks, Location, Rule, Scope};
 use crate::RtFeed;
 
 const REFERENCE_TABLES: &[&str] = &[
@@ -264,6 +264,7 @@ impl<'a> Schedule<'a> {
             if let Some(stop_id) = assigned.or(nonempty(location.stop)) {
                 let location = Location {
                     stop: Some(stop_id),
+                    path_field: assigned.map(|_| "stop_time_properties.assigned_stop_id"),
                     ..location
                 };
                 match self.stop(stop_id) {
@@ -375,24 +376,28 @@ impl<'a> Schedule<'a> {
 pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer) {
     let mut checks = Checks { rt, notices };
     let schedule = Schedule::new(feed);
-    for entity in &rt.message.entity {
-        let location = Location::for_entity(entity);
+    for (index, entity) in rt.message.entity.iter().enumerate() {
+        let location = Location::for_entity(index, entity);
         if let Some(update) = &entity.trip_update {
-            let location = location.for_trip(&update.trip);
+            let location = Location {
+                scope: Scope::TripUpdate,
+                ..location.for_trip(&update.trip)
+            };
             let trip = schedule.check_descriptor(&update.trip, location, false, &mut checks);
             let trip = trip.filter(|_| {
                 update.trip.schedule_relationship() != ScheduleRelationship::Replacement
             });
-            for stop in &update.stop_time_update {
+            for (index, stop) in update.stop_time_update.iter().enumerate() {
                 let assigned = stop
                     .stop_time_properties
                     .as_ref()
                     .and_then(|properties| nonempty(properties.assigned_stop_id.as_deref()));
-                schedule.check_stop(trip, location.for_update(stop), assigned, &mut checks);
+                schedule.check_stop(trip, location.for_stop(index, stop), assigned, &mut checks);
             }
         }
         if let Some(vehicle) = &entity.vehicle {
             let mut location = Location {
+                scope: Scope::Vehicle,
                 stop: vehicle.stop_id.as_deref(),
                 sequence: vehicle.current_stop_sequence,
                 vehicle: vehicle
@@ -410,7 +415,11 @@ pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer)
             schedule.check_stop(trip, location, None, &mut checks);
         }
         if let Some(alert) = &entity.alert {
-            for selector in &alert.informed_entity {
+            for (index, selector) in alert.informed_entity.iter().enumerate() {
+                let location = Location {
+                    scope: Scope::AlertSelector(index),
+                    ..location
+                };
                 schedule.check_alert(selector, location, &mut checks);
             }
         }

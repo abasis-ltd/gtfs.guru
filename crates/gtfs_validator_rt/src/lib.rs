@@ -10,8 +10,12 @@ use prost::Message;
 
 #[allow(deprecated)]
 mod cross;
+#[cfg(feature = "inspect")]
+mod inspect;
 mod rules;
 
+#[cfg(feature = "inspect")]
+pub use inspect::inspect;
 pub use rules::notice_schema;
 
 pub mod proto {
@@ -40,14 +44,7 @@ impl RtFeed {
         source: String,
         fetched_at: DateTime<Utc>,
     ) -> anyhow::Result<Self> {
-        let mut bytes = Vec::new();
-        reader
-            .take(MAX_MESSAGE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .context("read GTFS-Realtime message")?;
-        if bytes.len() > MAX_MESSAGE_BYTES {
-            bail!("GTFS-Realtime message exceeds the {MAX_MESSAGE_BYTES}-byte limit");
-        }
+        let bytes = read_snapshot(reader)?;
         let message = proto::FeedMessage::decode(bytes.as_slice())
             .context("decode GTFS-Realtime FeedMessage")?;
         Ok(Self {
@@ -56,6 +53,18 @@ impl RtFeed {
             fetched_at,
         })
     }
+}
+
+fn read_snapshot(reader: impl Read) -> anyhow::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_MESSAGE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .context("read GTFS-Realtime message")?;
+    if bytes.len() > MAX_MESSAGE_BYTES {
+        bail!("GTFS-Realtime message exceeds the {MAX_MESSAGE_BYTES}-byte limit");
+    }
+    Ok(bytes)
 }
 
 pub struct RtOutcome {
