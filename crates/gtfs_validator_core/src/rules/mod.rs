@@ -61,6 +61,7 @@ mod route_agency_id;
 mod route_color_contrast;
 mod routes;
 mod s2_earth;
+pub use s2_earth::distance_meters as spherical_distance_meters;
 mod service_never_active;
 mod service_windows_v8;
 pub mod shape_to_stop_matching;

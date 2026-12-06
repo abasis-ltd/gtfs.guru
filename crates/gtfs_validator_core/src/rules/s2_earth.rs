@@ -23,7 +23,7 @@ pub(crate) fn is_near_origin_or_pole(lat: f64, lon: f64) -> bool {
 
 /// `S2Earth.getDistanceMeters(S2LatLng.fromDegrees(lat1, lon1),
 /// S2LatLng.fromDegrees(lat2, lon2))`.
-pub(crate) fn distance_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+pub fn distance_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let lat1 = lat1 * DEGREES_TO_RADIANS;
     let lat2 = lat2 * DEGREES_TO_RADIANS;
     let lng1 = lon1 * DEGREES_TO_RADIANS;
