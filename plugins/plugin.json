@@ -1,0 +1,9 @@
+{
+  "name": "gtfs-guru",
+  "version": "0.1.0",
+  "description": "Validate an attached GTFS Schedule ZIP and explain errors and warnings from gtfs.guru.",
+  "author": {"name": "Abasis", "url": "https://github.com/abasis-ltd"},
+  "homepage": "https://gtfs.guru",
+  "repository": "https://github.com/abasis-ltd/gtfs.guru",
+  "license": "Apache-2.0"
+}
