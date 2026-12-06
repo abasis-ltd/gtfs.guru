@@ -1,0 +1,28 @@
+name: Chat plugins
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "plugins/**"
+      - ".github/workflows/chat-plugins.yml"
+      - "gtfs-guru-mark.png"
+      - "LICENSE"
+      - "test-gtfs-feeds/base-valid.zip"
+      - "test-gtfs-feeds/errors/core-files/missing_required_file.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 plugins/package.py
+      - run: python3 plugins/smoke_test.py output/chat-plugins/*.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gtfs-chat-plugins
+          path: output/chat-plugins/*.zip
+          if-no-files-found: error
