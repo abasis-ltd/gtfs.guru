@@ -322,7 +322,8 @@ fn type_from_name(name: &str) -> &'static str {
     if lowered.contains("lat") || lowered.contains("lon") {
         return "number";
     }
-    if lowered.contains("distance")
+    if matches!(name, "shapeDistTraveled" | "prevShapeDistTraveled")
+        || lowered.contains("distance")
         || lowered.contains("speed")
         || lowered.contains("ratio")
         || lowered.contains("percent")

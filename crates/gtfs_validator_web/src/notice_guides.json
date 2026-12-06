@@ -1101,6 +1101,22 @@
     ],
     "verification": "After a repair, rebuild the archive and validate it again. Confirm that the affected records are correct and that no new related notices appeared. A reviewed warning or informational notice may remain when it describes intentional, supported data."
   },
+  "large_shape_segment": {
+    "title": "A shape has a straight segment longer than 30 km",
+    "meaning": "When thorough validation is enabled, GTFS Guru measures the distance between consecutive vertices of each shape in sequence order. The notice identifies the longest segment and counts all segments longer than 30 km on that shape.",
+    "impact": "A map can draw a straight line across territory the vehicle never visits. A direct ferry crossing or intentionally simplified rail alignment may also trigger this warning.",
+    "fix_steps": [
+      "Locate the two reported CSV rows in `shapes.txt` and compare the line between their coordinates with the actual route and the stops served by its trips.",
+      "If the line cuts across the route, restore its missing vertices or correct the misplaced point. Check the sequence numbers and any cumulative distances against the updated geometry. Keep an intentional straight segment when it matches the service."
+    ],
+    "files_to_check": [
+      "shapes.txt",
+      "trips.txt",
+      "stop_times.txt",
+      "stops.txt"
+    ],
+    "verification": "Run thorough validation again and inspect the affected shape on the map. Further long segments on the same shape can appear as the longest one after a repair."
+  },
   "leading_or_trailing_whitespaces": {
     "title": "A value has extra spaces at its edges",
     "meaning": "A field contains whitespace before or after its intended value.",

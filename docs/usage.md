@@ -64,7 +64,7 @@ written.
 | `--fix` | | Write a repaired copy with the safe fixes applied |
 | `--fix-unsafe` | | Like `--fix`, but also applies confirm-level and unsafe fixes |
 | `--fix-output <PATH>` | | Destination for the repaired feed (default `<input>.fixed.<ext>`) |
-| `--thorough` | | Enable thorough validation (recommended fields) |
+| `--thorough` | | Enable additional quality checks, including recommended fields and [shape segments longer than 30 km](shape-segment-review.md) |
 | `--timing` | | Print timing breakdown |
 | `--timing-json` | | Print timing report as JSON |
 | `--version` | | Print the validator version |

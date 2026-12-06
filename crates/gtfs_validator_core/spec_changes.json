@@ -498,6 +498,24 @@
     },
     {
       "kind": "rule",
+      "id": "large_shape_segment",
+      "title": "Long straight segments in a shape",
+      "summary": "Thorough mode flags shapes with consecutive vertices over 30 km apart. The notice locates the longest segment and counts all segments above the threshold.",
+      "status": "acceptedDifference",
+      "difference": "noticesNotInCanonical",
+      "guruVersion": null,
+      "notices": [
+        "large_shape_segment"
+      ],
+      "upstream": {
+        "kind": "canonical",
+        "ref": "MobilityData/gtfs-validator@v9.0.1",
+        "url": "https://gtfs-validator.mobilitydata.org/rules.html"
+      },
+      "requires": "--thorough"
+    },
+    {
+      "kind": "rule",
       "id": "missing_prior_day_booking_field_value",
       "title": "missing_prior_day_booking_field_value",
       "summary": "Deprecated by the canonical validator in 7.0.0, which separated it into `missing_prior_notice_last_day` and `missing_prior_notice_last_time`. gtfs.guru emits all three, so a feed validated here reports the deprecated code alongside its replacements.",

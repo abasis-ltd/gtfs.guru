@@ -365,3 +365,46 @@ fn is_zip_file(path: &Path) -> bool {
         .map(|ext| ext.eq_ignore_ascii_case("zip"))
         .unwrap_or(false)
 }
+
+#[test]
+fn thorough_shape_jump_reports_longest_ordered_segment_and_its_source_rows() {
+    use std::io::{Cursor, Write};
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for path in fs::read_dir(test_feeds_root().join("base-valid")).unwrap() {
+        let path = path.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        zip.start_file(name, zip::write::FileOptions::default())
+            .unwrap();
+        if name == "shapes.txt" {
+            zip.write_all(b"shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\nshape1,40,-71,50\nshape2,10,20,1\nshape1,40,-74,10\nshape1,40,-73,20\n").unwrap();
+        } else {
+            zip.write_all(&fs::read(path).unwrap()).unwrap();
+        }
+    }
+    let bytes = zip.finish().unwrap().into_inner();
+    let runner = gtfs_guru_core::rules::default_runner();
+    for thorough in [false, true] {
+        let _mode = gtfs_guru_core::set_thorough_mode_enabled(thorough);
+        let outcome = gtfs_guru_core::engine::validate_bytes(&bytes, &runner);
+        let hits: Vec<_> = outcome
+            .notices
+            .iter()
+            .filter(|n| n.code == "large_shape_segment")
+            .collect();
+        assert_eq!(hits.len(), usize::from(thorough));
+        if let Some(n) = hits.first() {
+            assert_eq!(n.severity, NoticeSeverity::Warning);
+            assert_eq!(n.file.as_deref(), Some("shapes.txt"));
+            assert_eq!(n.row, Some(2));
+            assert_eq!(n.context["prevCsvRowNumber"], 5);
+            assert_eq!(n.context["shapeId"], "shape1");
+            assert_eq!(n.context["segmentCount"], 2);
+            assert_eq!(n.context["prevShapePtSequence"], 20);
+            assert_eq!(n.context["shapePtSequence"], 50);
+            assert!((170_000.0..171_000.0).contains(&n.context["distanceMeters"].as_f64().unwrap()));
+            assert!(
+                matches!(&n.geometry, Some(gtfs_guru_core::NoticeGeometry::Line { points }) if points.len() == 2)
+            );
+        }
+    }
+}
