@@ -57,13 +57,26 @@ impl HtmlReportContext {
     }
 }
 
+type RecordLookup<'a> = dyn Fn(&str) -> Option<Value> + 'a;
+
 pub fn write_html_report<P: AsRef<Path>>(
     path: P,
     notices: &NoticeContainer,
     summary: &ReportSummary,
     context: HtmlReportContext,
 ) -> anyhow::Result<()> {
-    let html = render_html(notices, summary, &context);
+    write_html_report_with_records(path, notices, summary, context, None)
+}
+
+/// Include a snapshot excerpt for each visible realtime notice sample.
+pub fn write_html_report_with_records<P: AsRef<Path>>(
+    path: P,
+    notices: &NoticeContainer,
+    summary: &ReportSummary,
+    context: HtmlReportContext,
+    records: Option<&RecordLookup<'_>>,
+) -> anyhow::Result<()> {
+    let html = render_html(notices, summary, &context, records);
     fs::write(&path, html)
         .with_context(|| format!("write html report to {}", path.as_ref().display()))?;
     Ok(())
@@ -74,13 +87,14 @@ pub fn generate_html_report_string(
     summary: &ReportSummary,
     context: HtmlReportContext,
 ) -> String {
-    render_html(notices, summary, &context)
+    render_html(notices, summary, &context, None)
 }
 
 fn render_html(
     notices: &NoticeContainer,
     summary: &ReportSummary,
     context: &HtmlReportContext,
+    records: Option<&RecordLookup<'_>>,
 ) -> String {
     let mut out = String::new();
     let title = match summary
@@ -114,6 +128,7 @@ fn render_html(
                 if (descRow && descRow.classList.contains('description')) {
                     this.classList.toggle('open');
                     descRow.classList.toggle('open');
+                    this.querySelector('.notice-code').setAttribute('aria-expanded', this.classList.contains('open'));
                     var icon = this.querySelector('span');
                     if (icon) {
                         icon.textContent = this.classList.contains('open') ? '–' : '+';
@@ -121,6 +136,17 @@ fn render_html(
                 }
             });
         });
+
+        var recordDialog = document.getElementById('record-dialog');
+        if (recordDialog) {
+            document.addEventListener('click', function(event) {
+                var button = event.target.closest('.inspect-record');
+                if (!button) return;
+                recordDialog.querySelector('.record-content').replaceChildren(button.nextElementSibling.content.cloneNode(true));
+                recordDialog.showModal();
+            });
+            document.getElementById('record-close').addEventListener('click', function() { recordDialog.close(); });
+        }
 
         var modal = document.getElementById('map-modal');
         var closeButton = document.getElementById('close-map');
@@ -614,6 +640,7 @@ fn render_html(
     }
 
     .notice-code {
+        cursor: pointer; font-size: inherit; text-align: left; border: 0; padding: 0; background: transparent;
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
         font-weight: 600;
         color: var(--primary);
@@ -626,6 +653,16 @@ fn render_html(
         margin: 0.5rem;
         border-left: 4px solid var(--primary);
     }
+
+    .inspect-record, #record-close { color: var(--primary); background: var(--card-bg); border: 1px solid var(--border); border-radius: .4rem; padding: .35rem .65rem; cursor: pointer; white-space: nowrap; }
+    #record-dialog { box-sizing: border-box; width: min(38rem, 92vw); max-height: 85vh; overflow: auto; border: 1px solid var(--border); border-radius: .8rem; color: var(--text-main); padding: 1.25rem; }
+    #record-dialog::backdrop { background: rgb(15 23 42 / .5); }
+    #record-close { float: right; }
+    #record-dialog h2 { margin: 0 0 .75rem; }
+    #record-dialog code, #record-dialog p, #record-dialog pre { overflow-wrap: anywhere; }
+    #record-dialog pre { white-space: pre-wrap; background: var(--bg); padding: .75rem; border-radius: .4rem; }
+    .record-table { max-width: 100%; overflow-x: auto; }
+    .accordion:has(.record-table) { table-layout: fixed; }
 
     .desc-content h3 {
         margin: 0 0 0.75rem 0;
@@ -957,11 +994,18 @@ fn render_html(
         <tbody>
 "#,
     );
-    render_notice_groups(&mut out, notices);
-    out.push_str(r#"        </tbody>
+    render_notice_groups(&mut out, notices, records);
+    out.push_str(
+        r#"        </tbody>
     </table>
     <br>
 
+"#,
+    );
+    if records.is_some() {
+        out.push_str("<dialog id='record-dialog' aria-labelledby='record-title'><button id='record-close' type='button' autofocus>Close</button><h2 id='record-title'>Snapshot record</h2><div class='record-content'></div></dialog>");
+    }
+    out.push_str(r#"
     <!-- Geographic notice map -->
     <div id="map-modal" role="dialog" aria-modal="true" aria-labelledby="map-title" aria-hidden="true">
         <div id="map-container">
@@ -1318,7 +1362,11 @@ impl HtmlSeverity {
     }
 }
 
-fn render_notice_groups(out: &mut String, notices_container: &NoticeContainer) {
+fn render_notice_groups(
+    out: &mut String,
+    notices_container: &NoticeContainer,
+    records: Option<&RecordLookup<'_>>,
+) {
     let grouped = group_notices(notices_container);
     for severity in [
         HtmlSeverity::Error,
@@ -1330,7 +1378,7 @@ fn render_notice_groups(out: &mut String, notices_container: &NoticeContainer) {
                 let total = notices_container
                     .group_total(code, severity_from_html(severity))
                     .max(group.len());
-                render_notice_group(out, severity, code, group, total);
+                render_notice_group(out, severity, code, group, total, records);
             }
         }
     }
@@ -1366,8 +1414,15 @@ fn render_notice_group(
     code: &str,
     notices: &[&ValidationNotice],
     total: usize,
+    records: Option<&RecordLookup<'_>>,
 ) {
-    let fields = notice_fields(notices);
+    let mut fields = notice_fields(notices);
+    let inspectable = records.is_some() && code.starts_with("rt_");
+    if inspectable {
+        if let Some(index) = fields.iter().position(|field| field == "entityPath") {
+            fields[..=index].rotate_right(1);
+        }
+    }
     let description = notices
         .first()
         .map(|notice| notice.message.as_str())
@@ -1375,9 +1430,9 @@ fn render_notice_group(
 
     let has_map_data = notices.iter().any(|notice| notice.geometry.is_some());
 
-    out.push_str("            <tr class=\"notice\">\n                <td style='position:relative; padding-left: 2rem;'>\n                    <span style='position:absolute; left: 0.75rem;'>+</span>\n                    <span class='notice-code'>");
+    out.push_str("            <tr class=\"notice\">\n                <td style='position:relative; padding-left: 2rem;'>\n                    <span style='position:absolute; left: 0.75rem;'>+</span>\n                    <button type='button' class='notice-code' aria-expanded='false'>");
     push_escaped(out, code);
-    out.push_str("</span>\n                </td>\n                <td><span class=\"badge ");
+    out.push_str("</button>\n                </td>\n                <td><span class=\"badge ");
     out.push_str(severity.css_class());
     out.push_str("-badge\">");
     out.push_str(severity.label());
@@ -1404,10 +1459,20 @@ fn render_notice_group(
     }
 
     if !fields.is_empty() {
+        if inspectable {
+            out.push_str("<div class='record-table'>");
+        }
         out.push_str("                        <table>\n                            <thead>\n                                <tr>\n");
         for field in &fields {
             out.push_str("                                    <th>\n                                        <span>");
-            push_escaped(out, field);
+            push_escaped(
+                out,
+                if inspectable && field == "entityPath" {
+                    "Snapshot"
+                } else {
+                    field
+                },
+            );
             out.push_str("</span>\n                                        <a href=\"#\" class=\"tooltip\" onclick=\"event.preventDefault();\"><span>(?)</span>\n                                            <span class=\"tooltiptext\"></span>\n                                        </a>\n                                    </th>\n");
         }
         // Add Map column header for geographic notices
@@ -1419,7 +1484,7 @@ fn render_notice_group(
             out.push_str("                                <tr>\n");
             for field in &fields {
                 out.push_str("                                    <td>");
-                render_notice_field_value(out, notice, field);
+                render_notice_field_value(out, notice, field, records);
                 out.push_str("</td>\n");
             }
             // Add Map button cell for geographic notices
@@ -1429,6 +1494,9 @@ fn render_notice_group(
             out.push_str("                                </tr>\n");
         }
         out.push_str("                            </tbody>\n                        </table>\n");
+        if inspectable {
+            out.push_str("</div>");
+        }
     }
     out.push_str("                    </div>\n                </td>\n            </tr>\n");
 }
@@ -1533,7 +1601,41 @@ fn dedup_fields(fields: &mut Vec<String>) {
     fields.retain(|field| seen.insert(field.clone()));
 }
 
-fn render_notice_field_value(out: &mut String, notice: &ValidationNotice, field: &str) {
+fn render_notice_field_value(
+    out: &mut String,
+    notice: &ValidationNotice,
+    field: &str,
+    records: Option<&RecordLookup<'_>>,
+) {
+    if field == "entityPath" {
+        if let Some(path) = notice.context.get(field).and_then(Value::as_str) {
+            if let Some(record) = records.and_then(|lookup| lookup(path)) {
+                out.push_str("<button type='button' class='inspect-record' aria-haspopup='dialog'>Inspect record</button><template><code>");
+                push_escaped(out, path);
+                out.push_str("</code>");
+                for (key, label) in [
+                    ("entityId", "Entity"),
+                    ("tripId", "Trip"),
+                    ("stopId", "Stop"),
+                ] {
+                    if let Some(id) = notice.context.get(key).and_then(Value::as_str) {
+                        out.push_str("<p>");
+                        out.push_str(label);
+                        out.push_str(" <code>");
+                        push_escaped(out, id);
+                        out.push_str("</code></p>");
+                    }
+                }
+                out.push_str("<pre>");
+                push_escaped(
+                    out,
+                    &serde_json::to_string_pretty(&record).expect("JSON value serializes"),
+                );
+                out.push_str("</pre></template>");
+                return;
+            }
+        }
+    }
     if let Some(value) = notice_field_value(notice, field) {
         render_json_value(out, &value);
     } else {
