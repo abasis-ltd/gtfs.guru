@@ -83,6 +83,7 @@ rules! {
 const CONTEXT_FIELDS: &[(&str, &str)] = &[
     ("filename", "string"),
     ("fieldName", "string"),
+    ("entityPath", "string"),
     ("entityId", "string"),
     ("tripId", "string"),
     ("routeId", "string"),
@@ -142,7 +143,22 @@ pub fn notice_schema() -> BTreeMap<String, NoticeSchema> {
 }
 
 #[derive(Clone, Copy, Default)]
+pub(crate) enum Scope {
+    #[default]
+    Header,
+    Entity,
+    TripUpdate,
+    StopTimeUpdate(usize),
+    Vehicle,
+    AlertPeriod(usize),
+    AlertSelector(usize),
+}
+
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Location<'a> {
+    pub scope: Scope,
+    pub entity_index: usize,
+    pub path_field: Option<&'static str>,
     pub entity: Option<&'a str>,
     pub trip: Option<&'a str>,
     pub route: Option<&'a str>,
@@ -152,8 +168,10 @@ pub(crate) struct Location<'a> {
 }
 
 impl<'a> Location<'a> {
-    pub(crate) fn for_entity(entity: &'a FeedEntity) -> Self {
+    pub(crate) fn for_entity(index: usize, entity: &'a FeedEntity) -> Self {
         Self {
+            scope: Scope::Entity,
+            entity_index: index,
             entity: Some(entity.id.as_str()),
             ..Self::default()
         }
@@ -167,11 +185,48 @@ impl<'a> Location<'a> {
         }
     }
 
-    pub(crate) fn for_update(self, stop: &'a StopTimeUpdate) -> Self {
+    pub(crate) fn for_stop(self, index: usize, stop: &'a StopTimeUpdate) -> Self {
         Self {
+            scope: Scope::StopTimeUpdate(index),
             stop: stop.stop_id.as_deref(),
             sequence: stop.stop_sequence,
             ..self
+        }
+    }
+
+    fn entity_path(self, field: &str) -> String {
+        let entity = self.entity_index;
+        // The public fieldName predates indexed paths and uses a few qualified names.
+        let field = self.path_field.unwrap_or(field);
+        match self.scope {
+            Scope::Header => field.into(),
+            Scope::Entity => format!("entity[{entity}].{field}"),
+            Scope::TripUpdate => {
+                let field = field.strip_prefix("trip_update.").unwrap_or(field);
+                format!("entity[{entity}].trip_update.{field}")
+            }
+            Scope::StopTimeUpdate(stop) => {
+                let field = field.strip_prefix("stop_time_update.").unwrap_or(field);
+                format!("entity[{entity}].trip_update.stop_time_update[{stop}].{field}")
+            }
+            Scope::Vehicle => {
+                let field = match field {
+                    "vehicle.id" => field,
+                    "stop_sequence" => "current_stop_sequence",
+                    _ => field.strip_prefix("vehicle.").unwrap_or(field),
+                };
+                format!("entity[{entity}].vehicle.{field}")
+            }
+            Scope::AlertPeriod(period) => {
+                let field = field.strip_prefix("alert.active_period.").unwrap_or(field);
+                format!("entity[{entity}].alert.active_period[{period}].{field}")
+            }
+            Scope::AlertSelector(selector) => {
+                let field = field
+                    .strip_prefix("alert.informed_entity.")
+                    .unwrap_or(field);
+                format!("entity[{entity}].alert.informed_entity[{selector}].{field}")
+            }
         }
     }
 }
@@ -205,6 +260,10 @@ impl Checks<'_> {
         let mut notice = ValidationNotice::new(code, severity, description);
         notice.file = Some(self.rt.source.clone());
         notice.field = Some(field.into());
+        notice
+            .field_order
+            .extend(["filename".into(), "fieldName".into()]);
+        notice.insert_context_field("entityPath", location.entity_path(field));
         for (key, value) in [
             ("entityId", location.entity),
             ("tripId", location.trip),
@@ -297,7 +356,10 @@ impl Checks<'_> {
     }
 
     fn trip_update(&mut self, update: &TripUpdate, location: Location<'_>) {
-        let location = location.for_trip(&update.trip);
+        let location = Location {
+            scope: Scope::TripUpdate,
+            ..location.for_trip(&update.trip)
+        };
         let location = self.vehicle_id(update.vehicle.as_ref(), location);
         self.entity_timestamp("trip_update.timestamp", update.timestamp, location);
         self.descriptor(&update.trip, location);
@@ -312,8 +374,8 @@ impl Checks<'_> {
         let mut previous = None;
         let mut previous_times = [None; 2];
         let mut warned_about_stop_relationship = false;
-        for stop in &update.stop_time_update {
-            let location = location.for_update(stop);
+        for (index, stop) in update.stop_time_update.iter().enumerate() {
+            let location = location.for_stop(index, stop);
             if let Some(sequence) = stop.stop_sequence {
                 if previous.is_some_and(|previous| sequence <= previous) {
                     self.flag(Rule::StopOrder, "stop_sequence", location);
@@ -394,9 +456,9 @@ impl Checks<'_> {
             self.flag(Rule::MissingStopTimes, "schedule_relationship", location);
         }
 
-        for (field, event) in [
-            ("arrival", stop.arrival.as_ref()),
-            ("departure", stop.departure.as_ref()),
+        for (field, time_field, event) in [
+            ("arrival", "arrival.time", stop.arrival.as_ref()),
+            ("departure", "departure.time", stop.departure.as_ref()),
         ] {
             if let Some(event) = event {
                 if !matches!(
@@ -411,7 +473,10 @@ impl Checks<'_> {
                     self.emit(
                         Rule::PosixTime,
                         field,
-                        location,
+                        Location {
+                            path_field: Some(time_field),
+                            ..location
+                        },
                         Some(&time.to_string()),
                         None,
                     );
@@ -425,7 +490,14 @@ impl Checks<'_> {
             .zip(stop.departure.as_ref().and_then(event_time))
             .is_some_and(|(arrival, departure)| departure < arrival)
         {
-            self.flag(Rule::DepartureBeforeArrival, "departure", location);
+            self.flag(
+                Rule::DepartureBeforeArrival,
+                "departure",
+                Location {
+                    path_field: Some("departure.time"),
+                    ..location
+                },
+            );
         }
     }
 }
@@ -514,8 +586,8 @@ pub(crate) fn check(rt: &RtFeed, max_age: u64, notices: &mut NoticeContainer) {
     }
 
     let mut vehicle_ids = HashSet::new();
-    for entity in &rt.message.entity {
-        let location = Location::for_entity(entity);
+    for (index, entity) in rt.message.entity.iter().enumerate() {
+        let location = Location::for_entity(index, entity);
         if entity.is_deleted.is_some()
             && header.incrementality.unwrap_or_default() == Incrementality::FullDataset as i32
         {
@@ -526,6 +598,7 @@ pub(crate) fn check(rt: &RtFeed, max_age: u64, notices: &mut NoticeContainer) {
         }
         if let Some(vehicle) = &entity.vehicle {
             let mut location = Location {
+                scope: Scope::Vehicle,
                 stop: vehicle.stop_id.as_deref(),
                 sequence: vehicle.current_stop_sequence,
                 ..location
@@ -554,7 +627,11 @@ pub(crate) fn check(rt: &RtFeed, max_age: u64, notices: &mut NoticeContainer) {
             }
         }
         if let Some(alert) = &entity.alert {
-            for active in &alert.active_period {
+            for (index, active) in alert.active_period.iter().enumerate() {
+                let location = Location {
+                    scope: Scope::AlertPeriod(index),
+                    ..location
+                };
                 for (field, value) in [
                     ("alert.active_period.start", active.start),
                     ("alert.active_period.end", active.end),
@@ -564,9 +641,15 @@ pub(crate) fn check(rt: &RtFeed, max_age: u64, notices: &mut NoticeContainer) {
                     }
                 }
             }
-            for selector in &alert.informed_entity {
+            for (index, selector) in alert.informed_entity.iter().enumerate() {
                 if let Some(trip) = &selector.trip {
-                    checks.descriptor(trip, location.for_trip(trip));
+                    checks.descriptor(
+                        trip,
+                        Location {
+                            scope: Scope::AlertSelector(index),
+                            ..location.for_trip(trip)
+                        },
+                    );
                 }
             }
         }

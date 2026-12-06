@@ -18,6 +18,24 @@ skipped. A schedule with unreadable reference tables runs the checks for
 available tables and records a partial result. `--rt-at` takes the capture time
 of a local file in RFC3339 format. `--rt-max-age` defaults to 90 seconds.
 
+Realtime notice samples include `entityPath`, the protobuf path in the
+snapshot being validated. Repeated fields use zero-based indices, for example
+`entity[3].trip_update.stop_time_update[5].arrival.time`. Existing notice
+fields such as `fieldName`, `entityId`, and `tripId` are still available.
+
+Use `rt inspect` with the same local snapshot to print the field or a parent
+record as JSON.
+
+```bash
+gtfs-guru rt inspect --rt tripupdates.pb --path 'entity[206].trip_update.stop_time_update[5].arrival.time'
+gtfs-guru rt inspect --rt tripupdates.pb --path 'entity[206].trip_update.stop_time_update[5]'
+```
+
+The output uses protobuf field names and represents 64-bit integers as decimal
+strings. A missing singular field prints `null`. An empty repeated field prints
+`[]`. An invalid path or an out-of-range index exits 1 with a diagnostic on
+stderr.
+
 MCP exposes the same checks as `validate_gtfs_rt` with `source` and optional
 `scheduleSource`. The Python binding is `gtfs_guru.validate_rt(rt_path,
 static_path=None)`. The vendored protobuf schema is pinned to

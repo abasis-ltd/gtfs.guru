@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use clap::{ArgGroup, Args};
+use clap::{ArgGroup, Args, Subcommand};
 use gtfs_guru_core::{default_runner, set_validation_date, validate_input, GtfsInput};
 use gtfs_guru_report::{
     write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, SarifReport,
@@ -16,9 +16,13 @@ use reqwest::blocking::Client;
 use crate::{exit_if_threshold_reached, FailOn};
 
 #[derive(Debug, Args)]
+#[command(subcommand_negates_reqs = true, args_conflicts_with_subcommands = true)]
 #[command(group(ArgGroup::new("realtime_input").args(["rt", "rt_url"]).required(true)))]
 #[command(group(ArgGroup::new("schedule_input").args(["input", "no_static"]).required(true)))]
 pub(crate) struct RtArgs {
+    #[command(subcommand)]
+    command: Option<RtCommand>,
+
     /// Local GTFS-Realtime protobuf file.
     #[arg(long, value_name = "FILE")]
     rt: Option<PathBuf>,
@@ -69,7 +73,28 @@ pub(crate) struct RtArgs {
     fail_on: FailOn,
 }
 
+#[derive(Debug, Subcommand)]
+enum RtCommand {
+    /// Print a protobuf field or record from a local snapshot as JSON.
+    Inspect {
+        /// Local GTFS-Realtime protobuf file used to produce the report.
+        #[arg(long, value_name = "FILE")]
+        rt: PathBuf,
+
+        /// Protobuf path such as entity[0].trip_update.trip.trip_id.
+        #[arg(long, value_name = "PROTO_PATH")]
+        path: String,
+    },
+}
+
 pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
+    if let Some(RtCommand::Inspect { rt, path }) = &args.command {
+        let file = File::open(rt).with_context(|| format!("open {}", rt.display()))?;
+        let value = gtfs_guru_rt::inspect(file, path)
+            .with_context(|| format!("inspect `{path}` in {}", rt.display()))?;
+        println!("{value}");
+        return Ok(());
+    }
     // Keep progress logs out of the stdout JSON stream.
     if args.stdout {
         gtfs_guru_core::set_performance_logs_enabled(false);
