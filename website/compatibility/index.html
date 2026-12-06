@@ -19,7 +19,7 @@
   <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
   <link rel="stylesheet" href="/notices/notice.css?v=3">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","about":[{"@type":"Thing","name":"GTFS","url":"https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"},{"@type":"SoftwareApplication","name":"MobilityData gtfs-validator","url":"https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.1"}],"author":{"@id":"https://gtfs.guru/about.html#igor-akimov","@type":"Person","name":"Igor Akimov","sameAs":["https://github.com/akimovpro"],"url":"https://gtfs.guru/about.html"},"dateModified":"2026-12-03T10:11:20Z","description":"GTFS Guru 1.1.2 validates against the GTFS reference at google/transit@9e5344c2 and the canonical MobilityData validator v9.0.1. See every notice code, its canonical counterpart, and what changed upstream.","headline":"GTFS specification and validator compatibility","image":"https://gtfs.guru/og-image.jpg","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS specification and validator compatibility","publisher":{"@id":"https://gtfs.guru/#organization","@type":"Organization","logo":{"@type":"ImageObject","url":"https://gtfs.guru/logo.png"},"name":"GTFS Guru","url":"https://gtfs.guru/"},"url":"https://gtfs.guru/compatibility/"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","about":[{"@type":"Thing","name":"GTFS","url":"https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md"},{"@type":"SoftwareApplication","name":"MobilityData gtfs-validator","url":"https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.1"}],"author":{"@id":"https://gtfs.guru/about.html#igor-akimov","@type":"Person","name":"Igor Akimov","sameAs":["https://github.com/akimovpro"],"url":"https://gtfs.guru/about.html"},"dateModified":"2026-12-06T13:40:02Z","description":"GTFS Guru 1.1.2 validates against the GTFS reference at google/transit@9e5344c2 and the canonical MobilityData validator v9.0.1. See every notice code, its canonical counterpart, and what changed upstream.","headline":"GTFS specification and validator compatibility","image":"https://gtfs.guru/og-image.jpg","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS specification and validator compatibility","publisher":{"@id":"https://gtfs.guru/#organization","@type":"Organization","logo":{"@type":"ImageObject","url":"https://gtfs.guru/logo.png"},"name":"GTFS Guru","url":"https://gtfs.guru/"},"url":"https://gtfs.guru/compatibility/"}</script>
   <script src="/notices/notice.js" defer></script>
   <script src="/nav.js" defer></script>
 </head>
@@ -78,7 +78,7 @@
       <div class="baseline-card">
         <p class="baseline-label">Validation surface</p>
         <p class="baseline-value"><code>33 files &middot; 227 fields</code></p>
-        <p class="baseline-meta">41 enum domains &middot; 210 notice codes</p>
+        <p class="baseline-meta">41 enum domains &middot; 211 notice codes</p>
       </div>
     </section>
 
@@ -214,15 +214,15 @@
 
     <section class="compat-section">
       <h2 id="notices">Notice codes and canonical rules</h2>
-      <p>All 210 codes this build can emit. Codes the canonical validator also publishes
+      <p>All 211 codes this build can emit. Codes the canonical validator also publishes
          link to its rule; the rest are GTFS Guru additions or codes the canonical validator
          has since deprecated. Search matches the code, its summary, and its correspondence.</p>
       <div class="index-controls">
         <label><span>Search notice codes</span><input id="notice-search" type="search" placeholder="Try canonical, guru only, or a code" autocomplete="off"></label>
         <div class="severity-filters" aria-label="Filter by severity">
-          <button class="active" type="button" data-filter="all">All <span>210</span></button>
+          <button class="active" type="button" data-filter="all">All <span>211</span></button>
           <button type="button" data-filter="error">Errors <span>116</span></button>
-          <button type="button" data-filter="warning">Warnings <span>74</span></button>
+          <button type="button" data-filter="warning">Warnings <span>75</span></button>
           <button type="button" data-filter="info">Info <span>20</span></button>
         </div>
       </div>
@@ -652,6 +652,11 @@
           <span class="severity warning">WARNING</span>
           <a href="/notices/irrelevant_max_slope_set_for_pathway_mode/"><code>irrelevant_max_slope_set_for_pathway_mode</code><strong>A pathway that is not a walkway or a moving sidewalk defines max_slope.</strong></a>
           <span><a href="https://gtfs-validator.mobilitydata.org/rules.html#irrelevant_max_slope_set_for_pathway_mode-rule">Canonical rule</a></span>
+        </div>
+        <div class="notice-row compat-row" data-code="large_shape_segment" data-severity="warning" data-correspondence="guru" data-search="large_shape_segment Consecutive shape points are more than 30 km apart. gtfs guru only">
+          <span class="severity warning">WARNING</span>
+          <a href="/notices/large_shape_segment/"><code>large_shape_segment</code><strong>Consecutive shape points are more than 30 km apart.</strong></a>
+          <span><span class="badge guru">GTFS Guru only</span></span>
         </div>
         <div class="notice-row compat-row" data-code="leading_or_trailing_whitespaces" data-severity="warning" data-correspondence="canonical" data-search="leading_or_trailing_whitespaces The value in CSV file has leading or trailing whitespaces. canonical">
           <span class="severity warning">WARNING</span>
@@ -1363,7 +1368,7 @@
         <p class="change-source">Upstream: <a href="https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md">google/transit@9e5344c2</a></p>
       </article>
     </div>
-    <h3>Notice codes with no canonical rule <span class="count">14</span></h3>
+    <h3>Notice codes with no canonical rule <span class="count">15</span></h3>
     <p class="category-blurb">Checks GTFS Guru adds, and codes the canonical validator has retired but this build still reports.</p>
     <div class="change-list">
       <article class="change-card">
@@ -1399,6 +1404,13 @@
         <p class="change-title">headway_too_large</p>
         <p class="change-summary">Consumer-compatibility check for Google Transit, off by default and enabled with <code>--google-rules</code>. The canonical validator publishes no equivalent rule.</p>
       <p class="change-notices">Reported as <a href="/notices/headway_too_large/"><code>headway_too_large</code></a></p>
+        <p class="change-source">Upstream: <a href="https://gtfs-validator.mobilitydata.org/rules.html">MobilityData/gtfs-validator@v9.0.1</a></p>
+      </article>
+      <article class="change-card">
+        <div class="change-head"><p class="change-id"><code>large_shape_segment</code></p><div class="change-badges"><span class="status accepted">Accepted difference</span><span class="status flag">Needs <code>--thorough</code></span></div></div>
+        <p class="change-title">Long straight segments in a shape</p>
+        <p class="change-summary">Thorough mode flags shapes with consecutive vertices over 30 km apart. The notice locates the longest segment and counts all segments above the threshold.</p>
+      <p class="change-notices">Reported as <a href="/notices/large_shape_segment/"><code>large_shape_segment</code></a></p>
         <p class="change-source">Upstream: <a href="https://gtfs-validator.mobilitydata.org/rules.html">MobilityData/gtfs-validator@v9.0.1</a></p>
       </article>
       <article class="change-card">
@@ -1544,7 +1556,7 @@
          validator uses, and the support statuses come from a reviewed change log next to
          them. Reproduce the machine-readable form yourself:</p>
       <pre><code>gtfs-guru spec-surface</code></pre>
-      <p>The baseline was last moved on 2026-12-03. Sources:
+      <p>The baseline was last moved on 2026-12-06. Sources:
          <a href="https://github.com/google/transit/blob/9e5344c220525ede6815d941ce0f14d64810fb7d/gtfs/spec/en/reference.md">the GTFS reference at this revision</a>,
          <a href="https://github.com/MobilityData/gtfs-validator/releases/tag/v9.0.1">the canonical validator release</a>, and
          <a href="https://gtfs-validator.mobilitydata.org/rules.html">its published rule list</a>.</p>

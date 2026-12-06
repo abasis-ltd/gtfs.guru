@@ -2955,6 +2955,66 @@
     },
     "shortSummary": "A pathway that is not a walkway or a moving sidewalk defines `max_slope`."
   },
+  "large_shape_segment": {
+    "deprecated": false,
+    "description": "In thorough mode, GTFS Guru flags shapes with consecutive points more than 30 km apart in sequence order. Review the longest segment on the map against the scheduled stops and the actual path. Long straight crossings and simplified intercity geometry can be intentional. The threshold is a quality heuristic.",
+    "properties": {
+      "csvRowNumber": {
+        "description": "Source row of the second point.",
+        "fieldName": "csvRowNumber",
+        "type": "integer"
+      },
+      "distanceMeters": {
+        "description": "Great-circle distance of the longest segment in meters.",
+        "fieldName": "distanceMeters",
+        "type": "number"
+      },
+      "prevCsvRowNumber": {
+        "description": "Source row of the first point.",
+        "fieldName": "prevCsvRowNumber",
+        "type": "integer"
+      },
+      "prevShapeDistTraveled": {
+        "description": "Optional cumulative distance at the first vertex, in the feed’s distance units.",
+        "fieldName": "prevShapeDistTraveled",
+        "type": "number"
+      },
+      "prevShapePtSequence": {
+        "description": "Sequence number at the start of the longest segment.",
+        "fieldName": "prevShapePtSequence",
+        "type": "integer"
+      },
+      "segmentCount": {
+        "description": "Number of consecutive segments longer than 30 km on this shape.",
+        "fieldName": "segmentCount",
+        "type": "integer"
+      },
+      "shapeDistTraveled": {
+        "description": "Optional cumulative distance at the second vertex, in the same units.",
+        "fieldName": "shapeDistTraveled",
+        "type": "number"
+      },
+      "shapeId": {
+        "description": "Identifier of the affected shape.",
+        "fieldName": "shapeId",
+        "type": "string"
+      },
+      "shapePtSequence": {
+        "description": "Sequence number at the end of the longest segment.",
+        "fieldName": "shapePtSequence",
+        "type": "integer"
+      }
+    },
+    "references": {
+      "bestPracticesFileReferences": [],
+      "fileReferences": [
+        "shapes.txt"
+      ],
+      "sectionReferences": [],
+      "urlReferences": []
+    },
+    "shortSummary": "Consecutive shape points are more than 30 km apart."
+  },
   "leading_or_trailing_whitespaces": {
     "deprecated": false,
     "description": "This notice is emitted for values protected with double quotes since whitespaces for\nnon-protected values are trimmed automatically by CSV parser.\n\nThe validator strips whitespaces from protected values. We do not see any use case when such a\nwhitespace may be needed. On the other hand, some real-world feeds use trailing whitespaces for\nsome values and omit them for the others. This is causing the largest problem when a primary key\nand a foreign key differ just by a whitespace: it is clear that they are intended to be the same,\nthat is why we always strip whitespaces.",

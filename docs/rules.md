@@ -1,6 +1,6 @@
 # Validation Rules
 
-GTFS Guru registers **110 validators**, which currently emit the **210 notice
+GTFS Guru registers **110 validators**, which currently emit the **211 notice
 codes** listed below.
 
 This list is generated from the validator's notice schema. To export the full
@@ -133,7 +133,7 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `unsupported_geometry_type`
 - `wrong_parent_location_type`
 
-## WARNING (74)
+## WARNING (75)
 
 - `agency_phone_invalid`
 - `attribution_without_role`
@@ -158,6 +158,7 @@ upstream recently: see [the compatibility page](https://gtfs.guru/compatibility/
 - `inconsistent_route_type_for_block_id`
 - `inconsistent_route_type_for_in_seat_transfer`
 - `irrelevant_max_slope_set_for_pathway_mode`
+- `large_shape_segment`
 - `leading_or_trailing_whitespaces`
 - `licenses_unknown_table_name`
 - `missing_bike_allowance`

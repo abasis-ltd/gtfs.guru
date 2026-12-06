@@ -53,6 +53,7 @@
       "google_ic_price_check",
       "google_transfer_type_check",
       "headway_too_large",
+      "large_shape_segment",
       "missing_prior_day_booking_field_value",
       "missing_recommended_column",
       "service_never_active",
@@ -64,5 +65,5 @@
       "unused_stop"
     ]
   },
-  "updatedAt": "2026-12-03T10:11:20Z"
+  "updatedAt": "2026-12-06T13:40:02Z"
 }
