@@ -384,7 +384,10 @@ fn check_or_write(
     changed: &mut Vec<PathBuf>,
 ) -> anyhow::Result<()> {
     let current = fs::read_to_string(path).ok();
-    if current.as_deref() == Some(content) {
+    if current
+        .as_deref()
+        .is_some_and(|current| same_ignoring_line_endings(current, content))
+    {
         return Ok(());
     }
     if check {
@@ -392,6 +395,16 @@ fn check_or_write(
         return Ok(());
     }
     fs::write(path, content).with_context(|| format!("write {}", path.display()))
+}
+
+/// Git checks text files out with CRLF on Windows (`core.autocrlf`), while the
+/// generator writes LF. The committed blob is the same either way, so a
+/// difference in line endings alone does not make a generated file stale.
+fn same_ignoring_line_endings(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    left.replace("\r\n", "\n") == right.replace("\r\n", "\n")
 }
 
 fn render_notice_page(
@@ -2340,6 +2353,23 @@ mod tests {
     #[test]
     fn generated_notice_pages_are_current() {
         generate(true).expect("generated notice pages must be current");
+    }
+
+    #[test]
+    fn a_crlf_checkout_is_not_reported_as_stale() {
+        let dir = std::env::temp_dir().join(format!("gtfs-guru-crlf-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("page.html");
+        fs::write(&path, "<p>one</p>\r\n<p>two</p>\r\n").unwrap();
+
+        let mut changed = Vec::new();
+        check_or_write(&path, "<p>one</p>\n<p>two</p>\n", true, &mut changed).unwrap();
+        assert!(changed.is_empty(), "line endings alone must not count");
+
+        check_or_write(&path, "<p>one</p>\n<p>three</p>\n", true, &mut changed).unwrap();
+        assert_eq!(changed, vec![path.clone()], "a real difference must count");
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
