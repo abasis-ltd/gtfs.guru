@@ -134,7 +134,8 @@ fn render_html(
     out.push_str(
         r#"</title>
     <meta name="robots" content="noindex, nofollow">
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8; width=device-width, initial-scale=1"/>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src blob:; child-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"/>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.12.0/dist/maplibre-gl.css" crossorigin="anonymous"/>
     <script src="https://unpkg.com/maplibre-gl@5.12.0/dist/maplibre-gl.js" crossorigin="anonymous"></script>
@@ -337,6 +338,9 @@ fn render_html(
 
         function createMap() {
             if (map || typeof maplibregl === 'undefined') return;
+            var colors = getComputedStyle(document.documentElement);
+            var routeColor = colors.getPropertyValue('--signal').trim();
+            var pointColor = colors.getPropertyValue('--map-point').trim();
             map = new maplibregl.Map({
                 container: 'map',
                 center: [0, 20],
@@ -353,7 +357,7 @@ fn render_html(
                 map.setStyle({
                     version: 8,
                     sources: {},
-                    layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#182131' } }]
+                    layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#1b1a17' } }]
                 });
             });
             map.once('style.load', function() {
@@ -364,27 +368,27 @@ fn render_html(
                     id: 'notice-bounds-fill',
                     type: 'fill',
                     source: 'notice-bounds-fill',
-                    paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.16 }
+                    paint: { 'fill-color': routeColor, 'fill-opacity': 0.16 }
                 });
                 map.addLayer({
                     id: 'notice-bounds-line',
                     type: 'line',
                     source: 'notice-bounds-fill',
-                    paint: { 'line-color': '#7dd3fc', 'line-width': 3 }
+                    paint: { 'line-color': routeColor, 'line-width': 3 }
                 });
                 map.addLayer({
                     id: 'notice-line',
                     type: 'line',
                     source: 'notice-line',
                     layout: { 'line-cap': 'round', 'line-join': 'round' },
-                    paint: { 'line-color': '#38bdf8', 'line-width': 5, 'line-opacity': 0.92 }
+                    paint: { 'line-color': routeColor, 'line-width': 5, 'line-opacity': 0.92 }
                 });
                 map.addLayer({
                     id: 'notice-connector',
                     type: 'line',
                     source: 'notice-connector',
                     paint: {
-                        'line-color': '#fb7185',
+                        'line-color': pointColor,
                         'line-width': 3,
                         'line-dasharray': [1.5, 1.5]
                     }
@@ -458,21 +462,24 @@ fn render_html(
     </script>
     <style>
     :root {
-        --primary: #4f46e5;
-        --primary-hover: #4338ca;
-        --bg: #f8fafc;
-        --card-bg: #ffffff;
-        --text-main: #1e293b;
-        --text-muted: #64748b;
-        --border: #e2e8f0;
-        --error: #ef4444;
-        --warning: #f59e0b;
-        --info: #06b6d4;
-        --success: #10b981;
+        /* GTFS Guru's paper, ink and signal palette from website/style.css. */
+        --bg: #f2efe6;
+        --card-bg: #fbfaf7;
+        --surface-raised: #edeae1;
+        --text-main: #141414;
+        --text-muted: #57524a;
+        --border: #d3cdbf;
+        --signal: #f6c300;
+        --signal-hover: #e3b300;
+        --error: #b8261b;
+        --warning: #9a6200;
+        --info: #1f5c9e;
+        --map-point: #df594b;
+        --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
     }
 
     body {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-family: 'IBM Plex Sans', system-ui, sans-serif;
         font-size: 14px;
         line-height: 1.5;
         color: var(--text-main);
@@ -486,12 +493,22 @@ fn render_html(
     }
 
     a {
-        color: var(--primary);
-        text-decoration: none;
+        color: var(--text-main);
+        text-underline-offset: .15em;
     }
 
     a:hover {
-        text-decoration: underline;
+        text-decoration-thickness: 2px;
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--text-main);
+        outline-offset: 3px;
+    }
+
+    code, pre {
+        font-family: var(--font-mono);
+        overflow-wrap: anywhere;
     }
 
     .container {
@@ -502,11 +519,10 @@ fn render_html(
 
     header {
         margin-bottom: 1.5rem;
-        background: white;
+        background: var(--card-bg);
         padding: 1rem 1.5rem;
-        border-radius: 8px;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        border-left: 4px solid var(--primary);
+        border: 1px solid var(--border);
+        border-top: 4px solid var(--signal);
     }
 
     header h1 {
@@ -519,21 +535,22 @@ fn render_html(
     header p {
         margin: 0.25rem 0;
         color: var(--text-muted);
+        overflow-wrap: anywhere;
     }
 
     .badge {
         display: inline-block;
         padding: 0.25rem 0.75rem;
-        border-radius: 9999px;
+        border-radius: 4px;
         font-weight: 600;
         font-size: 0.75rem;
         text-transform: uppercase;
         letter-spacing: 0.025em;
     }
 
-    .error-badge { background: #fee2e2; color: #b91c1c; }
-    .warning-badge { background: #fef3c7; color: #92400e; }
-    .info-badge { background: #e0f2fe; color: #0369a1; }
+    .error-badge { background: #f8e6e1; color: var(--error); }
+    .warning-badge { background: #f7ecd5; color: var(--warning); }
+    .info-badge { background: var(--surface-raised); color: var(--info); }
 
     .summary-grid {
         display: grid;
@@ -558,9 +575,10 @@ fn render_html(
     .card {
         background: var(--card-bg);
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 4px;
         padding: 0.75rem 1rem;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+        min-width: 0;
+        overflow-wrap: anywhere;
     }
 
     .card h4 {
@@ -618,16 +636,16 @@ fn render_html(
         display: inline-block;
         border-bottom: 1px dotted var(--text-muted);
         cursor: help;
-        color: var(--primary);
+        color: var(--text-muted);
         font-size: 0.75rem;
         margin-left: 0.25rem;
     }
 
     .tooltip .tooltiptext {
-        visibility: hidden;
+        display: none;
         width: 240px;
-        background-color: #1e293b;
-        color: #fff;
+        background-color: var(--text-main);
+        color: var(--card-bg);
         text-align: center;
         border-radius: 6px;
         padding: 5px;
@@ -636,8 +654,6 @@ fn render_html(
         bottom: 125%;
         left: 50%;
         margin-left: -120px;
-        opacity: 0;
-        transition: opacity 0.3s;
         font-size: 0.75rem;
         line-height: 1.2;
         font-weight: normal;
@@ -645,9 +661,8 @@ fn render_html(
         box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
     }
 
-    .tooltip:hover .tooltiptext {
-        visibility: visible;
-        opacity: 1;
+    .tooltip:hover .tooltiptext, .tooltip:focus .tooltiptext {
+        display: block;
     }
 
     .compliance-stats {
@@ -658,14 +673,13 @@ fn render_html(
     }
 
     .stat-pill {
-        background: white;
+        background: var(--card-bg);
         padding: 0.5rem 1rem;
-        border-radius: 8px;
+        border-radius: 4px;
         border: 1px solid var(--border);
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
     }
 
     .stat-pill .count {
@@ -677,15 +691,14 @@ fn render_html(
         width: 100%;
         border-collapse: separate;
         border-spacing: 0;
-        background: white;
-        border-radius: 12px;
+        background: var(--card-bg);
+        border-radius: 4px;
         overflow: hidden;
         border: 1px solid var(--border);
-        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
     }
 
     th {
-        background: #f1f5f9;
+        background: var(--surface-raised);
         text-align: left;
         padding: 0.6rem 0.75rem;
         font-weight: 700;
@@ -708,11 +721,11 @@ fn render_html(
     }
 
     .accordion tr.notice:hover {
-        background: #f8fafc;
+        background: var(--bg);
     }
 
     .accordion tr.notice.open {
-        background: #f1f5f9;
+        background: var(--surface-raised);
     }
 
     .accordion tr.description {
@@ -725,37 +738,117 @@ fn render_html(
 
     .notice-code {
         cursor: pointer; font-size: inherit; text-align: left; border: 0; padding: 0; background: transparent;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-family: var(--font-mono);
         font-weight: 600;
-        color: var(--primary);
+        overflow-wrap: anywhere;
+        color: var(--text-main);
     }
 
     .desc-content {
         padding: 1.5rem;
-        background: #f8fafc;
-        border-radius: 8px;
+        background: var(--bg);
         margin: 0.5rem;
-        border-left: 4px solid var(--primary);
+        border-left: 4px solid var(--signal);
     }
 
-    .inspect-record, #record-close { color: var(--primary); background: var(--card-bg); border: 1px solid var(--border); border-radius: .4rem; padding: .35rem .65rem; cursor: pointer; white-space: nowrap; }
-    #record-dialog { box-sizing: border-box; width: min(38rem, 92vw); max-height: 85vh; overflow: auto; border: 1px solid var(--border); border-radius: .8rem; color: var(--text-main); padding: 1.25rem; }
-    #record-dialog::backdrop { background: rgb(15 23 42 / .5); }
+    .inspect-record, #record-close, .view-map-btn,
+    #close-map, #map-viewport-controls button {
+        color: var(--text-main);
+        background: var(--card-bg);
+        border: 1px solid var(--text-main);
+        border-radius: 4px;
+        font: inherit;
+        font-weight: 600;
+        padding: .45rem .7rem;
+        cursor: pointer;
+    }
+
+    .inspect-record:hover, #record-close:hover, #close-map:hover,
+    #map-viewport-controls button:hover { background: var(--surface-raised); }
+
+    #record-dialog { width: min(38rem, 92vw); max-height: 85vh; overflow: auto; border: 1px solid var(--text-main); border-radius: 4px; background: var(--card-bg); color: var(--text-main); padding: 1.25rem; }
+    #record-dialog::backdrop { background: rgb(20 20 20 / .5); }
     #record-close { float: right; }
     #record-dialog h2 { margin: 0 0 .75rem; }
     #record-dialog code, #record-dialog p, #record-dialog pre { overflow-wrap: anywhere; }
     #record-dialog pre { white-space: pre-wrap; background: var(--bg); padding: .75rem; border-radius: .4rem; }
     .record-table { max-width: 100%; overflow-x: auto; }
-    .accordion:has(.record-table) { table-layout: fixed; }
+    .accordion:has(.record-table, .vehicle-id-pairs) { table-layout: fixed; }
+    .accordion > thead th:nth-child(2) { width: 7rem; }
+    .accordion > thead th:nth-child(3) { width: 4.5rem; }
 
     .desc-content h3 {
         margin: 0 0 0.75rem 0;
+        overflow-wrap: anywhere;
+    }
+
+    .vehicle-id-pairs {
+        display: grid;
+        gap: 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .vehicle-id-pair {
+        border: 1px solid var(--border);
+        background: var(--card-bg);
+        padding: clamp(.65rem, 2vw, 1rem);
+    }
+
+    .vehicle-id-pair-context {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .25rem 1rem;
+        margin: 0 0 .75rem;
+        color: var(--text-muted);
+    }
+
+    .vehicle-id-sources {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(.45rem, 2vw, 1rem);
+    }
+
+    .vehicle-id-source {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: clamp(.45rem, 1.5vw, .9rem);
+        border-top: 3px solid var(--signal);
+        background: var(--bg);
+        overflow-wrap: anywhere;
+    }
+
+    .vehicle-id-source h4 { margin: 0; font-size: .9rem; }
+    .vehicle-id-value {
+        display: block;
+        font-size: clamp(1.05rem, 3vw, 1.5rem);
+        font-weight: 700;
+        margin: .25rem 0 .65rem;
+    }
+    .vehicle-id-source .inspect-record { margin-top: auto; max-width: 100%; min-height: 44px; }
+
+    @media (max-width: 640px) {
+        .accordion > thead th:nth-child(2) { width: 5.25rem; }
+        .accordion > thead th:nth-child(3) { width: 3.5rem; }
+        .accordion > tbody > .description > td { padding: .25rem; }
+        .desc-content { margin: 0; padding: .65rem; }
+        .badge { padding-inline: .35rem; }
+        .tooltip .tooltiptext {
+            position: fixed;
+            left: 50%;
+            bottom: 1rem;
+            width: min(240px, calc(100vw - 2rem));
+            margin-left: 0;
+            transform: translateX(-50%);
+        }
     }
 
     .spec-feature {
         display: inline-block;
         padding: 0.2rem 0.5rem;
-        background: #e2e8f0;
+        background: var(--surface-raised);
         border-radius: 4px;
         font-size: 0.85rem;
         margin: 0.2rem;
@@ -764,22 +857,11 @@ fn render_html(
     .view-map-btn {
         display: inline-flex;
         align-items: center;
-        gap: 0.45rem;
-        background: #0f172a;
-        color: #f8fafc;
-        border: 1px solid #334155;
-        padding: 0.48rem 0.78rem;
-        border-radius: 999px;
-        font-weight: 600;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+        background: var(--signal);
     }
 
     .view-map-btn:hover {
-        background: #1e293b;
-        border-color: #38bdf8;
-        transform: translateY(-1px);
+        background: var(--signal-hover);
     }
 
     .view-map-btn svg {
@@ -819,8 +901,7 @@ fn render_html(
         position: fixed;
         inset: 0;
         z-index: 1000;
-        background: rgba(2, 6, 23, 0.82);
-        backdrop-filter: blur(10px);
+        background: rgb(20 20 20 / .72);
         align-items: center;
         justify-content: center;
         padding: clamp(0.75rem, 3vw, 2.5rem);
@@ -835,10 +916,9 @@ fn render_html(
         max-width: 1180px;
         height: min(82vh, 780px);
         min-height: 420px;
-        background: #0f172a;
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        border-radius: 22px;
-        box-shadow: 0 34px 80px rgba(2, 6, 23, 0.55);
+        background: var(--card-bg);
+        border: 1px solid var(--text-main);
+        border-radius: 6px;
         display: flex;
         flex-direction: column;
         overflow: hidden;
@@ -848,11 +928,13 @@ fn render_html(
     #map-header {
         min-height: 76px;
         padding: 1rem 1.25rem 1rem 1.5rem;
-        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+        border-bottom: 1px solid var(--border);
+        border-top: 4px solid var(--signal);
         display: flex;
+        gap: .75rem;
         justify-content: space-between;
         align-items: center;
-        color: #f8fafc;
+        color: var(--text-main);
     }
 
     #map-header h3 {
@@ -863,7 +945,7 @@ fn render_html(
 
     #map-subtitle {
         margin: 0.2rem 0 0;
-        color: #94a3b8;
+        color: var(--text-muted);
         font-size: 0.82rem;
     }
 
@@ -873,19 +955,9 @@ fn render_html(
         width: 40px;
         height: 40px;
         flex: 0 0 auto;
-        background: rgba(148, 163, 184, 0.1);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 50%;
-        color: #e2e8f0;
+        padding: 0;
         font-size: 24px;
         line-height: 1;
-        cursor: pointer;
-        transition: background 0.18s ease, transform 0.18s ease;
-    }
-
-    #close-map:hover {
-        background: rgba(148, 163, 184, 0.2);
-        transform: rotate(4deg);
     }
 
     #map-stage {
@@ -915,12 +987,8 @@ fn render_html(
     }
 
     #map-viewport-controls button {
-        border: 1px solid #475569;
-        border-radius: 6px;
+        font-size: .85rem;
         padding: 6px 9px;
-        background: #0f172a;
-        color: #e2e8f0;
-        cursor: pointer;
     }
 
     #map-legend {
@@ -931,13 +999,11 @@ fn render_html(
         display: flex;
         gap: 1rem;
         padding: 0.62rem 0.8rem;
-        border: 1px solid rgba(148, 163, 184, 0.24);
-        border-radius: 999px;
-        background: rgba(15, 23, 42, 0.86);
-        box-shadow: 0 10px 30px rgba(2, 6, 23, 0.35);
-        color: #e2e8f0;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--text-main);
+        color: var(--card-bg);
         font-size: 0.75rem;
-        backdrop-filter: blur(8px);
         pointer-events: none;
     }
 
@@ -951,40 +1017,40 @@ fn render_html(
         width: 9px;
         height: 9px;
         border-radius: 50%;
-        background: #fb7185;
-        box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.22);
+        background: var(--map-point);
     }
 
     .legend-dot.nearest {
-        background: #f8fafc;
-        box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+        background: var(--card-bg);
+        outline: 2px solid var(--signal);
     }
 
     .legend-line {
         width: 18px;
         height: 3px;
         border-radius: 99px;
-        background: #38bdf8;
+        background: var(--signal);
     }
 
     .notice-map-marker {
         width: 18px;
         height: 18px;
-        border: 3px solid #f8fafc;
+        border: 3px solid var(--card-bg);
         border-radius: 50%;
         cursor: pointer;
     }
 
     .notice-map-marker--point {
-        background: #fb7185;
-        box-shadow: 0 0 0 6px rgba(251, 113, 133, 0.2), 0 4px 16px rgba(2, 6, 23, 0.45);
+        background: var(--map-point);
+        box-shadow: 0 0 0 2px var(--text-main);
     }
 
     .notice-map-marker--nearest {
         width: 14px;
         height: 14px;
-        background: #38bdf8;
-        box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.22), 0 4px 16px rgba(2, 6, 23, 0.45);
+        background: var(--card-bg);
+        border-color: var(--signal);
+        box-shadow: 0 0 0 2px var(--text-main);
     }
 
     .notice-map-marker--group {
@@ -994,7 +1060,7 @@ fn render_html(
         min-width: 24px;
         height: 24px;
         padding: 0 4px;
-        color: #192033;
+        color: var(--text-main);
         font-size: 13px;
         font-weight: 700;
     }
@@ -1684,10 +1750,15 @@ fn render_notice_group(
         .unwrap_or("");
 
     let coverage_group = code == "rt_vehicle_outside_coverage";
+    let vehicle_id_pairing = code == "rt_vehicle_id_pairing_mismatch";
     let has_map_data = !coverage_group && notices.iter().any(|notice| notice.geometry.is_some());
 
     out.push_str("            <tr class=\"notice\">\n                <td style='position:relative; padding-left: 2rem;'>\n                    <span style='position:absolute; left: 0.75rem;'>+</span>\n                    <button type='button' class='notice-code' aria-expanded='false'>");
-    push_escaped(out, code);
+    if vehicle_id_pairing {
+        out.push_str("E047 · Vehicle ID mismatch");
+    } else {
+        push_escaped(out, code);
+    }
     out.push_str("</button>\n                </td>\n                <td><span class=\"badge ");
     out.push_str(severity.css_class());
     out.push_str("-badge\">");
@@ -1695,7 +1766,11 @@ fn render_notice_group(
     out.push_str("</span></td>\n                <td style='font-weight: 700;'>");
     write!(out, "{}", total).ok();
     out.push_str("</td>\n            </tr>\n            <tr class=\"description\">\n                <td colspan=\"3\">\n                    <div class=\"desc-content\">\n                        <h3>");
-    push_escaped(out, code);
+    if vehicle_id_pairing {
+        out.push_str("E047 · Vehicle IDs by stream");
+    } else {
+        push_escaped(out, code);
+    }
     out.push_str("</h3>\n                        <p style='font-size: 1.1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; margin-bottom: 1rem;'>");
     push_escaped(out, description);
     if code.starts_with("rt_") {
@@ -1717,7 +1792,9 @@ fn render_notice_group(
         render_coverage_map(out, notices, total);
     }
 
-    if !fields.is_empty() {
+    if vehicle_id_pairing {
+        render_vehicle_id_pairs(out, notices, records);
+    } else if !fields.is_empty() {
         if inspectable {
             out.push_str("<div class='record-table'>");
         }
@@ -1743,7 +1820,7 @@ fn render_notice_group(
             out.push_str("                                <tr>\n");
             for field in &fields {
                 out.push_str("                                    <td>");
-                render_notice_field_value(out, notice, field, records);
+                render_notice_field_value(out, notice, field, records, None);
                 out.push_str("</td>\n");
             }
             // Add Map button cell for geographic notices
@@ -1758,6 +1835,59 @@ fn render_notice_group(
         }
     }
     out.push_str("                    </div>\n                </td>\n            </tr>\n");
+}
+
+fn render_vehicle_id_pairs(
+    out: &mut String,
+    notices: &[&ValidationNotice],
+    records: Option<&RecordLookup<'_>>,
+) {
+    out.push_str("<ul class='vehicle-id-pairs'>");
+    for notice in notices.iter().take(NOTICE_ROW_LIMIT) {
+        out.push_str("<li class='vehicle-id-pair'><p class='vehicle-id-pair-context'>");
+        for (field, label) in [
+            ("tripId", "Trip"),
+            ("routeId", "Route"),
+            ("startDate", "Start date"),
+            ("startTime", "Start time"),
+        ] {
+            if let Some(value) = notice.context.get(field).and_then(Value::as_str) {
+                write!(out, "<span>{label} <code>").unwrap();
+                push_escaped(out, value);
+                out.push_str("</code></span>");
+            }
+        }
+        out.push_str("</p><div class='vehicle-id-sources'>");
+        for (label, id, path, action_label) in [
+            (
+                "Trip Updates",
+                "vehicleId",
+                "entityPath",
+                "View Trip Updates record",
+            ),
+            (
+                "Vehicle Positions",
+                "relatedVehicleId",
+                "relatedEntityPath",
+                "View Vehicle Positions record",
+            ),
+        ] {
+            write!(out, "<div class='vehicle-id-source'><h4>{label}</h4>").unwrap();
+            out.push_str("<code class='vehicle-id-value'>");
+            render_notice_field_value(out, notice, id, records, None);
+            out.push_str("</code>");
+            render_notice_field_value(
+                out,
+                notice,
+                path,
+                records,
+                Some(("View record", action_label)),
+            );
+            out.push_str("</div>");
+        }
+        out.push_str("</div></li>");
+    }
+    out.push_str("</ul>");
 }
 
 fn render_coverage_map(out: &mut String, notices: &[&ValidationNotice], total: usize) {
@@ -1967,6 +2097,7 @@ fn render_notice_field_value(
     notice: &ValidationNotice,
     field: &str,
     records: Option<&RecordLookup<'_>>,
+    action: Option<(&str, &str)>,
 ) {
     let target = match field {
         "entityPath" => Some((
@@ -1984,10 +2115,14 @@ fn render_notice_field_value(
     if let Some((source, entity_key, label)) = target {
         if let Some(path) = notice.context.get(field).and_then(Value::as_str) {
             if let Some(record) = records.and_then(|lookup| lookup(source, path)) {
-                out.push_str(
-                    "<button type='button' class='inspect-record' aria-haspopup='dialog'>",
-                );
-                push_escaped(out, label);
+                out.push_str("<button type='button' class='inspect-record' aria-haspopup='dialog'");
+                if let Some((_, accessible_name)) = action {
+                    out.push_str(" aria-label='");
+                    push_escaped(out, accessible_name);
+                    out.push('\'');
+                }
+                out.push('>');
+                push_escaped(out, action.map_or(label, |(visible, _)| visible));
                 out.push_str("</button><template><code>");
                 push_escaped(out, path);
                 out.push_str("</code>");

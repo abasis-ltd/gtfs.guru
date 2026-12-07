@@ -225,6 +225,8 @@ start date/time from `trip_properties`. Pairs missing an ID, unpaired
 records, and skipped records have their own counters. The report shows the
 header skew between the two feeds and retains the filename and protobuf
 path for each side of a mismatch.
+In the HTML report, expand **E047 · Vehicle ID mismatch** to see the IDs
+side by side and open either snapshot record.
 
 The Puget Sound capture in `benchmark-feeds/puget-sound/2026-12-05T183430Z/`
 contains 905 Trip Updates, 402 Vehicle Positions, and 78 Service Alerts.
