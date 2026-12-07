@@ -1753,12 +1753,18 @@ fn distance_meters_vec(a: Vec3, b: Vec3) -> f64 {
 
 /// Distance from a point to the shorter great-circle arc between two endpoints.
 /// Coordinates are (latitude, longitude) in degrees.
-pub fn distance_to_segment_meters(
+pub fn distance_to_segment_meters(point: (f64, f64), left: (f64, f64), right: (f64, f64)) -> f64 {
+    nearest_point_on_segment(point, left, right).1
+}
+
+/// Closest (latitude, longitude) in degrees on the shorter great-circle arc,
+/// together with its distance from the input point in meters.
+pub fn nearest_point_on_segment(
     (lat, lon): (f64, f64),
     (left_lat, left_lon): (f64, f64),
     (right_lat, right_lon): (f64, f64),
-) -> f64 {
-    closest_point_on_segment(
+) -> ((f64, f64), f64) {
+    let (nearest, distance) = closest_point_on_segment(
         LatLng { lat, lon },
         LatLng {
             lat: left_lat,
@@ -1768,8 +1774,8 @@ pub fn distance_to_segment_meters(
             lat: right_lat,
             lon: right_lon,
         },
-    )
-    .1
+    );
+    ((nearest.lat, nearest.lon), distance)
 }
 
 fn closest_point_on_segment(point: LatLng, left: LatLng, right: LatLng) -> (LatLng, f64) {

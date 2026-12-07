@@ -234,6 +234,19 @@ pub struct RealtimeReportSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cross_checks_skipped: Option<usize>,
     pub max_age_seconds: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub detours: Vec<RealtimeDetourSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeDetourSummary {
+    pub alert_id: String,
+    pub position_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

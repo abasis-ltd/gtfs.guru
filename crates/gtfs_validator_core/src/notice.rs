@@ -64,6 +64,13 @@ pub enum NoticeGeometry {
         #[serde(rename = "northEast")]
         north_east: NoticeGeometryPoint,
     },
+    PointAndBounds {
+        point: NoticeGeometryPoint,
+        #[serde(rename = "southWest")]
+        south_west: NoticeGeometryPoint,
+        #[serde(rename = "northEast")]
+        north_east: NoticeGeometryPoint,
+    },
 }
 
 /// Safety level for auto-fixes

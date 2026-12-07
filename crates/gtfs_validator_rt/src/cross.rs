@@ -10,6 +10,7 @@ use gtfs_guru_model::{
     Calendar, DirectionId, ExceptionType, GtfsDate, LocationType, Route, ServiceAvailability, Stop,
     StopTime, StringId, Trip,
 };
+use gtfs_guru_report::RealtimeDetourSummary;
 
 use crate::proto::{trip_descriptor::ScheduleRelationship, EntitySelector, TripDescriptor};
 use crate::rules::{nonempty, parse_date, parse_time, Checks, Location, Rule, Scope};
@@ -376,7 +377,11 @@ impl<'a> Schedule<'a> {
     }
 }
 
-pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer) {
+pub(crate) fn check(
+    rt: &RtFeed,
+    feed: &GtfsFeed,
+    notices: &mut NoticeContainer,
+) -> Vec<RealtimeDetourSummary> {
     let mut checks = Checks { rt, notices };
     let schedule = Schedule::new(feed);
     let mut vehicle_geometry = None;
@@ -449,4 +454,5 @@ pub(crate) fn check(rt: &RtFeed, feed: &GtfsFeed, notices: &mut NoticeContainer)
             }
         }
     }
+    vehicle_geometry.map_or_else(Vec::new, VehicleGeometry::into_detour_summaries)
 }

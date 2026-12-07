@@ -171,6 +171,12 @@ gtfs-guru rt --rt vehiclepositions.pb --rt-alerts alerts.pb -i static.zip \
   --rt-at 2026-12-05T18:34:30Z --stdout
 ```
 
+Use `-o out` in place of `--stdout` for the HTML maps. E028 groups coincident
+positions in one coverage map. Each E029 record has a map with the GPS
+position, the trip shape, and the closest point on that shape. The report
+lists the alerts that accounted for positions beyond the E029 limit in
+**Detours taken into account**.
+
 The corpus includes two complete King County Metro snapshots captured at
 2026-12-05 18:34:30 UTC and a one-field mutation of each. Both use the same
 `mdb-1330` schedule as the Puget Sound TripUpdates fixture. The original
