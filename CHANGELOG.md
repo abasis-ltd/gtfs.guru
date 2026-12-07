@@ -7,6 +7,49 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+### Added
+
+- `gtfs-guru rt` validates GTFS-Realtime alongside GTFS Schedule and writes
+  combined HTML, JSON, and SARIF reports. The command can check a single
+  snapshot or combine Trip Updates, Vehicle Positions, and Service Alerts
+  in one report.
+- Realtime findings identify the exact protobuf field. Open the record in
+  the HTML report or use `gtfs-guru rt inspect --path` to print it as JSON.
+- Realtime checks cover prediction order (E022), implicit schedule
+  relationships (W009), and repeated or decreasing feed timestamps
+  across consecutive snapshots (E017 and E018).
+- E028 maps vehicles outside the schedule coverage area and groups repeated
+  coordinates. E029 shows the vehicle, its trip shape, and their distance
+  in meters. The report lists applicable detours from Service Alerts.
+- E047 detects different vehicle IDs for the same trip instance in Trip
+  Updates and Vehicle Positions. The report shows the pairing totals and the
+  source field for each ID in a mismatch.
+- Realtime validation is also available for individual snapshots through the
+  Python `validate_rt` function and the MCP `validate_gtfs_rt` tool. The
+  repository includes [GTFS attachment plugins](https://github.com/abasis-ltd/gtfs.guru/tree/main/plugins)
+  for ChatGPT and Claude.
+- Thorough Schedule validation flags long gaps between consecutive shape points.
+
+### Fixed
+
+- Schedule validation follows the canonical Java validator more closely for
+  CSV and time parsing, duplicate keys, network references, fares, pathways,
+  service calendars, and notice locations.
+- Malformed URLs get safer correction suggestions, and nested GTFS files are
+  identified consistently when opening ZIP archives from disk or memory.
+- The CLI completes SARIF locations and cleans up temporary downloads.
+- The browser SDK handles worker shutdown and typed-array inputs consistently.
+  The web validator recovers interrupted uploads and expires stale pending jobs.
+
+### Verification
+
+- The [realtime regression suite](https://github.com/abasis-ltd/gtfs.guru/blob/main/docs/rt-mvp.md)
+  checks 14 frozen scenarios against the pinned MobilityData Java validator.
+  The synchronized Puget Sound capture matches all 402 paired vehicle IDs.
+  Changing one ID produces a single E047.
+
 ## [1.1.2] - 2026-12-04
 
 ### Changed
@@ -432,7 +475,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.0.2...v1.1.0
