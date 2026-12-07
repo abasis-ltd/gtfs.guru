@@ -3,6 +3,10 @@ target/
 .github/
 .idea/
 .vscode/
+.claude/
+findings/
+tmp/
+real_world_actual/
 *.swp
 *.ds_store
 .env

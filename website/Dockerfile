@@ -1,4 +1,4 @@
-FROM nginx:alpine
+FROM nginx:1.31.9-alpine
 
 # Copy static assets
 COPY . /usr/share/nginx/html
