@@ -75,7 +75,7 @@
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "GTFS validator",
         "operatingSystem": "macOS, Windows, Linux, Web browser",
-        "softwareVersion": "1.2.0",
+        "softwareVersion": "1.2.1",
         "license": "https://www.apache.org/licenses/LICENSE-2.0",
         "isAccessibleForFree": true,
         "description": "A free, open-source GTFS validator written in Rust. Validates transit feeds in the browser via WebAssembly, on the desktop, from the command line, from Python, or in CI. Reports include file, row and field details when available.",
@@ -250,7 +250,7 @@
                 </div>
                 <!-- scripts/check-release-version.py keeps this link on the current release. -->
                 <p class="hero-meta">
-                    <a href="changelog/" data-release-version="1.2.0">Version 1.2.0 release notes</a>.
+                    <a href="changelog/" data-release-version="1.2.1">Version 1.2.1 release notes</a>.
                     Free and open source. Files you pick stay in your browser.
                 </p>
             </div>
@@ -866,7 +866,7 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
     </footer>
 
     <!-- ?v= busts the HTTP cache on deploy: a stale script.js against a fresh pkg/ (or vice versa) breaks size limits and worker payloads. Bump together with the wasm version. -->
-    <script src="script.js?v=1.2.0" type="module"></script>
+    <script src="script.js?v=1.2.1" type="module"></script>
     <script>
         // Fallback for Lucide icons
         window.addEventListener('load', function () {

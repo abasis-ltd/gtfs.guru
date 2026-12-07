@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Release notes — GTFS Guru</title>
-  <meta name="description" content="What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.0 (2026-12-07).">
+  <meta name="description" content="What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.1 (2026-12-07).">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://gtfs.guru/changelog/">
   <link rel="sitemap" type="application/xml" href="https://gtfs.guru/sitemap.xml">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="GTFS Guru">
   <meta property="og:title" content="GTFS Guru release notes">
-  <meta property="og:description" content="What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.0 (2026-12-07).">
+  <meta property="og:description" content="What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.1 (2026-12-07).">
   <meta property="og:url" content="https://gtfs.guru/changelog/">
   <meta property="og:image" content="https://gtfs.guru/og-image.jpg">
   <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
   <meta name="theme-color" content="#f2efe6">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
   <link rel="stylesheet" href="/notices/notice.css?v=3">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","name":"GTFS Guru","softwareVersion":"1.2.0","url":"https://gtfs.guru/"},"author":{"@id":"https://gtfs.guru/about.html#igor-akimov","@type":"Person","name":"Igor Akimov","sameAs":["https://github.com/akimovpro"],"url":"https://gtfs.guru/about.html"},"dateModified":"2026-12-07","description":"What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.0 (2026-12-07).","headline":"GTFS Guru release notes","image":"https://gtfs.guru/og-image.jpg","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS Guru release notes","publisher":{"@id":"https://gtfs.guru/#organization","@type":"Organization","logo":{"@type":"ImageObject","url":"https://gtfs.guru/logo.png"},"name":"GTFS Guru","url":"https://gtfs.guru/"},"url":"https://gtfs.guru/changelog/"}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","about":{"@type":"SoftwareApplication","name":"GTFS Guru","softwareVersion":"1.2.1","url":"https://gtfs.guru/"},"author":{"@id":"https://gtfs.guru/about.html#igor-akimov","@type":"Person","name":"Igor Akimov","sameAs":["https://github.com/akimovpro"],"url":"https://gtfs.guru/about.html"},"dateModified":"2026-12-07","description":"What changed in each GTFS Guru release: new validation rules, behaviour changes and fixes. Latest: 1.2.1 (2026-12-07).","headline":"GTFS Guru release notes","image":"https://gtfs.guru/og-image.jpg","isPartOf":{"@id":"https://gtfs.guru/#website","@type":"WebSite","name":"GTFS Guru","url":"https://gtfs.guru/"},"name":"GTFS Guru release notes","publisher":{"@id":"https://gtfs.guru/#organization","@type":"Organization","logo":{"@type":"ImageObject","url":"https://gtfs.guru/logo.png"},"name":"GTFS Guru","url":"https://gtfs.guru/"},"url":"https://gtfs.guru/changelog/"}</script>
   <script src="/nav.js" defer></script>
 </head>
 <body>
@@ -57,13 +57,14 @@
   <main class="compat">
     <div class="breadcrumbs"><a href="/">Home</a><span>/</span><span>Release notes</span></div>
     <section class="index-intro">
-      <p class="section-kicker">Latest: 1.2.0 &middot; 2026-12-07</p>
+      <p class="section-kicker">Latest: 1.2.1 &middot; 2026-12-07</p>
       <h1>What&rsquo;s new<br>in GTFS Guru.</h1>
       <p>Every release, newest first: new validation rules, changes in behaviour, and fixes.
          Installers, CLI archives and checksums for each version are on its GitHub release.
          Which GTFS specification revision and canonical validator a version answers for is on
          the <a href="/compatibility/">compatibility page</a>.</p>
       <nav class="release-toc" aria-label="Releases">
+        <a href="#v1-2-1"><code>1.2.1</code><span>2026-12-07</span></a>
         <a href="#v1-2-0"><code>1.2.0</code><span>2026-12-07</span></a>
         <a href="#v1-1-2"><code>1.1.2</code><span>2026-12-04</span></a>
         <a href="#v1-1-1"><code>1.1.1</code><span>2026-12-04</span></a>
@@ -74,11 +75,30 @@
         <a href="#v0-9-4"><code>0.9.4</code><span>2026-02-05</span></a>
       </nav>
     </section>
+    <section class="compat-section release" id="v1-2-1">
+      <div class="release-head">
+        <h2><a href="#v1-2-1">1.2.1</a></h2>
+        <time datetime="2026-12-07">2026-12-07</time>
+        <span class="badge latest">Latest</span>
+        <a class="release-link" href="https://github.com/abasis-ltd/gtfs.guru/releases/tag/v1.2.1">Downloads and assets</a>
+      </div>
+      <div class="release-body">
+<h3>Changed</h3>
+<ul>
+<li>The HTML report uses GTFS Guru&#39;s warm paper, black ink, and signal yellow. The coverage boundary and trip shape use the same yellow on the map.</li>
+<li>E047 puts the Trip Updates and Vehicle Positions IDs side by side, with a button for each snapshot record. Both IDs are visible on narrow screens without horizontal scrolling.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>Long paths, URLs, and tooltips fit narrow report layouts.</li>
+<li>The Docker release workflow can read its generated software bill of materials and attach it to the GitHub release.</li>
+</ul>
+      </div>
+    </section>
     <section class="compat-section release" id="v1-2-0">
       <div class="release-head">
         <h2><a href="#v1-2-0">1.2.0</a></h2>
         <time datetime="2026-12-07">2026-12-07</time>
-        <span class="badge latest">Latest</span>
         <a class="release-link" href="https://github.com/abasis-ltd/gtfs.guru/releases/tag/v1.2.0">Downloads and assets</a>
       </div>
       <div class="release-body">
