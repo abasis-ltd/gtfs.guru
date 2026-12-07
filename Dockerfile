@@ -4,7 +4,12 @@
 # ============================================================================
 
 # Stage 1: Chef - prepare recipe for dependency caching
+# Bootstrap from an available Bookworm image: the 1.100.0 image is not yet
+# published. All compilation below uses the explicitly installed toolchain.
 FROM rust:1.91-bookworm AS chef
+ARG RUST_VERSION=1.100.0
+RUN rustup toolchain install "${RUST_VERSION}" --profile minimal \
+    && rustup default "${RUST_VERSION}"
 RUN cargo install cargo-chef --locked
 WORKDIR /usr/src/app
 

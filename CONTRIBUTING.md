@@ -68,7 +68,11 @@ Unsure where to begin contributing to GTFS Guru? You can start by looking throug
 
 ### Prerequisites
 
-You will need [Rust](https://www.rust-lang.org/tools/install) installed. We recommend using `rustup` to manage your Rust installation.
+You will need [Rust](https://www.rust-lang.org/tools/install) installed. Use `rustup` to manage your Rust installation. The repository pins Rust 1.100.0 in
+`rust-toolchain.toml`; Cargo selects it automatically when run from this checkout.
+Docker and CI use the same version.
+The threaded WASM build keeps its separately pinned nightly toolchain for
+`-Z build-std`; see [the WASM guide](docs/agents/wasm.md).
 
 See [`docs/system-dependencies.md`](docs/system-dependencies.md) for the package list.
 

@@ -272,7 +272,8 @@ cd gtfs.guru
 cargo test --workspace
 ```
 
-You will need [Rust](https://rustup.rs); on Linux, also the
+You will need [Rust](https://rustup.rs) 1.100.0 (selected automatically by
+`rust-toolchain.toml` when using rustup); on Linux, also the
 [system dependencies](docs/system-dependencies.md). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout, the review workflow,
 and the style guide, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community
