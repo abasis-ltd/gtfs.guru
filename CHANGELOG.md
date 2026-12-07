@@ -7,6 +7,22 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-07
+
+### Changed
+
+- The HTML report uses GTFS Guru's warm paper, black ink, and signal yellow.
+  The coverage boundary and trip shape use the same yellow on the map.
+- E047 puts the Trip Updates and Vehicle Positions IDs side by side, with a
+  button for each snapshot record. Both IDs are visible on narrow screens
+  without horizontal scrolling.
+
+### Fixed
+
+- Long paths, URLs, and tooltips fit narrow report layouts.
+- The Docker release workflow can read its generated software bill of materials
+  and attach it to the GitHub release.
+
 ## [1.2.0] - 2026-12-07
 
 ### Added
@@ -475,7 +491,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.0...v1.1.1

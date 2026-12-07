@@ -1,6 +1,6 @@
 [package]
 name = "gtfs-guru-rt"
-version = "1.2.0"
+version = "1.2.1"
 edition.workspace = true
 license.workspace = true
 description = "GTFS-Realtime validation for GTFS Guru"
@@ -16,9 +16,9 @@ prost = "0.14"
 sha2 = "0.10"
 prost-reflect = { version = "0.16", features = ["serde"], optional = true }
 serde_json = { workspace = true, optional = true }
-gtfs-guru-core = { path = "../gtfs_validator_core", version = "1.2.0", default-features = false }
-gtfs-guru-report = { path = "../gtfs_validator_report", version = "1.2.0" }
-gtfs-guru-model = { path = "../gtfs_model", version = "1.2.0" }
+gtfs-guru-core = { path = "../gtfs_validator_core", version = "1.2.1", default-features = false }
+gtfs-guru-report = { path = "../gtfs_validator_report", version = "1.2.1" }
+gtfs-guru-model = { path = "../gtfs_model", version = "1.2.1" }
 
 [build-dependencies]
 prost-build = "0.14"
