@@ -7,7 +7,7 @@ use anyhow::Context;
 use chrono::{Local, NaiveDate, SecondsFormat};
 use serde_json::{Number, Value};
 
-use gtfs_guru_core::{NoticeContainer, NoticeSeverity, ValidationNotice};
+use gtfs_guru_core::{NoticeContainer, NoticeGeometry, NoticeSeverity, ValidationNotice};
 
 use crate::{ReportCounts, ReportFeedInfo, ReportSummary};
 
@@ -152,8 +152,13 @@ fn render_html(
         var closeButton = document.getElementById('close-map');
         var mapTitle = document.getElementById('map-title');
         var mapSubtitle = document.getElementById('map-subtitle');
+        var viewportControls = document.getElementById('map-viewport-controls');
+        var coverageCoordinates = [];
+        var activeCoordinates = [];
+        var mapOpener = null;
         var map = null;
         var mapReady = false;
+        var basemapUnavailable = false;
         var pendingGeometry = null;
         var markers = [];
 
@@ -186,12 +191,16 @@ fn render_html(
             markers = [];
         }
 
-        function addMarker(point, kind, label) {
+        function addMarker(point, kind, label, count) {
             var position = coordinates(point);
             if (!position) return;
             var element = document.createElement('div');
             element.className = 'notice-map-marker notice-map-marker--' + kind;
             element.setAttribute('aria-label', label);
+            if (count > 1) {
+                element.classList.add('notice-map-marker--group');
+                element.textContent = String(count);
+            }
             var popupContent = document.createElement('strong');
             popupContent.textContent = label;
             var popup = new maplibregl.Popup({ offset: 18, closeButton: false }).setDOMContent(popupContent);
@@ -199,6 +208,51 @@ fn render_html(
                 .setLngLat(position)
                 .setPopup(popup)
                 .addTo(map));
+        }
+
+        function drawBounds(geometry) {
+            var southWest = coordinates(geometry.southWest);
+            var northEast = coordinates(geometry.northEast);
+            if (!southWest || !northEast) return [];
+            var northWest = [southWest[0], northEast[1]];
+            var southEast = [northEast[0], southWest[1]];
+            setSourceData('notice-bounds-fill', {
+                type: 'FeatureCollection',
+                features: [{
+                    type: 'Feature',
+                    properties: {},
+                    geometry: { type: 'Polygon', coordinates: [[southWest, northWest, northEast, southEast, southWest]] }
+                }]
+            });
+            return [southWest, northEast];
+        }
+
+        function fitCoordinates(points, pointZoom) {
+            if (points.length === 1) {
+                map.flyTo({ center: points[0], zoom: pointZoom, duration: 650 });
+            } else if (points.length > 1) {
+                var bounds = points.reduce(function(result, point) {
+                    return result.extend(point);
+                }, new maplibregl.LngLatBounds(points[0], points[0]));
+                map.fitBounds(bounds, { padding: 72, maxZoom: 17, duration: 700 });
+            }
+        }
+
+        function wrapPoint(point, reference) {
+            if (!point) return null;
+            return {
+                latitude: point.latitude,
+                longitude: point.longitude + 360 * Math.round((reference - point.longitude) / 360)
+            };
+        }
+
+        function tripLineNearVehicle(line, vehicle) {
+            var reference = vehicle.longitude;
+            return (line || []).map(function(point) {
+                var wrapped = wrapPoint(point, reference);
+                reference = wrapped.longitude;
+                return wrapped;
+            });
         }
 
         function renderGeometry(geometry) {
@@ -214,6 +268,8 @@ fn render_html(
             setSourceData('notice-bounds-fill', emptyCollection());
 
             var allCoordinates = [];
+            coverageCoordinates = [];
+            viewportControls.hidden = geometry.type !== 'coveragePositions';
             if (geometry.type === 'point') {
                 addMarker(geometry.point, 'point', 'Affected location');
                 var point = coordinates(geometry.point);
@@ -222,51 +278,43 @@ fn render_html(
                 setSourceData('notice-line', collectionForLine(geometry.points));
                 allCoordinates = (geometry.points || []).map(coordinates).filter(Boolean);
             } else if (geometry.type === 'pointAndLine') {
-                setSourceData('notice-line', collectionForLine(geometry.line));
-                addMarker(geometry.point, 'point', 'Affected stop');
-                addMarker(geometry.nearestPoint, 'nearest', 'Closest point on shape');
+                var line = geometry.vehicle ? tripLineNearVehicle(geometry.line, geometry.point) : geometry.line;
+                var closest = geometry.vehicle ? wrapPoint(geometry.nearestPoint, geometry.point.longitude) : geometry.nearestPoint;
+                setSourceData('notice-line', collectionForLine(line));
+                addMarker(geometry.point, 'point', geometry.vehicle ? 'Vehicle GPS position' : 'Affected stop');
+                addMarker(closest, 'nearest', 'Closest point on shape');
                 var affected = coordinates(geometry.point);
-                var nearest = coordinates(geometry.nearestPoint);
+                var nearest = coordinates(closest);
                 if (affected && nearest) {
                     setSourceData('notice-connector', collectionForLine([
                         geometry.point,
-                        geometry.nearestPoint
+                        closest
                     ]));
                 }
-                allCoordinates = (geometry.line || []).map(coordinates).filter(Boolean);
+                allCoordinates = (line || []).map(coordinates).filter(Boolean);
                 if (affected) allCoordinates.push(affected);
                 if (nearest) allCoordinates.push(nearest);
             } else if (geometry.type === 'boundingBox') {
-                var southWest = coordinates(geometry.southWest);
-                var northEast = coordinates(geometry.northEast);
-                if (southWest && northEast) {
-                    var northWest = [southWest[0], northEast[1]];
-                    var southEast = [northEast[0], southWest[1]];
-                    var polygon = {
-                        type: 'FeatureCollection',
-                        features: [{
-                            type: 'Feature',
-                            properties: {},
-                            geometry: {
-                                type: 'Polygon',
-                                coordinates: [[southWest, northWest, northEast, southEast, southWest]]
-                            }
-                        }]
-                    };
-                    setSourceData('notice-bounds-fill', polygon);
-                    allCoordinates = [southWest, northEast];
-                }
+                allCoordinates = drawBounds(geometry);
+            } else if (geometry.type === 'coveragePositions') {
+                coverageCoordinates = drawBounds(geometry);
+                allCoordinates = coverageCoordinates.slice();
+                var centerLongitude = coverageCoordinates.length
+                    ? (coverageCoordinates[0][0] + coverageCoordinates[1][0]) / 2 : 0;
+                (geometry.positions || []).forEach(function(group) {
+                    var point = wrapPoint(group.point, centerLongitude);
+                    var position = coordinates(point);
+                    if (!position) return;
+                    var label = group.count + (group.count === 1 ? ' position' : ' positions')
+                        + ' at (' + group.point.latitude + ', ' + group.point.longitude + ')';
+                    addMarker(point, 'point', label, group.count);
+                    allCoordinates.push(position);
+                });
             }
 
             map.resize();
-            if (allCoordinates.length === 1) {
-                map.flyTo({ center: allCoordinates[0], zoom: 16, duration: 650 });
-            } else if (allCoordinates.length > 1) {
-                var bounds = allCoordinates.reduce(function(result, point) {
-                    return result.extend(point);
-                }, new maplibregl.LngLatBounds(allCoordinates[0], allCoordinates[0]));
-                map.fitBounds(bounds, { padding: 72, maxZoom: 17, duration: 700 });
-            }
+            activeCoordinates = allCoordinates;
+            fitCoordinates(activeCoordinates, 16);
         }
 
         function createMap() {
@@ -276,22 +324,21 @@ fn render_html(
                 center: [0, 20],
                 zoom: 1.5,
                 attributionControl: false,
-                style: {
-                    version: 8,
-                    sources: {
-                        basemap: {
-                            type: 'raster',
-                            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
-                            tileSize: 256,
-                            attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-                        }
-                    },
-                    layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }]
-                }
+                style: 'https://tiles.openfreemap.org/styles/dark'
             });
             map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
             map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
-            map.on('load', function() {
+            map.on('error', function() {
+                if (mapReady || basemapUnavailable) return;
+                basemapUnavailable = true;
+                mapSubtitle.textContent += ' · Basemap unavailable';
+                map.setStyle({
+                    version: 8,
+                    sources: {},
+                    layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#182131' } }]
+                });
+            });
+            map.once('style.load', function() {
                 map.addSource('notice-line', { type: 'geojson', data: emptyCollection() });
                 map.addSource('notice-connector', { type: 'geojson', data: emptyCollection() });
                 map.addSource('notice-bounds-fill', { type: 'geojson', data: emptyCollection() });
@@ -336,11 +383,23 @@ fn render_html(
             } catch (_) {
                 return;
             }
+            geometry.vehicle = button.dataset.mapVehicle === 'true';
+            var coverage = geometry.type === 'coveragePositions';
+            document.getElementById('map-legend-position').textContent =
+                coverage ? 'Outside positions' : geometry.vehicle ? 'Vehicle GPS position' : 'Affected stop';
+            document.getElementById('map-legend-nearest').hidden =
+                geometry.type !== 'pointAndLine' || !geometry.nearestPoint;
+            document.getElementById('map-legend-line').textContent =
+                coverage || geometry.type === 'boundingBox' ? 'Coverage boundary' : geometry.vehicle ? 'Trip shape' : 'Shape';
+            viewportControls.hidden = true;
             mapTitle.textContent = button.dataset.mapTitle || 'Geographic notice';
-            mapSubtitle.textContent = button.dataset.mapSubtitle || 'Affected geometry';
+            mapSubtitle.textContent = (button.dataset.mapSubtitle || 'Affected geometry')
+                + (basemapUnavailable ? ' · Basemap unavailable' : '');
             modal.classList.add('open');
             modal.setAttribute('aria-hidden', 'false');
             document.body.classList.add('map-open');
+            mapOpener = button;
+            closeButton.focus();
             createMap();
             if (!map) {
                 mapSubtitle.textContent = 'MapLibre could not be loaded. Check the network connection.';
@@ -354,6 +413,7 @@ fn render_html(
             modal.classList.remove('open');
             modal.setAttribute('aria-hidden', 'true');
             document.body.classList.remove('map-open');
+            if (mapOpener) mapOpener.focus();
         }
 
         document.querySelectorAll('.view-map-btn').forEach(function(button) {
@@ -364,6 +424,12 @@ fn render_html(
             });
         });
         closeButton.addEventListener('click', closeMap);
+        document.getElementById('map-fit-coverage').addEventListener('click', function() {
+            fitCoordinates(coverageCoordinates, 12);
+        });
+        document.getElementById('map-fit-all').addEventListener('click', function() {
+            fitCoordinates(activeCoordinates, 16);
+        });
         modal.addEventListener('click', function(event) {
             if (event.target === modal) closeMap();
         });
@@ -815,6 +881,30 @@ fn render_html(
         inset: 0;
     }
 
+    #map-viewport-controls {
+        position: absolute;
+        top: 14px;
+        left: 14px;
+        z-index: 2;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        max-width: calc(100% - 68px);
+    }
+
+    #map-viewport-controls[hidden], #map-legend [hidden] {
+        display: none;
+    }
+
+    #map-viewport-controls button {
+        border: 1px solid #475569;
+        border-radius: 6px;
+        padding: 6px 9px;
+        background: #0f172a;
+        color: #e2e8f0;
+        cursor: pointer;
+    }
+
     #map-legend {
         position: absolute;
         left: 18px;
@@ -879,6 +969,32 @@ fn render_html(
         box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.22), 0 4px 16px rgba(2, 6, 23, 0.45);
     }
 
+    .notice-map-marker--group {
+        display: grid;
+        place-items: center;
+        width: auto;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 4px;
+        color: #192033;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .detour-summary ul {
+        margin: 0;
+        padding-left: 1.3rem;
+    }
+
+    .detour-summary li + li {
+        margin-top: 0.6rem;
+    }
+
+    .detour-description {
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+    }
+
     @keyframes map-enter {
         from { opacity: 0; transform: translateY(12px) scale(0.985); }
         to { opacity: 1; transform: translateY(0) scale(1); }
@@ -891,9 +1007,22 @@ fn render_html(
             border-radius: 16px;
         }
 
+        #map-stage {
+            display: flex;
+            flex-direction: column;
+        }
+
+        #map {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+        }
+
         #map-legend {
-            left: 10px;
-            bottom: 10px;
+            position: static;
+            align-self: flex-start;
+            flex-shrink: 0;
+            margin: 7px 10px;
             gap: 0.65rem;
             max-width: calc(100% - 20px);
         }
@@ -1018,10 +1147,14 @@ fn render_html(
             </div>
             <div id="map-stage">
                 <div id="map"></div>
+                <div id="map-viewport-controls" hidden>
+                    <button id="map-fit-coverage" type="button">Zoom to coverage</button>
+                    <button id="map-fit-all" type="button">Show all positions</button>
+                </div>
                 <div id="map-legend" aria-hidden="true">
-                    <span class="legend-item"><span class="legend-dot"></span>Affected stop</span>
-                    <span class="legend-item"><span class="legend-dot nearest"></span>Closest point</span>
-                    <span class="legend-item"><span class="legend-line"></span>Shape</span>
+                    <span class="legend-item"><span class="legend-dot"></span><span id="map-legend-position">Affected stop</span></span>
+                    <span class="legend-item" id="map-legend-nearest"><span class="legend-dot nearest"></span>Closest point</span>
+                    <span class="legend-item"><span class="legend-line"></span><span id="map-legend-line">Shape</span></span>
                 </div>
             </div>
         </div>
@@ -1099,6 +1232,49 @@ fn render_realtime(out: &mut String, realtime: &crate::RealtimeReportSummary) {
         }
     }
     out.push_str("</p></section>\n");
+    if !realtime.detours.is_empty() {
+        let total: usize = realtime
+            .detours
+            .iter()
+            .map(|detour| detour.position_count)
+            .sum();
+        let label = if total == 1 { "position" } else { "positions" };
+        write!(
+            out,
+            "<section class=\"detour-summary\" aria-labelledby=\"detours-title\"><h2 class=\"section-title\" id=\"detours-title\">Detours taken into account</h2><p>{total} {label} covered by active detours.</p><ul>"
+        ).ok();
+        for detour in &realtime.detours {
+            out.push_str("<li>");
+            let url = detour.url.as_deref().filter(|url| is_http_url(url));
+            if let Some(url) = url {
+                out.push_str("<a href=\"");
+                push_escaped(out, url);
+                out.push_str("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+            } else {
+                out.push_str("<strong>");
+            }
+            out.push_str("Alert ");
+            push_escaped(out, &detour.alert_id);
+            if url.is_some() {
+                out.push_str("</a>");
+            } else {
+                out.push_str("</strong>");
+            }
+            let label = if detour.position_count == 1 {
+                "position"
+            } else {
+                "positions"
+            };
+            write!(out, " · {} {label}", detour.position_count).ok();
+            if let Some(title) = &detour.title {
+                out.push_str("<div class=\"detour-description\">");
+                push_escaped(out, title);
+                out.push_str("</div>");
+            }
+            out.push_str("</li>");
+        }
+        out.push_str("</ul></section>\n");
+    }
 }
 
 fn has_metadata(summary: &ReportSummary) -> bool {
@@ -1438,7 +1614,8 @@ fn render_notice_group(
         .map(|notice| notice.message.as_str())
         .unwrap_or("");
 
-    let has_map_data = notices.iter().any(|notice| notice.geometry.is_some());
+    let coverage_group = code == "rt_vehicle_outside_coverage";
+    let has_map_data = !coverage_group && notices.iter().any(|notice| notice.geometry.is_some());
 
     out.push_str("            <tr class=\"notice\">\n                <td style='position:relative; padding-left: 2rem;'>\n                    <span style='position:absolute; left: 0.75rem;'>+</span>\n                    <button type='button' class='notice-code' aria-expanded='false'>");
     push_escaped(out, code);
@@ -1466,6 +1643,9 @@ fn render_notice_group(
         out.push_str("                         <p>Only the first 50 of ");
         write!(out, "{}", total).ok();
         out.push_str(" affected records are displayed below.</p>\n");
+    }
+    if coverage_group {
+        render_coverage_map(out, notices, total);
     }
 
     if !fields.is_empty() {
@@ -1511,38 +1691,140 @@ fn render_notice_group(
     out.push_str("                    </div>\n                </td>\n            </tr>\n");
 }
 
+fn render_coverage_map(out: &mut String, notices: &[&ValidationNotice], total: usize) {
+    let mut bounds = None;
+    let mut counts = BTreeMap::new();
+    for notice in notices {
+        if let Some(NoticeGeometry::PointAndBounds {
+            point,
+            south_west,
+            north_east,
+        }) = &notice.geometry
+        {
+            bounds = Some((south_west, north_east));
+            let bits = |value: f64| if value == 0.0 { 0 } else { value.to_bits() };
+            let (_, count) = counts
+                .entry((bits(point.latitude), bits(point.longitude)))
+                .or_insert((point, 0_usize));
+            *count += 1;
+        }
+    }
+    let Some((south_west, north_east)) = bounds else {
+        return;
+    };
+    let mapped: usize = counts.values().map(|(_, count)| count).sum();
+    let locations = counts.len();
+    let location_label = if locations == 1 {
+        "map location"
+    } else {
+        "map locations"
+    };
+    let subtitle = if mapped == total {
+        format!(
+            "{mapped} outside {} at {locations} {location_label}",
+            if mapped == 1 { "position" } else { "positions" },
+        )
+    } else {
+        format!("{mapped} of {total} outside positions shown at {locations} {location_label}")
+    };
+    let positions: Vec<_> = counts
+        .into_values()
+        .map(|(point, count)| serde_json::json!({ "point": point, "count": count }))
+        .collect();
+    let data = serde_json::json!({
+        "type": "coveragePositions",
+        "southWest": south_west,
+        "northEast": north_east,
+        "positions": positions,
+    });
+    out.push_str("<p>");
+    write_map_button(
+        out,
+        &data.to_string(),
+        "Positions outside coverage",
+        &subtitle,
+        "View coverage map",
+        false,
+    );
+    out.push_str("</p>");
+}
+
 fn render_map_button(out: &mut String, notice: &ValidationNotice) {
     if let Some(geometry) = &notice.geometry {
         if let Ok(json) = serde_json::to_string(geometry) {
-            let stop_name = notice
-                .context
-                .get("stopName")
-                .and_then(Value::as_str)
-                .filter(|name| !name.is_empty())
-                .unwrap_or("Affected location");
-            let distance = notice
-                .context
-                .get("geoDistanceToShape")
-                .and_then(Value::as_f64)
-                .map(|meters| format!("{meters:.1} m from shape"))
-                .unwrap_or_else(|| notice.code.clone());
-
+            let vehicle = notice.code == "rt_vehicle_off_trip_shape";
+            let (title, distance) = if vehicle {
+                let title = notice
+                    .context
+                    .get("vehicleId")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.is_empty())
+                    .map_or_else(
+                        || "Vehicle position".to_owned(),
+                        |id| format!("Vehicle {id}"),
+                    );
+                let distance = notice
+                    .context
+                    .get("distanceMeters")
+                    .and_then(Value::as_f64)
+                    .zip(notice.context.get("limitMeters").and_then(Value::as_f64))
+                    .map_or_else(
+                        || notice.code.clone(),
+                        |(meters, limit)| {
+                            format!("{meters:.0} m from trip shape · {limit:.0} m limit")
+                        },
+                    );
+                (title, distance)
+            } else {
+                let title = notice
+                    .context
+                    .get("stopName")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("Affected location")
+                    .to_owned();
+                let distance = notice
+                    .context
+                    .get("geoDistanceToShape")
+                    .and_then(Value::as_f64)
+                    .map_or_else(
+                        || notice.code.clone(),
+                        |meters| format!("{meters:.1} m from shape"),
+                    );
+                (title, distance)
+            };
             out.push_str("                                    <td>");
-            out.push_str("<button type=\"button\" class=\"view-map-btn\" data-geometry=\"");
-            push_escaped(out, &json);
-            out.push_str("\" data-map-title=\"");
-            push_escaped(out, stop_name);
-            out.push_str("\" data-map-subtitle=\"");
-            push_escaped(out, &distance);
-            out.push_str("\">");
-            out.push_str(
-                r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>View map</button>"#,
-            );
+            write_map_button(out, &json, &title, &distance, "View map", vehicle);
             out.push_str("</td>\n");
             return;
         }
     }
     out.push_str("                                    <td>-</td>\n");
+}
+
+fn write_map_button(
+    out: &mut String,
+    json: &str,
+    title: &str,
+    subtitle: &str,
+    label: &str,
+    vehicle: bool,
+) {
+    out.push_str(
+        "<button type=\"button\" class=\"view-map-btn\" aria-haspopup=\"dialog\" data-geometry=\"",
+    );
+    push_escaped(out, json);
+    out.push_str("\" data-map-title=\"");
+    push_escaped(out, title);
+    out.push_str("\" data-map-subtitle=\"");
+    push_escaped(out, subtitle);
+    if vehicle {
+        out.push_str("\" data-map-vehicle=\"true");
+    }
+    out.push_str("\">");
+    out.push_str(r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>"#);
+    push_escaped(out, label);
+    out.push_str("</button>");
 }
 
 fn notice_fields(notices: &[&ValidationNotice]) -> Vec<String> {
@@ -1787,11 +2069,72 @@ mod tests {
         );
 
         assert!(html.contains("maplibre-gl@5.12.0"));
+        assert!(html.contains("https://tiles.openfreemap.org/styles/dark"));
         assert!(html.contains("class=\"view-map-btn\""));
         assert!(html.contains("data-geometry=\"{&quot;type&quot;:&quot;pointAndLine&quot;"));
         assert!(html.contains("id=\"map-modal\" role=\"dialog\""));
         assert!(!html.contains("leaflet@"));
         assert!(!html.contains("<span>shapePath</span>"));
         assert!(!html.contains("<span>stopLocation</span>"));
+    }
+
+    #[test]
+    fn coverage_map_groups_all_retained_positions_at_equal_coordinates() {
+        let notices: Vec<_> = [(0.0, 0.0), (-0.0, 0.0), (0.0, 0.00001)]
+            .into_iter()
+            .map(|(latitude, longitude)| {
+                ValidationNotice::new("rt_vehicle_outside_coverage", NoticeSeverity::Error, "")
+                    .with_geometry(NoticeGeometry::PointAndBounds {
+                        point: NoticeGeometryPoint::new(latitude, longitude),
+                        south_west: NoticeGeometryPoint::new(47.0, -123.0),
+                        north_east: NoticeGeometryPoint::new(48.0, -122.0),
+                    })
+            })
+            .collect();
+        let mut html = String::new();
+        render_coverage_map(&mut html, &notices.iter().collect::<Vec<_>>(), 4);
+        assert!(html.contains("3 of 4 outside positions shown at 2 map locations"));
+        let geometry = html
+            .split_once("data-geometry=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap();
+        let geometry: Value = serde_json::from_str(&geometry.replace("&quot;", "\"")).unwrap();
+        assert_eq!(geometry["northEast"]["latitude"], 48.0);
+        assert_eq!(geometry["southWest"]["longitude"], -123.0);
+        assert_eq!(geometry["positions"][0]["count"], 2);
+        assert_eq!(geometry["positions"][1]["count"], 1);
+    }
+
+    #[test]
+    fn detours_are_shown_separately_and_link_to_the_published_alert() {
+        use crate::{RealtimeDetourSummary, RealtimeReportSummary, ScheduleStatus};
+        let realtime = RealtimeReportSummary {
+            source: "vehiclepositions.pb".to_string(),
+            previous_source: None,
+            previous_timestamp: None,
+            fetched_at: "2026-12-05T18:34:30Z".to_string(),
+            version: "2.0".to_string(),
+            timestamp: None,
+            entity_count: 402,
+            schedule_status: ScheduleStatus::Checked,
+            cross_checks_skipped: None,
+            max_age_seconds: 90,
+            detours: vec![RealtimeDetourSummary {
+                alert_id: "98487".to_string(),
+                position_count: 2,
+                title: Some("Detour near <station>".to_string()),
+                url: Some("https://example.com/alerts/98487".to_string()),
+            }],
+        };
+        let mut html = String::new();
+        render_realtime(&mut html, &realtime);
+        assert!(html.contains("</section>\n<section class=\"detour-summary\""));
+        assert!(html.contains("2 positions covered by active detours."));
+        assert!(html.contains("https://example.com/alerts/98487"));
+        assert!(html.contains(">Alert 98487</a> · 2 positions"));
+        assert!(html.contains("Detour near &lt;station&gt;"));
     }
 }

@@ -134,9 +134,9 @@ pub fn validate_with_previous(
     if let Some(previous) = previous {
         rules::check_sequence(previous, &rt, &mut notices);
     }
-    if let Some(feed) = &feed {
-        cross::check(&rt, feed, &mut notices);
-    }
+    let detours = feed
+        .as_ref()
+        .map_or_else(Vec::new, |feed| cross::check(&rt, feed, &mut notices));
     RtOutcome {
         schedule: feed,
         notices,
@@ -155,6 +155,7 @@ pub fn validate_with_previous(
             )
             .then_some(CROSS_CHECK_COUNT),
             max_age_seconds: max_age,
+            detours,
         },
     }
 }

@@ -1,13 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use gtfs_guru_core::{
     feed::{SHAPES_FILE, STOPS_FILE},
-    rules::{shape_to_stop_matching::distance_to_segment_meters, spherical_distance_meters},
-    GtfsFeed,
+    rules::{shape_to_stop_matching::nearest_point_on_segment, spherical_distance_meters},
+    GtfsFeed, NoticeGeometry, NoticeGeometryPoint,
 };
 use gtfs_guru_model::{DirectionId, Route, RouteType, Shape, StringId, Trip};
+use gtfs_guru_report::RealtimeDetourSummary;
 
-use crate::proto::{alert::Effect, Alert, EntitySelector, TripDescriptor, VehiclePosition};
+use crate::proto::{
+    alert::Effect, Alert, EntitySelector, TranslatedString, TripDescriptor, VehiclePosition,
+};
 use crate::rules::{Checks, Location, Rule, MAX_POSIX_SECONDS};
 use crate::RtFeed;
 
@@ -19,7 +22,13 @@ pub(crate) struct VehicleGeometry<'a> {
     feed: &'a GtfsFeed,
     shapes: HashMap<StringId, Vec<&'a Shape>>,
     coverage: Option<CoverageBounds>,
-    detours: Vec<&'a Alert>,
+    detours: Vec<Detour<'a>>,
+}
+
+struct Detour<'a> {
+    id: &'a str,
+    alert: &'a Alert,
+    position_count: usize,
 }
 
 impl<'a> VehicleGeometry<'a> {
@@ -52,8 +61,14 @@ impl<'a> VehicleGeometry<'a> {
             .chain(rt.service_alerts.iter())
             .flat_map(|message| &message.entity)
             .filter(|entity| !entity.is_deleted.unwrap_or(false))
-            .filter_map(|entity| entity.alert.as_ref())
-            .filter(|alert| alert.effect() == Effect::Detour)
+            .filter_map(|entity| {
+                let alert = entity.alert.as_ref()?;
+                (alert.effect() == Effect::Detour).then_some(Detour {
+                    id: &entity.id,
+                    alert,
+                    position_count: 0,
+                })
+            })
             .collect();
         Self {
             feed,
@@ -64,7 +79,7 @@ impl<'a> VehicleGeometry<'a> {
     }
 
     pub(crate) fn check_position(
-        &self,
+        &mut self,
         vehicle: &VehiclePosition,
         trip: Option<&Trip>,
         route: Option<&Route>,
@@ -76,13 +91,19 @@ impl<'a> VehicleGeometry<'a> {
         }) else {
             return;
         };
-        if let Some(distance) = self
-            .coverage
-            .as_ref()
-            .map(|bounds| bounds.distance(position))
-        {
+        if let Some(bounds) = &self.coverage {
+            let distance = bounds.distance(position);
             if distance > COVERAGE_BUFFER_METERS {
-                let mut notice = checks.notice(Rule::OutsideCoverage, "vehicle.position", location);
+                let mut notice = checks
+                    .notice(Rule::OutsideCoverage, "vehicle.position", location)
+                    .with_geometry(NoticeGeometry::PointAndBounds {
+                        point: geometry_point(position),
+                        south_west: NoticeGeometryPoint::new(bounds.south, bounds.west),
+                        north_east: NoticeGeometryPoint::new(
+                            bounds.north,
+                            bounds.west + bounds.width,
+                        ),
+                    });
                 notice.insert_context_field("distanceMeters", distance);
                 notice.insert_context_field("limitMeters", COVERAGE_BUFFER_METERS);
                 checks.notices.push(notice);
@@ -97,43 +118,80 @@ impl<'a> VehicleGeometry<'a> {
         let Some(points) = self.shapes.get(&shape_id) else {
             return;
         };
-        let Some(distance) = points
-            .windows(2)
-            .filter_map(|pair| {
-                Some(distance_to_segment_meters(
-                    position,
-                    shape_point(pair[0])?,
-                    shape_point(pair[1])?,
-                ))
+        let Some((line, nearest, distance)) = points
+            .split(|row| shape_point(row).is_none())
+            .flat_map(|line| {
+                line.windows(2).filter_map(move |pair| {
+                    let (nearest, distance) = nearest_point_on_segment(
+                        position,
+                        shape_point(pair[0])?,
+                        shape_point(pair[1])?,
+                    );
+                    Some((line, nearest, distance))
+                })
             })
-            .min_by(f64::total_cmp)
+            .min_by(|left, right| left.2.total_cmp(&right.2))
         else {
             return;
         };
-        if distance <= TRIP_BUFFER_METERS
-            || (!self.detours.is_empty()
-                && self.has_detour(vehicle, trip, route, location.stop, checks.rt))
-        {
+        if distance <= TRIP_BUFFER_METERS {
             return;
         }
-        let mut notice = checks.notice(Rule::OffTripShape, "vehicle.position", location);
+        if !self.detours.is_empty() {
+            if let Some(index) =
+                self.matching_detour(vehicle, trip, route, location.stop, checks.rt)
+            {
+                // Attribute each position to one alert, even when detours overlap.
+                self.detours[index].position_count += 1;
+                return;
+            }
+        }
+        let mut notice = checks
+            .notice(Rule::OffTripShape, "vehicle.position", location)
+            .with_geometry(NoticeGeometry::PointAndLine {
+                point: geometry_point(position),
+                line: line
+                    .iter()
+                    .filter_map(|row| shape_point(row))
+                    .map(geometry_point)
+                    .collect(),
+                nearest_point: Some(geometry_point(nearest)),
+            });
         notice.insert_context_field("shapeId", self.feed.pool.resolve(shape_id));
         notice.insert_context_field("distanceMeters", distance);
         notice.insert_context_field("limitMeters", TRIP_BUFFER_METERS);
         checks.notices.push(notice);
     }
 
-    fn has_detour(
+    pub(crate) fn into_detour_summaries(self) -> Vec<RealtimeDetourSummary> {
+        let mut by_id = BTreeMap::new();
+        for detour in self
+            .detours
+            .into_iter()
+            .filter(|detour| detour.position_count > 0)
+        {
+            let summary = by_id
+                .entry(detour.id)
+                .or_insert_with(|| RealtimeDetourSummary {
+                    alert_id: detour.id.to_owned(),
+                    position_count: 0,
+                    title: first_translation(detour.alert.header_text.as_ref()).map(str::to_owned),
+                    url: first_translation(detour.alert.url.as_ref()).map(str::to_owned),
+                });
+            summary.position_count += detour.position_count;
+        }
+        by_id.into_values().collect()
+    }
+
+    fn matching_detour(
         &self,
         vehicle: &VehiclePosition,
         trip: &Trip,
         route: Option<&Route>,
         stop_id: Option<&str>,
         rt: &RtFeed,
-    ) -> bool {
-        let Some(descriptor) = vehicle.trip.as_ref() else {
-            return false;
-        };
+    ) -> Option<usize> {
+        let descriptor = vehicle.trip.as_ref()?;
         let valid_timestamp = |timestamp: &u64| (1..=MAX_POSIX_SECONDS).contains(timestamp);
         let at = vehicle
             .timestamp
@@ -161,7 +219,8 @@ impl<'a> VehicleGeometry<'a> {
             direction,
             stop_id,
         };
-        self.detours.iter().any(|alert| {
+        self.detours.iter().position(|detour| {
+            let alert = detour.alert;
             let periods = if alert.impact_period.is_empty() {
                 &alert.active_period
             } else {
@@ -234,6 +293,17 @@ fn agrees<T: PartialEq>(constraint: Option<T>, value: Option<T>) -> bool {
 
 fn shape_point(row: &Shape) -> Option<Point> {
     valid_point(row.shape_pt_lat, row.shape_pt_lon)
+}
+
+fn geometry_point((lat, lon): Point) -> NoticeGeometryPoint {
+    NoticeGeometryPoint::new(lat, lon)
+}
+
+fn first_translation(text: Option<&TranslatedString>) -> Option<&str> {
+    text?.translation.iter().find_map(|translation| {
+        let text = translation.text.trim();
+        (!text.is_empty()).then_some(text)
+    })
 }
 
 fn valid_point(lat: f64, lon: f64) -> Option<Point> {

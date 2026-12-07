@@ -652,6 +652,25 @@ fn vehicle_shape_distances_and_detour_scope_follow_the_observation_time() {
             assert_eq!(notice.context["limitMeters"], 200.0);
             assert_eq!(notice.context["shapeId"], "night-shape");
             assert_eq!(notice.context["entityPath"], "entity[0].vehicle.position");
+            let Some(gtfs_guru_core::NoticeGeometry::PointAndLine {
+                point,
+                line,
+                nearest_point: Some(nearest),
+            }) = &notice.geometry
+            else {
+                panic!("expected vehicle position, trip line and nearest point");
+            };
+            assert!((point.latitude - 47.603).abs() < 0.00001);
+            assert_eq!(line.first().unwrap().longitude, -122.4);
+            assert_eq!(line.last().unwrap().longitude, -122.2);
+            assert!((nearest.longitude + 122.3).abs() < 0.00001);
+            assert!(outcome.realtime.detours.is_empty());
+        } else {
+            let [detour] = outcome.realtime.detours.as_slice() else {
+                panic!("expected one applied detour");
+            };
+            assert_eq!(detour.alert_id, "detour");
+            assert_eq!(detour.position_count, 1);
         }
         assert!(!outcome
             .notices
@@ -675,6 +694,7 @@ fn vehicle_shape_distances_and_detour_scope_follow_the_observation_time() {
         .notices
         .iter()
         .any(|notice| notice.code == "rt_vehicle_off_trip_shape"));
+    assert!(outside.realtime.detours.is_empty());
 }
 
 #[test]
