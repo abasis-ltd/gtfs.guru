@@ -243,7 +243,19 @@ fn synchronized_report_checks_all_files_and_inspects_both_sides_of_e047() {
 
     let html = fs::read_to_string(out.join("report.html")).unwrap();
     assert!(html.contains("Vehicle ID consistency"));
-    assert!(html.contains("Inspect related record"));
+    assert!(html.contains("E047 · Vehicle ID mismatch"));
+    let pairs = html.split_once("<ul class='vehicle-id-pairs'>").unwrap().1;
+    let pairs = pairs.split_once("</ul>").unwrap().0;
+    assert!(!pairs.contains("<table"));
+    for (stream, id) in [("Trip Updates", "bus-1"), ("Vehicle Positions", "bus-2")] {
+        let heading = format!("<h4>{stream}</h4>");
+        let source = pairs.split_once(&heading).unwrap().1;
+        let source = source.split_once("</div>").unwrap().0;
+        assert!(source.contains(&format!("<code class='vehicle-id-value'>{id}</code>")));
+        assert!(source.contains(&format!(
+            "aria-label='View {stream} record'>View record</button><template>"
+        )));
+    }
     for (path, filename) in [
         ("entity[0].trip_update.vehicle.id", "tripupdates.pb"),
         ("entity[0].vehicle.vehicle.id", "positions.pb"),
