@@ -1,12 +1,19 @@
 use std::collections::HashMap;
 
-use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
+use super::s2_earth;
+use crate::{
+    feed::SHAPES_FILE, validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer,
+    NoticeGeometry, NoticeGeometryPoint, NoticeSeverity, ValidationNotice, Validator,
+};
+use gtfs_guru_model::Shape;
 
 const CODE_DECREASING_SHAPE_DISTANCE: &str = "decreasing_shape_distance";
 const CODE_EQUAL_SHAPE_DISTANCE_SAME_COORDS: &str = "equal_shape_distance_same_coordinates";
 const CODE_EQUAL_SHAPE_DISTANCE_DIFF_COORDS: &str = "equal_shape_distance_diff_coordinates";
 const CODE_EQUAL_SHAPE_DISTANCE_DIFF_COORDS_BELOW_THRESHOLD: &str =
     "equal_shape_distance_diff_coordinates_distance_below_threshold";
+const CODE_LARGE_SHAPE_SEGMENT: &str = "large_shape_segment";
+const LARGE_SEGMENT_METERS: f64 = 30_000.0;
 const DISTANCE_THRESHOLD_METERS: f64 = 1.11;
 
 #[derive(Debug, Default)]
@@ -51,7 +58,11 @@ impl Validator for ShapeIncreasingDistanceValidator {
                     })
             });
 
+            let check_jumps = thorough_mode_enabled() && !feed.table_has_errors(SHAPES_FILE);
             for (_, shape_points) in groups {
+                if check_jumps {
+                    report_large_segment(&shape_points, feed, notices);
+                }
                 for window in shape_points.windows(2) {
                     let (prev_row, prev) = window[0];
                     let (curr_row, curr) = window[1];
@@ -142,6 +153,71 @@ impl Validator for ShapeIncreasingDistanceValidator {
     }
 }
 
+/// Keep one actionable example per shape while counting all long segments.
+fn report_large_segment(points: &[(u64, &Shape)], feed: &GtfsFeed, notices: &mut NoticeContainer) {
+    let coords_valid = |p: &Shape| {
+        (-90.0..=90.0).contains(&p.shape_pt_lat) && (-180.0..=180.0).contains(&p.shape_pt_lon)
+    };
+    let mut longest = None;
+    let mut max_distance = LARGE_SEGMENT_METERS;
+    let mut segment_count = 0usize;
+    for pair in points.windows(2) {
+        let ((prev_row, prev), (row, curr)) = (pair[0], pair[1]);
+        if prev.shape_pt_sequence == curr.shape_pt_sequence {
+            // Duplicate sequence numbers leave the shape ordering ambiguous.
+            return;
+        }
+        if !coords_valid(prev) || !coords_valid(curr) {
+            continue;
+        }
+        // Walking along a meridian and parallel bounds the great-circle distance above.
+        let degrees = (curr.shape_pt_lat - prev.shape_pt_lat).abs()
+            + (curr.shape_pt_lon - prev.shape_pt_lon).abs();
+        if degrees.to_radians() * s2_earth::EARTH_RADIUS_METERS <= LARGE_SEGMENT_METERS {
+            continue;
+        }
+        let distance = s2_earth::distance_meters(
+            prev.shape_pt_lat,
+            prev.shape_pt_lon,
+            curr.shape_pt_lat,
+            curr.shape_pt_lon,
+        );
+        if distance > LARGE_SEGMENT_METERS {
+            segment_count += 1;
+            if distance > max_distance {
+                max_distance = distance;
+                longest = Some((prev_row, prev, row, curr));
+            }
+        }
+    }
+    let Some((prev_row, prev, row, curr)) = longest else {
+        return;
+    };
+    let mut notice = ValidationNotice::new(
+        CODE_LARGE_SHAPE_SEGMENT,
+        NoticeSeverity::Warning,
+        "Consecutive shape points are more than 30 km apart",
+    )
+    .with_location(SHAPES_FILE, "shape_pt_sequence", row)
+    .with_geometry(NoticeGeometry::Line {
+        points: vec![
+            NoticeGeometryPoint::new(prev.shape_pt_lat, prev.shape_pt_lon),
+            NoticeGeometryPoint::new(curr.shape_pt_lat, curr.shape_pt_lon),
+        ],
+    });
+    notice.insert_context_field("shapeId", feed.pool.resolve(curr.shape_id).as_str());
+    notice.insert_context_field("prevCsvRowNumber", prev_row);
+    notice.insert_context_field("prevShapePtSequence", prev.shape_pt_sequence);
+    notice.insert_context_field("shapePtSequence", curr.shape_pt_sequence);
+    notice.insert_context_field("distanceMeters", max_distance);
+    notice.insert_context_field("segmentCount", segment_count);
+    if let (Some(start), Some(end)) = (prev.shape_dist_traveled, curr.shape_dist_traveled) {
+        notice.insert_context_field("prevShapeDistTraveled", start);
+        notice.insert_context_field("shapeDistTraveled", end);
+    }
+    notices.push(notice);
+}
+
 fn shape_notice(
     code: &str,
     severity: NoticeSeverity,
@@ -209,6 +285,60 @@ mod tests {
     use super::*;
     use crate::CsvTable;
     use gtfs_guru_model::Shape;
+
+    #[test]
+    fn short_dateline_crossings_invalid_points_and_ambiguous_order_do_not_emit_jumps() {
+        let feed = GtfsFeed::default();
+        for coords in [
+            vec![(1, 179.99), (3, -179.99)],
+            vec![(1, 0.0), (2, f64::NAN), (3, 5.0)],
+            vec![(1, 0.0), (2, 5.0), (2, 2.0)],
+        ] {
+            let points: Vec<_> = coords
+                .into_iter()
+                .map(|(seq, lon)| Shape {
+                    shape_pt_lat: 20.0,
+                    shape_pt_lon: lon,
+                    shape_pt_sequence: seq,
+                    ..Shape::default()
+                })
+                .collect();
+            let rows: Vec<_> = points
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i as u64 + 2, p))
+                .collect();
+            let mut notices = NoticeContainer::new();
+            report_large_segment(&rows, &feed, &mut notices);
+            assert!(notices.is_empty());
+        }
+    }
+
+    #[test]
+    fn jump_threshold_is_in_meters_and_independent_of_feed_distance_units() {
+        let feed = GtfsFeed::default();
+        for (meters, expected) in [(29_999.0, 0), (30_001.0, 1)] {
+            let from = Shape {
+                shape_pt_lat: 20.0,
+                shape_pt_sequence: 1,
+                shape_dist_traveled: Some(0.0),
+                ..Shape::default()
+            };
+            let to = Shape {
+                shape_pt_lat: 20.0 + (meters / s2_earth::EARTH_RADIUS_METERS).to_degrees(),
+                shape_pt_sequence: 4,
+                shape_dist_traveled: Some(meters / 1000.0),
+                ..Shape::default()
+            };
+            let mut notices = NoticeContainer::new();
+            report_large_segment(&[(2, &from), (3, &to)], &feed, &mut notices);
+            assert_eq!(notices.len(), expected);
+            if expected == 1 {
+                let notice = notices.iter().next().unwrap();
+                assert_eq!(notice.context["shapeDistTraveled"], meters / 1000.0);
+            }
+        }
+    }
 
     #[test]
     fn detects_decreasing_shape_distance() {
