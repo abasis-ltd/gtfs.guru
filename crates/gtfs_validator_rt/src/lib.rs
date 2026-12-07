@@ -5,7 +5,9 @@ use std::io::Read;
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
 use gtfs_guru_core::{GtfsFeed, NoticeContainer, ValidationOutcome};
-use gtfs_guru_report::{RealtimeReportSummary, ScheduleStatus};
+use gtfs_guru_report::{
+    RealtimeReportSummary, RealtimeStreamRole, RealtimeStreamSummary, ScheduleStatus,
+};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
@@ -16,6 +18,7 @@ mod inspect;
 mod rules;
 #[allow(deprecated)] // Existing feeds still publish Alert.active_period.
 mod vehicle_geometry;
+mod vehicle_ids;
 
 #[cfg(feature = "inspect")]
 pub use inspect::{inspect, RecordInspector};
@@ -118,7 +121,80 @@ pub fn validate_with_previous(
     schedule: Option<ValidationOutcome>,
     max_age: u64,
 ) -> RtOutcome {
-    let (schedule_status, feed, mut notices) = match schedule {
+    let (schedule_status, feed, mut notices) = prepare_schedule(schedule);
+    rules::check(&rt, max_age, &mut notices);
+    if let Some(previous) = previous {
+        rules::check_sequence(previous, &rt, &mut notices);
+    }
+    let mut realtime = realtime_summary(&rt, schedule_status, max_age);
+    realtime.previous_source = previous.map(|feed| feed.source.clone());
+    realtime.previous_timestamp = previous.and_then(|feed| feed.message.header.timestamp);
+    if let Some(feed) = &feed {
+        realtime.detours = cross::check(&cross::Schedule::new(feed), &rt, None, &mut notices);
+    }
+    RtOutcome {
+        schedule: feed,
+        notices,
+        realtime,
+    }
+}
+
+/// Validate the three snapshots from one observation against one schedule.
+/// The alert snapshot also provides detour context for Vehicle Positions.
+pub fn validate_synchronized(
+    trip_updates: RtFeed,
+    vehicle_positions: RtFeed,
+    service_alerts: RtFeed,
+    schedule: Option<ValidationOutcome>,
+    max_age: u64,
+) -> RtOutcome {
+    let (schedule_status, feed, mut notices) = prepare_schedule(schedule);
+    let mut realtime = realtime_summary(&trip_updates, schedule_status, max_age);
+    let schedule = feed.as_ref().map(cross::Schedule::new);
+    for (role, snapshot, alerts) in [
+        (RealtimeStreamRole::TripUpdates, &trip_updates, None),
+        (
+            RealtimeStreamRole::VehiclePositions,
+            &vehicle_positions,
+            Some(&service_alerts.message),
+        ),
+        (RealtimeStreamRole::ServiceAlerts, &service_alerts, None),
+    ] {
+        realtime.streams.push(RealtimeStreamSummary {
+            role,
+            source: snapshot.source.clone(),
+            version: snapshot.message.header.gtfs_realtime_version.clone(),
+            timestamp: snapshot.message.header.timestamp,
+            entity_count: snapshot.message.entity.len(),
+        });
+        rules::check(snapshot, max_age, &mut notices);
+        if let Some(schedule) = &schedule {
+            realtime
+                .detours
+                .extend(cross::check(schedule, snapshot, alerts, &mut notices));
+        }
+    }
+    realtime.entity_count = realtime
+        .streams
+        .iter()
+        .map(|stream| stream.entity_count)
+        .sum();
+    realtime.vehicle_id_consistency = Some(vehicle_ids::check(
+        &trip_updates,
+        &vehicle_positions,
+        &mut notices,
+    ));
+    RtOutcome {
+        schedule: feed,
+        notices,
+        realtime,
+    }
+}
+
+fn prepare_schedule(
+    schedule: Option<ValidationOutcome>,
+) -> (ScheduleStatus, Option<GtfsFeed>, NoticeContainer) {
+    match schedule {
         Some(outcome) => (
             match outcome.feed.as_ref() {
                 Some(feed) if cross::has_unusable_tables(feed) => ScheduleStatus::Partial,
@@ -129,33 +205,31 @@ pub fn validate_with_previous(
             outcome.notices,
         ),
         None => (ScheduleStatus::NotProvided, None, NoticeContainer::new()),
-    };
-    rules::check(&rt, max_age, &mut notices);
-    if let Some(previous) = previous {
-        rules::check_sequence(previous, &rt, &mut notices);
     }
-    let detours = feed
-        .as_ref()
-        .map_or_else(Vec::new, |feed| cross::check(&rt, feed, &mut notices));
-    RtOutcome {
-        schedule: feed,
-        notices,
-        realtime: RealtimeReportSummary {
-            source: rt.source,
-            previous_source: previous.map(|feed| feed.source.clone()),
-            previous_timestamp: previous.and_then(|feed| feed.message.header.timestamp),
-            fetched_at: rt.fetched_at.to_rfc3339(),
-            version: rt.message.header.gtfs_realtime_version,
-            timestamp: rt.message.header.timestamp,
-            entity_count: rt.message.entity.len(),
+}
+
+fn realtime_summary(
+    rt: &RtFeed,
+    schedule_status: ScheduleStatus,
+    max_age: u64,
+) -> RealtimeReportSummary {
+    RealtimeReportSummary {
+        source: rt.source.clone(),
+        previous_source: None,
+        previous_timestamp: None,
+        fetched_at: rt.fetched_at.to_rfc3339(),
+        version: rt.message.header.gtfs_realtime_version.clone(),
+        timestamp: rt.message.header.timestamp,
+        entity_count: rt.message.entity.len(),
+        schedule_status,
+        cross_checks_skipped: matches!(
             schedule_status,
-            cross_checks_skipped: matches!(
-                schedule_status,
-                ScheduleStatus::NotProvided | ScheduleStatus::Unreadable
-            )
-            .then_some(CROSS_CHECK_COUNT),
-            max_age_seconds: max_age,
-            detours,
-        },
+            ScheduleStatus::NotProvided | ScheduleStatus::Unreadable
+        )
+        .then_some(CROSS_CHECK_COUNT),
+        max_age_seconds: max_age,
+        detours: Vec::new(),
+        streams: Vec::new(),
+        vehicle_id_consistency: None,
     }
 }

@@ -207,6 +207,48 @@ these under E045, while the pinned Java code applies E045 to TripUpdates.
 Both tools find alert 90381 referencing unknown stop 71371. GTFS Guru reports
 `rt_alert_unknown_entity` and Java reports E011.
 
+## Synchronized realtime streams
+
+Pass three local snapshots from the same observation to produce one report.
+The schedule is processed once. Service Alerts are validated and also provide
+detour context for Vehicle Positions.
+
+```bash
+gtfs-guru rt --trip-updates tripupdates.pb --vehicle-positions vehiclepositions.pb \
+  --service-alerts alerts.pb -i static.zip --rt-at 2026-12-05T18:34:30Z -o out
+```
+
+E047 reports different vehicle IDs for the same trip instance. Pairing uses
+`trip_id` and the available start date and time. Repeated IDs require a
+unique matching instance. Duplicated Trip Updates use the new ID and
+start date/time from `trip_properties`. Pairs missing an ID, unpaired
+records, and skipped records have their own counters. The report shows the
+header skew between the two feeds and retains the filename and protobuf
+path for each side of a mismatch.
+
+The Puget Sound capture in `benchmark-feeds/puget-sound/2026-12-05T183430Z/`
+contains 905 Trip Updates, 402 Vehicle Positions, and 78 Service Alerts.
+It uses the same schedule as the earlier Puget Sound pair. The Trip Updates
+snapshot from this capture has SHA-256
+`10a42e63af10f7755d5668437c74bdc0af87d99b1c03de40db1d9831bee2837e`.
+All 402 paired vehicle IDs match. The two headers have the same timestamp.
+There are 496 unpaired Trip Updates and seven updates for canceled trips.
+
+**Transit scheduling, geographic, and real-time data provided by permission of King County**
+([Transit Data Terms of Use](https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps#transit-data-terms-of-use)).
+
+GitHub Actions replays this report using the existing 14-case corpus archive
+and the [companion Trip Updates capture](https://github.com/abasis-ltd/gtfs.guru/releases/download/rt-corpus-2026-12-06/puget-sound-tripupdates-2026-12-05T183430Z.pb).
+The replay verifies the pinned inputs, then changes vehicle ID `7050` to
+`different-vehicle` in a temporary Vehicle Positions file. The control must
+yield 401 matching pairs and a single E047 identifying both original field
+paths. The `gtfs-realtime-parity` artifact includes the two combined reports
+and their results under `synchronized/`.
+
+```bash
+cargo test -p gtfs-guru-rt --test puget_sound synchronized_king_county_metro_vehicle_ids -- --ignored
+```
+
 ## Regression gate
 
 `scripts/rt_parity/corpus.json` pins 14 cases (10 TripUpdates, two VehiclePositions and two Alerts)

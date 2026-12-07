@@ -3,11 +3,11 @@ use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
 use gtfs_guru_core::{
-    default_runner, set_validation_date, validate_input, GtfsInput, NoticeSeverity,
+    default_runner, set_validation_date, validate_input, GtfsInput, NoticeContainer, NoticeSeverity,
 };
 use gtfs_guru_report::ScheduleStatus;
 use gtfs_guru_rt::proto::{trip_descriptor::ScheduleRelationship, FeedMessage};
-use gtfs_guru_rt::{validate, RtFeed, DEFAULT_MAX_AGE};
+use gtfs_guru_rt::{validate, validate_synchronized, RtFeed, DEFAULT_MAX_AGE};
 use prost::Message;
 
 #[test]
@@ -88,4 +88,87 @@ fn archived_king_county_metro_pair() {
         .find(|notice| notice.code == "rt_unknown_trip_id")
         .unwrap();
     assert_eq!(notice.context["tripId"], unknown);
+}
+
+#[test]
+#[ignore = "requires the synchronized King County Metro snapshots; see docs/rt-mvp.md"]
+fn synchronized_king_county_metro_vehicle_ids() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benchmark-feeds/puget-sound");
+    let capture = root.join("2026-12-05T183430Z");
+    let capture_time = "2026-12-05T18:34:30Z".parse::<DateTime<Utc>>().unwrap();
+    let _date = set_validation_date(Some(capture_time.date_naive()));
+    let input = GtfsInput::from_path(root.join("2026-12-05T150156Z/static.zip")).unwrap();
+    let read = |name: &str| {
+        RtFeed::from_reader(
+            fs::File::open(capture.join(name)).unwrap(),
+            name.to_owned(),
+            capture_time,
+        )
+        .unwrap()
+    };
+    let mut baseline = validate_synchronized(
+        read("tripupdates.pb"),
+        read("vehiclepositions.pb"),
+        read("alerts.pb"),
+        Some(validate_input(&input, &default_runner())),
+        DEFAULT_MAX_AGE,
+    );
+    assert_eq!(baseline.realtime.entity_count, 1385);
+    let pairs = baseline.realtime.vehicle_id_consistency.unwrap();
+    assert_eq!(pairs.header_skew_seconds, Some(0));
+    assert_eq!(pairs.matching_pairs, 402);
+    assert_eq!(pairs.mismatched_pairs, 0);
+    assert_eq!(pairs.unpaired_vehicle_positions, 0);
+    assert_eq!(pairs.unpaired_trip_updates, 496);
+    assert_eq!(pairs.skipped_trip_updates, 7);
+    assert_eq!(baseline.realtime.detours[0].alert_id, "98487");
+    assert_eq!(baseline.realtime.detours[0].position_count, 2);
+
+    let bytes = fs::read(capture.join("vehiclepositions.pb")).unwrap();
+    let mut positions = FeedMessage::decode(bytes.as_slice()).unwrap();
+    let vehicle = positions
+        .entity
+        .iter_mut()
+        .filter_map(|entity| {
+            entity
+                .vehicle
+                .as_mut()
+                .and_then(|position| position.vehicle.as_mut())
+        })
+        .find(|vehicle| vehicle.id.as_deref() == Some("7050"))
+        .expect("captured vehicle 7050");
+    vehicle.id = Some("different-vehicle".into());
+    let changed = positions.encode_to_vec();
+    let outcome = validate_synchronized(
+        read("tripupdates.pb"),
+        RtFeed::from_reader(
+            changed.as_slice(),
+            "changed-positions.pb".into(),
+            capture_time,
+        )
+        .unwrap(),
+        read("alerts.pb"),
+        Some(gtfs_guru_core::ValidationOutcome {
+            feed: baseline.schedule.take(),
+            notices: NoticeContainer::new(),
+        }),
+        DEFAULT_MAX_AGE,
+    );
+    let pairs = outcome.realtime.vehicle_id_consistency.unwrap();
+    assert_eq!(pairs.matching_pairs, 401);
+    assert_eq!(pairs.mismatched_pairs, 1);
+    assert_eq!(
+        outcome
+            .notices
+            .group_total("rt_vehicle_id_pairing_mismatch", NoticeSeverity::Error),
+        1,
+    );
+    let error = outcome
+        .notices
+        .iter()
+        .find(|notice| notice.code == "rt_vehicle_id_pairing_mismatch")
+        .unwrap();
+    assert_eq!(error.context["vehicleId"], "7050");
+    assert_eq!(error.context["relatedVehicleId"], "different-vehicle");
+    assert_eq!(error.context["relatedFilename"], "changed-positions.pb");
 }

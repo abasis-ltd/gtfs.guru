@@ -71,9 +71,19 @@ jobs:
 
       - name: Check E017 and E018 on consecutive captures
         run: |
-          python3 -m venv "$RUNNER_TEMP/rt-sequences"
-          "$RUNNER_TEMP/rt-sequences/bin/pip" install 'gtfs-realtime-bindings==3.0.0' 'protobuf==7.36.2'
-          "$RUNNER_TEMP/rt-sequences/bin/python" scripts/rt_parity_sequences.py --archive benchmark-feeds/rt-parity.zip
+          python3 -m venv "$RUNNER_TEMP/rt-parity"
+          "$RUNNER_TEMP/rt-parity/bin/pip" install 'gtfs-realtime-bindings==3.0.0' 'protobuf==7.36.2'
+          "$RUNNER_TEMP/rt-parity/bin/python" scripts/rt_parity_sequences.py --archive benchmark-feeds/rt-parity.zip
+
+      - name: Check the synchronized Puget Sound report and E047
+        env:
+          TRIP_UPDATES_URL: https://github.com/abasis-ltd/gtfs.guru/releases/download/rt-corpus-2026-12-06/puget-sound-tripupdates-2026-12-05T183430Z.pb
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 60 --max-filesize 905103 --output benchmark-feeds/puget-synchronized-tripupdates.pb -- "$TRIP_UPDATES_URL"
+          "$RUNNER_TEMP/rt-parity/bin/python" scripts/rt_parity_synchronized.py \
+            --archive benchmark-feeds/rt-parity.zip \
+            --trip-updates benchmark-feeds/puget-synchronized-tripupdates.pb
 
       - name: Upload comparison reports
         if: always()
