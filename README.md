@@ -104,6 +104,9 @@ gtfs-guru -i gtfs.zip -o ./report
 # Validate a GTFS-Realtime snapshot together with its schedule
 gtfs-guru rt --rt tripupdates.pb -i gtfs.zip -o ./report
 
+# Compare consecutive captures of the same realtime feed in capture order
+gtfs-guru rt --previous-rt previous.pb --rt current.pb --no-static -o ./report
+
 # Validate straight from a URL
 gtfs-guru -u https://example.com/gtfs.zip -o ./report
 

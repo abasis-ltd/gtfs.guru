@@ -13,6 +13,7 @@ inspect = ["dep:prost-reflect", "dep:serde_json"]
 anyhow.workspace = true
 chrono.workspace = true
 prost = "0.14"
+sha2 = "0.10"
 prost-reflect = { version = "0.16", features = ["serde"], optional = true }
 serde_json = { workspace = true, optional = true }
 gtfs-guru-core = { path = "../gtfs_validator_core", version = "1.1.2", default-features = false }

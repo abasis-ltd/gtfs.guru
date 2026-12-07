@@ -47,6 +47,31 @@ MCP exposes the same checks as `validate_gtfs_rt` with `source` and optional
 static_path=None)`. The vendored protobuf schema is pinned to
 [google/transit@474750a](https://github.com/google/transit/blob/474750a163088673df718838d4a1bb093391f9af/gtfs-realtime/proto/gtfs-realtime.proto).
 
+## Consecutive snapshots
+
+Pass the earlier capture of the same RT feed with `--previous-rt`. Supply the
+current capture using `--rt` or `--rt-url`. The flags identify the captures even if the previous header time is later.
+
+```bash
+gtfs-guru rt --previous-rt previous.pb --rt current.pb --no-static -o out
+```
+
+The current snapshot gets all normal checks. If both header timestamps are
+present and nonzero, changed protobuf bytes with equal timestamps produce
+E017. A decreasing timestamp produces E018. Identical bytes and advancing
+timestamps pass both checks. The findings include both timestamps and the
+previous source. The JSON summary also identifies the earlier capture.
+
+The Java parity replay starts with the frozen King County Metro Alerts feed,
+changes one alert's end time by one second, repeats that exact update, moves
+the header back one second, and returns it to its original time. The runner
+checks every Rust and Java RT count. Java skips the duplicate file entirely.
+To repeat it locally with the published archive:
+
+```bash
+uv run --with gtfs-realtime-bindings==3.0.0 --with protobuf==7.36.2 python scripts/rt_parity_sequences.py
+```
+
 ## Puget Sound test
 
 King County Metro in Seattle uses the same [schedule and Trip Updates URLs as

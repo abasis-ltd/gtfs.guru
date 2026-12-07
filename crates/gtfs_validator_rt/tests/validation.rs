@@ -772,6 +772,56 @@ fn incomplete_schedule_keeps_available_checks_without_inventing_missing_referenc
     assert!(!codes.contains(&"rt_unknown_stop_id"));
 }
 
+const E017: &str = "rt_changed_feed_same_timestamp";
+const E018: &str = "rt_header_timestamp_decreased";
+
+#[test]
+fn sequence_rules_follow_capture_order_and_compare_wire_content() {
+    let at = DateTime::<Utc>::from_timestamp(NOW as i64, 0).unwrap();
+    let cases = [
+        (Some(NOW), Some(NOW), false, None),
+        (Some(NOW), Some(NOW), true, Some(E017)),
+        (Some(NOW), Some(NOW - 1), false, Some(E018)),
+        (Some(NOW), Some(NOW + 1), true, None),
+        (None, Some(NOW), true, None),
+        (Some(NOW), None, true, None),
+        (Some(0), Some(NOW), true, None),
+        (Some(NOW), Some(0), true, None),
+        (Some(0), Some(0), true, None),
+    ];
+    for (before, now, extended, expected) in cases {
+        let mut frame = message();
+        frame.header.timestamp = before;
+        let previous =
+            RtFeed::from_reader(frame.encode_to_vec().as_slice(), "first.pb".into(), at).unwrap();
+        frame.header.timestamp = now;
+        let mut wire = frame.encode_to_vec();
+        if extended {
+            // Unknown varint field 1000, discarded by the generated Rust type.
+            wire.extend_from_slice(&[0xc0, 0x3e, 0x01]);
+        }
+        let current = RtFeed::from_reader(wire.as_slice(), "second.pb".into(), at).unwrap();
+        let result =
+            gtfs_guru_rt::validate_with_previous(current, Some(&previous), None, DEFAULT_MAX_AGE);
+        let sequence: Vec<_> = result
+            .notices
+            .iter()
+            .filter(|n| matches!(n.code.as_str(), E017 | E018))
+            .collect();
+        assert_eq!(
+            sequence.iter().map(|n| n.code.as_str()).collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>()
+        );
+        if let Some(notice) = sequence.first() {
+            assert_eq!(notice.context["previousSource"], "first.pb");
+            assert_eq!(notice.context["previousTimestamp"].as_u64(), before);
+            assert_eq!(notice.context["timestamp"].as_u64(), now);
+            assert_eq!(notice.context["entityPath"], "header.timestamp");
+            assert_eq!(notice.file.as_deref(), Some("second.pb"));
+        }
+    }
+}
+
 #[test]
 fn exported_notice_catalog_covers_every_tested_rule() {
     let catalog = gtfs_guru_rt::notice_schema();
@@ -779,11 +829,14 @@ fn exported_notice_catalog_covers_every_tested_rule() {
         .iter()
         .map(|(code, _)| *code)
         .chain(CROSS_CASES.iter().map(|(code, _)| *code))
+        .chain([E017, E018])
         .collect();
     assert_eq!(
         catalog.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         covered
     );
+    assert_eq!(catalog[E017].canonical_rule_id.as_deref(), Some("E017"));
+    assert_eq!(catalog[E018].canonical_rule_id.as_deref(), Some("E018"));
     assert_eq!(
         catalog["rt_unknown_trip_id"].canonical_rule_id.as_deref(),
         Some("E003")

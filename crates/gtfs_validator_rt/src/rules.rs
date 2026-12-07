@@ -45,6 +45,8 @@ rules! {
     PosixTime, "rt_invalid_posix_time", Error, "E001", "Use POSIX seconds, rather than milliseconds, for GTFS-Realtime times.";
     StopOrder, "rt_unsorted_stop_time_updates", Error, "E002", "Stop time updates with a stop_sequence must be in strictly increasing order.";
     TimestampAfterHeader, "rt_timestamp_after_header", Error, "E012", "An entity timestamp is later than the feed header timestamp.";
+    UnchangedHeaderTimestamp, "rt_changed_feed_same_timestamp", Error, "E017", "The realtime feed content changed while its header timestamp stayed the same.";
+    DecreasedHeaderTimestamp, "rt_header_timestamp_decreased", Error, "E018", "The current header timestamp is earlier than the previous snapshot's header timestamp.";
     StartTimeFormat, "rt_invalid_start_time", Error, "E020", "Trip start_time must be a GTFS service time in HH:MM:SS format.";
     StartDateFormat, "rt_invalid_start_date", Error, "E021", "Trip start_date must be a valid service date in YYYYMMDD format.";
     StopTimeOrder, "rt_non_increasing_stop_times", Error, "E022", "Predicted times must increase between stops: this time is equal to or earlier than a previous stop time.";
@@ -94,6 +96,7 @@ const CONTEXT_FIELDS: &[(&str, &str)] = &[
     ("stopSequence", "integer"),
     ("timestamp", "integer"),
     ("previousTimestamp", "integer"),
+    ("previousSource", "string"),
     ("previousFieldName", "string"),
     ("fieldValue", "string"),
 ];
@@ -555,6 +558,36 @@ fn valid_event_time(time: i64) -> bool {
 
 fn event_time(event: &StopTimeEvent) -> Option<i64> {
     event.time.filter(|time| valid_event_time(*time))
+}
+
+pub(crate) fn check_sequence(previous: &RtFeed, current: &RtFeed, notices: &mut NoticeContainer) {
+    let (Some(before), Some(now)) = (
+        previous.message.header.timestamp,
+        current.message.header.timestamp,
+    ) else {
+        return;
+    };
+    if before == 0 || now == 0 {
+        return;
+    }
+    let rule = match now.cmp(&before) {
+        std::cmp::Ordering::Less => Rule::DecreasedHeaderTimestamp,
+        // Java deduplicates the wire payload before comparing timestamps. This
+        // also detects changes to extensions omitted by the generated bindings.
+        std::cmp::Ordering::Equal if previous.wire_digest != current.wire_digest => {
+            Rule::UnchangedHeaderTimestamp
+        }
+        _ => return,
+    };
+    let checks = Checks {
+        rt: current,
+        notices,
+    };
+    let mut notice = checks.notice(rule, "header.timestamp", Location::default());
+    notice.insert_context_field("timestamp", now);
+    notice.insert_context_field("previousTimestamp", before);
+    notice.insert_context_field("previousSource", &previous.source);
+    checks.notices.push(notice);
 }
 
 #[allow(deprecated)] // TimeRange is still published by existing producers.

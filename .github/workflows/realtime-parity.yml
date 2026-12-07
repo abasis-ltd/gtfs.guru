@@ -69,6 +69,12 @@ jobs:
       - name: Compare both validators with the frozen baselines
         run: python3 scripts/rt_parity.py check --archive benchmark-feeds/rt-parity.zip
 
+      - name: Check E017 and E018 on consecutive captures
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rt-sequences"
+          "$RUNNER_TEMP/rt-sequences/bin/pip" install 'gtfs-realtime-bindings==3.0.0' 'protobuf==7.36.2'
+          "$RUNNER_TEMP/rt-sequences/bin/python" scripts/rt_parity_sequences.py --archive benchmark-feeds/rt-parity.zip
+
       - name: Upload comparison reports
         if: always()
         uses: actions/upload-artifact@v4
