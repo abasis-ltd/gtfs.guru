@@ -187,6 +187,9 @@ point your client at the directory holding your feeds:
 
 The tool list, the HTTP mode, and the token setup: [**LLM guide**](docs/llm.md).
 
+Attach a GTFS Schedule ZIP and send `/gtfs` in a chat with the plugin enabled.
+See [ChatGPT and Claude plugins](plugins/README.md) for packages and setup.
+
 ### Continuous integration
 
 Validate on every push with the bundled GitHub Action:
