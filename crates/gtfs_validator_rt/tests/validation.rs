@@ -794,6 +794,7 @@ fn incomplete_schedule_keeps_available_checks_without_inventing_missing_referenc
 
 const E017: &str = "rt_changed_feed_same_timestamp";
 const E018: &str = "rt_header_timestamp_decreased";
+const E047: &str = "rt_vehicle_id_pairing_mismatch";
 
 #[test]
 fn sequence_rules_follow_capture_order_and_compare_wire_content() {
@@ -849,7 +850,7 @@ fn exported_notice_catalog_covers_every_tested_rule() {
         .iter()
         .map(|(code, _)| *code)
         .chain(CROSS_CASES.iter().map(|(code, _)| *code))
-        .chain([E017, E018])
+        .chain([E017, E018, E047])
         .collect();
     assert_eq!(
         catalog.keys().map(String::as_str).collect::<BTreeSet<_>>(),
@@ -857,6 +858,7 @@ fn exported_notice_catalog_covers_every_tested_rule() {
     );
     assert_eq!(catalog[E017].canonical_rule_id.as_deref(), Some("E017"));
     assert_eq!(catalog[E018].canonical_rule_id.as_deref(), Some("E018"));
+    assert_eq!(catalog[E047].canonical_rule_id.as_deref(), Some("E047"));
     assert_eq!(
         catalog["rt_unknown_trip_id"].canonical_rule_id.as_deref(),
         Some("E003")

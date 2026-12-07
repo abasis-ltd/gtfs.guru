@@ -12,7 +12,9 @@ use gtfs_guru_model::{
 };
 use gtfs_guru_report::RealtimeDetourSummary;
 
-use crate::proto::{trip_descriptor::ScheduleRelationship, EntitySelector, TripDescriptor};
+use crate::proto::{
+    trip_descriptor::ScheduleRelationship, EntitySelector, FeedMessage, TripDescriptor,
+};
 use crate::rules::{nonempty, parse_date, parse_time, Checks, Location, Rule, Scope};
 use crate::vehicle_geometry::VehicleGeometry;
 use crate::RtFeed;
@@ -35,7 +37,7 @@ pub(crate) fn has_unusable_tables(feed: &GtfsFeed) -> bool {
         || (feed.calendar.is_none() && feed.calendar_dates.is_none())
 }
 
-struct Schedule<'a> {
+pub(crate) struct Schedule<'a> {
     feed: &'a GtfsFeed,
     trips: HashMap<StringId, &'a Trip>,
     stops: HashMap<StringId, &'a Stop>,
@@ -47,7 +49,7 @@ struct Schedule<'a> {
 }
 
 impl<'a> Schedule<'a> {
-    fn new(feed: &'a GtfsFeed) -> Self {
+    pub(crate) fn new(feed: &'a GtfsFeed) -> Self {
         Self {
             feed,
             trips: feed
@@ -378,12 +380,13 @@ impl<'a> Schedule<'a> {
 }
 
 pub(crate) fn check(
+    schedule: &Schedule<'_>,
     rt: &RtFeed,
-    feed: &GtfsFeed,
+    companion_alerts: Option<&FeedMessage>,
     notices: &mut NoticeContainer,
 ) -> Vec<RealtimeDetourSummary> {
     let mut checks = Checks { rt, notices };
-    let schedule = Schedule::new(feed);
+    let feed = schedule.feed;
     let mut vehicle_geometry = None;
     for (index, entity) in rt.message.entity.iter().enumerate() {
         let location = Location::for_entity(index, entity);
@@ -440,7 +443,7 @@ pub(crate) fn check(
                     ..location
                 };
                 vehicle_geometry
-                    .get_or_insert_with(|| VehicleGeometry::new(feed, rt))
+                    .get_or_insert_with(|| VehicleGeometry::new(feed, rt, companion_alerts))
                     .check_position(vehicle, trip, route, location, &mut checks);
             }
         }

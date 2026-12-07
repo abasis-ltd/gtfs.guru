@@ -146,6 +146,122 @@ fn combined_report_and_exit_status_include_both_feeds() {
 }
 
 #[test]
+fn synchronized_report_checks_all_files_and_inspects_both_sides_of_e047() {
+    use gtfs_guru_rt::proto::{Alert, EntitySelector, VehiclePosition};
+
+    let dir = tempfile::tempdir().unwrap();
+    write_inputs(dir.path());
+    let update_path = dir.path().join("tripupdates.pb");
+    let mut updates = FeedMessage::decode(fs::read(&update_path).unwrap().as_slice()).unwrap();
+    let update = updates.entity[0].trip_update.as_mut().unwrap();
+    update.trip.trip_id = Some("trip".into());
+    update.trip.schedule_relationship = Some(ScheduleRelationship::Scheduled.into());
+    let positions = FeedMessage {
+        header: updates.header.clone(),
+        entity: vec![FeedEntity {
+            id: "position-record".into(),
+            vehicle: Some(VehiclePosition {
+                trip: Some(update.trip.clone()),
+                vehicle: Some(VehicleDescriptor {
+                    id: Some("bus-2".into()),
+                    ..Default::default()
+                }),
+                timestamp: updates.header.timestamp,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+    };
+    let alerts = FeedMessage {
+        header: updates.header.clone(),
+        entity: vec![FeedEntity {
+            id: "alert-record".into(),
+            alert: Some(Alert {
+                informed_entity: vec![EntitySelector {
+                    stop_id: Some("absent-alert-stop".into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+    };
+    fs::write(update_path, updates.encode_to_vec()).unwrap();
+    fs::write(dir.path().join("positions.pb"), positions.encode_to_vec()).unwrap();
+    fs::write(dir.path().join("alerts.pb"), alerts.encode_to_vec()).unwrap();
+
+    let result = cli()
+        .current_dir(dir.path())
+        .args([
+            "rt",
+            "--trip-updates",
+            "tripupdates.pb",
+            "--vehicle-positions",
+            "positions.pb",
+            "--service-alerts",
+            "alerts.pb",
+            "-i",
+            "schedule",
+            "--rt-at",
+            "2026-12-05T15:01:56Z",
+            "-o",
+            "out",
+            "--sarif",
+            "rt.sarif.json",
+            "--fail-on",
+            "error",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
+    let out = dir.path().join("out");
+    let report = json(&out.join("report.json"));
+    let summary = &report["summary"]["realtime"];
+    assert_eq!(summary["entityCount"], 3);
+    assert_eq!(summary["streams"][0]["role"], "tripUpdates");
+    assert_eq!(summary["streams"][1]["role"], "vehiclePositions");
+    assert_eq!(summary["streams"][2]["role"], "serviceAlerts");
+    assert_eq!(summary["vehicleIdConsistency"]["comparedPairs"], 1);
+    assert_eq!(summary["vehicleIdConsistency"]["mismatchedPairs"], 1);
+    let notices = report["notices"].as_array().unwrap();
+    let mismatch = notices
+        .iter()
+        .find(|notice| notice["code"] == "rt_vehicle_id_pairing_mismatch")
+        .unwrap();
+    assert_eq!(mismatch["totalNotices"], 1);
+    let sample = &mismatch["sampleNotices"][0];
+    assert_eq!(sample["filename"], "tripupdates.pb");
+    assert_eq!(sample["vehicleId"], "bus-1");
+    assert_eq!(sample["entityPath"], "entity[0].trip_update.vehicle.id");
+    assert_eq!(sample["relatedFilename"], "positions.pb");
+    assert_eq!(sample["relatedVehicleId"], "bus-2");
+    assert_eq!(sample["relatedEntityPath"], "entity[0].vehicle.vehicle.id");
+    assert!(notices
+        .iter()
+        .any(|notice| notice["code"] == "rt_alert_unknown_entity"
+            && notice["sampleNotices"][0]["filename"] == "alerts.pb"));
+
+    let html = fs::read_to_string(out.join("report.html")).unwrap();
+    assert!(html.contains("Vehicle ID consistency"));
+    assert!(html.contains("Inspect related record"));
+    for (path, filename) in [
+        ("entity[0].trip_update.vehicle.id", "tripupdates.pb"),
+        ("entity[0].vehicle.vehicle.id", "positions.pb"),
+        ("entity[0].alert.informed_entity[0].stop_id", "alerts.pb"),
+    ] {
+        assert!(html.contains(&format!(
+            "<template><code>{path}</code><p>Source <code>{filename}</code>"
+        )));
+    }
+
+    let sarif = json(&out.join("rt.sarif.json"));
+    let findings = sarif["runs"][0]["results"].as_array().unwrap();
+    assert!(findings
+        .iter()
+        .any(|finding| finding["ruleId"] == "rt_vehicle_id_pairing_mismatch"));
+}
+
+#[test]
 fn html_embeds_the_stop_record_for_a_departure_before_arrival() {
     use gtfs_guru_rt::proto::trip_update::{StopTimeEvent, StopTimeUpdate};
 

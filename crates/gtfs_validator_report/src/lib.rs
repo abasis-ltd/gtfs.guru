@@ -36,7 +36,7 @@ pub use badge::{Badge, DEFAULT_BADGE_LABEL};
 mod html;
 pub use html::{
     generate_html_report_string, write_html_report, write_html_report_with_records,
-    HtmlReportContext,
+    write_html_report_with_source_records, HtmlReportContext,
 };
 
 mod sarif;
@@ -236,6 +236,55 @@ pub struct RealtimeReportSummary {
     pub max_age_seconds: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub detours: Vec<RealtimeDetourSummary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub streams: Vec<RealtimeStreamSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vehicle_id_consistency: Option<VehicleIdConsistency>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RealtimeStreamRole {
+    TripUpdates,
+    VehiclePositions,
+    ServiceAlerts,
+}
+
+impl RealtimeStreamRole {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::TripUpdates => "Trip Updates",
+            Self::VehiclePositions => "Vehicle Positions",
+            Self::ServiceAlerts => "Service Alerts",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RealtimeStreamSummary {
+    pub role: RealtimeStreamRole,
+    pub source: String,
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<u64>,
+    pub entity_count: usize,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleIdConsistency {
+    pub compared_pairs: usize,
+    pub matching_pairs: usize,
+    pub mismatched_pairs: usize,
+    pub pairs_missing_vehicle_id: usize,
+    pub unpaired_trip_updates: usize,
+    pub unpaired_vehicle_positions: usize,
+    pub skipped_trip_updates: usize,
+    pub skipped_vehicle_positions: usize,
+    pub ambiguous_trip_ids: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header_skew_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

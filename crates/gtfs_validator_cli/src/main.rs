@@ -199,8 +199,8 @@ struct Args {
 enum Command {
     /// Compare two GTFS feeds and their validation results.
     Diff(DiffArgs),
-    /// Validate a GTFS-Realtime snapshot with an optional GTFS Schedule feed.
-    Rt(rt::RtArgs),
+    /// Validate GTFS-Realtime snapshots with an optional GTFS Schedule feed.
+    Rt(Box<rt::RtArgs>),
     /// Emit deterministic, model-friendly facts about a GTFS feed as JSON.
     Profile(ProfileArgs),
     /// Explain a GTFS feed using deterministic facts and validation results.

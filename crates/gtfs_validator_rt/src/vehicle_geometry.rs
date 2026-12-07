@@ -9,7 +9,8 @@ use gtfs_guru_model::{DirectionId, Route, RouteType, Shape, StringId, Trip};
 use gtfs_guru_report::RealtimeDetourSummary;
 
 use crate::proto::{
-    alert::Effect, Alert, EntitySelector, TranslatedString, TripDescriptor, VehiclePosition,
+    alert::Effect, Alert, EntitySelector, FeedMessage, TranslatedString, TripDescriptor,
+    VehiclePosition,
 };
 use crate::rules::{Checks, Location, Rule, MAX_POSIX_SECONDS};
 use crate::RtFeed;
@@ -32,7 +33,11 @@ struct Detour<'a> {
 }
 
 impl<'a> VehicleGeometry<'a> {
-    pub(crate) fn new(feed: &'a GtfsFeed, rt: &'a RtFeed) -> Self {
+    pub(crate) fn new(
+        feed: &'a GtfsFeed,
+        rt: &'a RtFeed,
+        companion_alerts: Option<&'a FeedMessage>,
+    ) -> Self {
         let mut shapes = HashMap::<_, Vec<_>>::new();
         let shape_rows = feed
             .shapes
@@ -58,7 +63,7 @@ impl<'a> VehicleGeometry<'a> {
                 )
             });
         let detours = std::iter::once(&rt.message)
-            .chain(rt.service_alerts.iter())
+            .chain(companion_alerts.or(rt.service_alerts.as_ref()))
             .flat_map(|message| &message.entity)
             .filter(|entity| !entity.is_deleted.unwrap_or(false))
             .filter_map(|entity| {

@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
@@ -7,17 +7,17 @@ use chrono::{DateTime, Utc};
 use clap::{ArgGroup, Args, Subcommand};
 use gtfs_guru_core::{default_runner, set_validation_date, validate_input, GtfsInput};
 use gtfs_guru_report::{
-    write_html_report_with_records, HtmlReportContext, ReportSummary, ReportSummaryContext,
+    write_html_report_with_source_records, HtmlReportContext, ReportSummary, ReportSummaryContext,
     SarifReport, ValidationReport,
 };
-use gtfs_guru_rt::{RtFeed, DEFAULT_MAX_AGE};
+use gtfs_guru_rt::{RecordInspector, RtFeed, DEFAULT_MAX_AGE};
 use reqwest::blocking::Client;
 
 use crate::{exit_if_threshold_reached, FailOn};
 
 #[derive(Debug, Args)]
 #[command(subcommand_negates_reqs = true, args_conflicts_with_subcommands = true)]
-#[command(group(ArgGroup::new("realtime_input").args(["rt", "rt_url"]).required(true)))]
+#[command(group(ArgGroup::new("realtime_input").args(["rt", "rt_url", "trip_updates"]).required(true)))]
 #[command(group(ArgGroup::new("schedule_input").args(["input", "no_static"]).required(true)))]
 pub(crate) struct RtArgs {
     #[command(subcommand)]
@@ -28,7 +28,7 @@ pub(crate) struct RtArgs {
     rt: Option<PathBuf>,
 
     /// Earlier local snapshot of the same feed, in capture order (E017 and E018).
-    #[arg(long, value_name = "FILE")]
+    #[arg(long, conflicts_with = "trip_updates", value_name = "FILE")]
     previous_rt: Option<PathBuf>,
 
     /// HTTP(S) URL of a GTFS-Realtime protobuf message.
@@ -36,8 +36,25 @@ pub(crate) struct RtArgs {
     rt_url: Option<reqwest::Url>,
 
     /// Companion Service Alerts protobuf for the same capture, used for detour checks.
-    #[arg(long, requires = "input", value_name = "FILE")]
+    #[arg(
+        long,
+        requires = "input",
+        conflicts_with = "trip_updates",
+        value_name = "FILE"
+    )]
     rt_alerts: Option<PathBuf>,
+
+    /// Trip Updates protobuf in a synchronized three-stream capture.
+    #[arg(long, requires_all = ["vehicle_positions", "service_alerts"], value_name = "FILE")]
+    trip_updates: Option<PathBuf>,
+
+    /// Vehicle Positions protobuf from the same capture as --trip-updates.
+    #[arg(long, requires = "trip_updates", value_name = "FILE")]
+    vehicle_positions: Option<PathBuf>,
+
+    /// Service Alerts protobuf from the same capture as --trip-updates.
+    #[arg(long, requires = "trip_updates", value_name = "FILE")]
+    service_alerts: Option<PathBuf>,
 
     /// GTFS Schedule ZIP or unpacked directory.
     #[arg(short, long, value_name = "PATH")]
@@ -51,8 +68,8 @@ pub(crate) struct RtArgs {
     #[arg(long, default_value_t = DEFAULT_MAX_AGE)]
     rt_max_age: u64,
 
-    /// RFC3339 capture time of a local snapshot, used for timestamp checks.
-    #[arg(long, requires = "rt", value_name = "RFC3339")]
+    /// RFC3339 capture time shared by local snapshots, used for timestamp checks.
+    #[arg(long, conflicts_with = "rt_url", value_name = "RFC3339")]
     rt_at: Option<DateTime<Utc>>,
 
     /// Write report.json, report.html, and system_errors.json to this directory.
@@ -110,9 +127,9 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
     let started = Instant::now();
     let at = args.rt_at.unwrap_or_else(Utc::now);
     let include_records = args.output.is_some();
-    let (mut rt, inspector) = if let Some(path) = &args.rt {
-        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
-        RtFeed::read_for_report(file, path.display().to_string(), at, include_records)?
+    let mut inspectors = Vec::new();
+    let mut rt = if let Some(path) = args.rt.as_ref().or(args.trip_updates.as_ref()) {
+        read_local(path, at, include_records, &mut inspectors)?
     } else {
         let url = args
             .rt_url
@@ -129,7 +146,11 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
             .context("download GTFS-Realtime snapshot")?;
-        RtFeed::read_for_report(response, url.to_string(), Utc::now(), include_records)?
+        let source = url.to_string();
+        let (rt, inspector) =
+            RtFeed::read_for_report(response, source.clone(), Utc::now(), include_records)?;
+        inspectors.extend(inspector.map(|inspector| (source, inspector)));
+        rt
     };
     if let Some(path) = &args.rt_alerts {
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
@@ -137,6 +158,16 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
             .with_context(|| format!("read companion Service Alerts {}", path.display()))?;
         rt = rt.with_service_alerts(alerts);
     }
+    let companions = args
+        .vehicle_positions
+        .as_ref()
+        .zip(args.service_alerts.as_ref())
+        .map(|(positions, alerts)| -> anyhow::Result<_> {
+            let positions = read_local(positions, at, include_records, &mut inspectors)?;
+            let alerts = read_local(alerts, at, include_records, &mut inspectors)?;
+            Ok((positions, alerts))
+        })
+        .transpose()?;
 
     let previous = args
         .previous_rt
@@ -160,8 +191,14 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
         .filter(|schedule| schedule.feed.is_none())
         .map(|schedule| ValidationReport::from_container(&schedule.notices))
         .unwrap_or_else(ValidationReport::empty);
-    let outcome =
-        gtfs_guru_rt::validate_with_previous(rt, previous.as_ref(), schedule, args.rt_max_age);
+    let outcome = match companions {
+        Some((positions, alerts)) => {
+            gtfs_guru_rt::validate_synchronized(rt, positions, alerts, schedule, args.rt_max_age)
+        }
+        None => {
+            gtfs_guru_rt::validate_with_previous(rt, previous.as_ref(), schedule, args.rt_max_age)
+        }
+    };
     let mut context = ReportSummaryContext::new()
         .with_validator_version(env!("CARGO_PKG_VERSION"))
         .with_validation_time_seconds(started.elapsed().as_secs_f64());
@@ -192,12 +229,18 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
         fs::create_dir_all(output)
             .with_context(|| format!("create output directory {}", output.display()))?;
         let html_context = HtmlReportContext::from_summary(&summary, source);
-        write_html_report_with_records(
+        write_html_report_with_source_records(
             output.join("report.html"),
             &notices,
             &summary,
             html_context,
-            Some(&|path| inspector.as_ref()?.record(path)),
+            Some(&|source, path| {
+                inspectors
+                    .iter()
+                    .find(|(name, _)| name == source)?
+                    .1
+                    .record(path)
+            }),
         )?;
         ValidationReport::from_container_with_summary(&notices, summary)
             .write_json_with_format(output.join("report.json"), args.pretty)?;
@@ -220,4 +263,18 @@ pub(crate) fn run(args: &RtArgs) -> anyhow::Result<()> {
     }
     exit_if_threshold_reached(args.fail_on, &notices);
     Ok(())
+}
+
+fn read_local(
+    path: &Path,
+    at: DateTime<Utc>,
+    include_records: bool,
+    inspectors: &mut Vec<(String, RecordInspector)>,
+) -> anyhow::Result<RtFeed> {
+    let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let source = path.display().to_string();
+    let (rt, inspector) = RtFeed::read_for_report(file, source.clone(), at, include_records)
+        .with_context(|| format!("read snapshot {}", path.display()))?;
+    inspectors.extend(inspector.map(|inspector| (source, inspector)));
+    Ok(rt)
 }

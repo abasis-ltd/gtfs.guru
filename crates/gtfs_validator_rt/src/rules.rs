@@ -55,6 +55,7 @@ rules! {
     Bearing, "rt_invalid_vehicle_bearing", Error, "E027", "Vehicle bearing must be between 0 and 360 degrees.";
     OutsideCoverage, "rt_vehicle_outside_coverage", Error, "E028", "This vehicle position is outside the GTFS coverage area.";
     OffTripShape, "rt_vehicle_off_trip_shape", Error, "E029", "This vehicle position is more than 200 meters from its scheduled trip shape.";
+    VehicleIdMismatch, "rt_vehicle_id_pairing_mismatch", Error, "E047", "Trip Updates and Vehicle Positions assign different vehicle IDs to the same trip instance.";
     Version, "rt_invalid_version", Error, "E038", "The feed header must specify a supported GTFS-Realtime version (1.0 or 2.0).";
     IsDeleted, "rt_is_deleted_in_full_dataset", Error, "E039", "A FULL_DATASET feed must omit is_deleted.";
     MissingStop, "rt_missing_stop_reference", Error, "E040", "The stop time update must specify stop_id or stop_sequence.";
@@ -129,18 +130,26 @@ pub fn notice_schema() -> BTreeMap<String, NoticeSchema> {
                 url_references: links,
                 ..Default::default()
             });
-            let geometry_fields: &[(&str, &str)] = match rule {
+            let extra_fields: &[(&str, &str)] = match rule {
                 Rule::OutsideCoverage => &[("distanceMeters", "number"), ("limitMeters", "number")],
                 Rule::OffTripShape => &[
                     ("distanceMeters", "number"),
                     ("limitMeters", "number"),
                     ("shapeId", "string"),
                 ],
+                Rule::VehicleIdMismatch => &[
+                    ("relatedFilename", "string"),
+                    ("relatedEntityPath", "string"),
+                    ("relatedEntityId", "string"),
+                    ("relatedVehicleId", "string"),
+                    ("startDate", "string"),
+                    ("startTime", "string"),
+                ],
                 _ => &[],
             };
             schema.properties = CONTEXT_FIELDS
                 .iter()
-                .chain(geometry_fields)
+                .chain(extra_fields)
                 .map(|&(name, kind)| {
                     (
                         name.into(),
@@ -209,7 +218,7 @@ impl<'a> Location<'a> {
         }
     }
 
-    fn entity_path(self, field: &str) -> String {
+    pub(crate) fn entity_path(self, field: &str) -> String {
         let entity = self.entity_index;
         // The public fieldName predates indexed paths and uses a few qualified names.
         let field = self.path_field.unwrap_or(field);

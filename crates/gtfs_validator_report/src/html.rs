@@ -57,7 +57,7 @@ impl HtmlReportContext {
     }
 }
 
-type RecordLookup<'a> = dyn Fn(&str) -> Option<Value> + 'a;
+type RecordLookup<'a> = dyn Fn(&str, &str) -> Option<Value> + 'a;
 
 pub fn write_html_report<P: AsRef<Path>>(
     path: P,
@@ -65,11 +65,29 @@ pub fn write_html_report<P: AsRef<Path>>(
     summary: &ReportSummary,
     context: HtmlReportContext,
 ) -> anyhow::Result<()> {
-    write_html_report_with_records(path, notices, summary, context, None)
+    write_html_report_with_source_records(path, notices, summary, context, None)
 }
 
 /// Include a snapshot excerpt for each visible realtime notice sample.
 pub fn write_html_report_with_records<P: AsRef<Path>>(
+    path: P,
+    notices: &NoticeContainer,
+    summary: &ReportSummary,
+    context: HtmlReportContext,
+    records: Option<&dyn Fn(&str) -> Option<Value>>,
+) -> anyhow::Result<()> {
+    let lookup = |_: &str, path: &str| records.and_then(|lookup| lookup(path));
+    write_html_report_with_source_records(
+        path,
+        notices,
+        summary,
+        context,
+        records.map(|_| &lookup as &RecordLookup<'_>),
+    )
+}
+
+/// Look up each report record using its snapshot filename and protobuf path.
+pub fn write_html_report_with_source_records<P: AsRef<Path>>(
     path: P,
     notices: &NoticeContainer,
     summary: &ReportSummary,
@@ -1184,9 +1202,33 @@ fn render_realtime(out: &mut String, realtime: &crate::RealtimeReportSummary) {
     use crate::ScheduleStatus;
 
     out.push_str("    <section><h2 class=\"section-title\">GTFS-Realtime</h2>\n");
-    out.push_str("<p>Source <strong>");
-    push_escaped(out, &realtime.source);
-    out.push_str("</strong></p>");
+    if realtime.streams.is_empty() {
+        out.push_str("<p>Source <strong>");
+        push_escaped(out, &realtime.source);
+        out.push_str("</strong></p>");
+    } else {
+        out.push_str("<ul aria-label=\"Realtime snapshots\">");
+        for stream in &realtime.streams {
+            out.push_str("<li><strong>");
+            push_escaped(out, stream.role.label());
+            out.push_str("</strong> <code>");
+            push_escaped(out, &stream.source);
+            write!(out, "</code> · {} entities · version ", stream.entity_count).ok();
+            push_escaped(
+                out,
+                if stream.version.is_empty() {
+                    "missing"
+                } else {
+                    &stream.version
+                },
+            );
+            if let Some(timestamp) = stream.timestamp {
+                write!(out, " · header timestamp {timestamp}").ok();
+            }
+            out.push_str("</li>");
+        }
+        out.push_str("</ul>");
+    }
     if let Some(previous) = &realtime.previous_source {
         out.push_str("<p>Previous snapshot <strong>");
         push_escaped(out, previous);
@@ -1198,22 +1240,20 @@ fn render_realtime(out: &mut String, realtime: &crate::RealtimeReportSummary) {
     }
     out.push_str("<p>Snapshot checked at ");
     push_escaped(out, &realtime.fetched_at);
-    write!(
-        out,
-        "</p><p>{} entities. Feed version ",
-        realtime.entity_count
-    )
-    .ok();
-    push_escaped(
-        out,
-        if realtime.version.is_empty() {
-            "missing"
-        } else {
-            &realtime.version
-        },
-    );
-    if let Some(timestamp) = realtime.timestamp {
-        write!(out, ". Header timestamp {timestamp} (Unix seconds)").ok();
+    write!(out, "</p><p>{} entities", realtime.entity_count).ok();
+    if realtime.streams.is_empty() {
+        out.push_str(". Feed version ");
+        push_escaped(
+            out,
+            if realtime.version.is_empty() {
+                "missing"
+            } else {
+                &realtime.version
+            },
+        );
+        if let Some(timestamp) = realtime.timestamp {
+            write!(out, ". Header timestamp {timestamp} (Unix seconds)").ok();
+        }
     }
     out.push_str(".</p><p>");
     match realtime.schedule_status {
@@ -1232,6 +1272,35 @@ fn render_realtime(out: &mut String, realtime: &crate::RealtimeReportSummary) {
         }
     }
     out.push_str("</p></section>\n");
+    if let Some(consistency) = &realtime.vehicle_id_consistency {
+        out.push_str("<section aria-labelledby=\"vehicle-ids-title\"><h2 class=\"section-title\" id=\"vehicle-ids-title\">Vehicle ID consistency</h2>");
+        write!(out,
+            "<p><strong>{} pairs compared</strong> · {} matching · {} mismatching (E047)</p><p>{} pairs missing a vehicle ID · {} unpaired Trip Updates · {} unpaired Vehicle Positions",
+            consistency.compared_pairs, consistency.matching_pairs, consistency.mismatched_pairs,
+            consistency.pairs_missing_vehicle_id, consistency.unpaired_trip_updates, consistency.unpaired_vehicle_positions,
+        ).ok();
+        if consistency.ambiguous_trip_ids > 0 {
+            write!(
+                out,
+                " · {} trip IDs with ambiguous instances",
+                consistency.ambiguous_trip_ids
+            )
+            .ok();
+        }
+        out.push_str("</p>");
+        if consistency.skipped_trip_updates > 0 || consistency.skipped_vehicle_positions > 0 {
+            write!(out, "<p>Skipped {} Trip Updates and {} Vehicle Positions (canceled, deleted, or missing trip ID).</p>",
+                consistency.skipped_trip_updates, consistency.skipped_vehicle_positions).ok();
+        }
+        if let Some(skew) = consistency.header_skew_seconds {
+            write!(
+                out,
+                "<p>Trip Updates and Vehicle Positions header skew {skew} s.</p>"
+            )
+            .ok();
+        }
+        out.push_str("</section>\n");
+    }
     if !realtime.detours.is_empty() {
         let total: usize = realtime
             .detours
@@ -1657,10 +1726,10 @@ fn render_notice_group(
             out.push_str("                                    <th>\n                                        <span>");
             push_escaped(
                 out,
-                if inspectable && field == "entityPath" {
-                    "Snapshot"
-                } else {
-                    field
+                match (inspectable, field.as_str()) {
+                    (true, "entityPath") => "Snapshot",
+                    (true, "relatedEntityPath") => "Other snapshot",
+                    _ => field,
                 },
             );
             out.push_str("</span>\n                                        <a href=\"#\" class=\"tooltip\" onclick=\"event.preventDefault();\"><span>(?)</span>\n                                            <span class=\"tooltiptext\"></span>\n                                        </a>\n                                    </th>\n");
@@ -1899,14 +1968,36 @@ fn render_notice_field_value(
     field: &str,
     records: Option<&RecordLookup<'_>>,
 ) {
-    if field == "entityPath" {
+    let target = match field {
+        "entityPath" => Some((
+            notice.file.as_deref().unwrap_or_default(),
+            "entityId",
+            "Inspect record",
+        )),
+        "relatedEntityPath" => notice
+            .context
+            .get("relatedFilename")
+            .and_then(Value::as_str)
+            .map(|source| (source, "relatedEntityId", "Inspect related record")),
+        _ => None,
+    };
+    if let Some((source, entity_key, label)) = target {
         if let Some(path) = notice.context.get(field).and_then(Value::as_str) {
-            if let Some(record) = records.and_then(|lookup| lookup(path)) {
-                out.push_str("<button type='button' class='inspect-record' aria-haspopup='dialog'>Inspect record</button><template><code>");
+            if let Some(record) = records.and_then(|lookup| lookup(source, path)) {
+                out.push_str(
+                    "<button type='button' class='inspect-record' aria-haspopup='dialog'>",
+                );
+                push_escaped(out, label);
+                out.push_str("</button><template><code>");
                 push_escaped(out, path);
                 out.push_str("</code>");
+                if !source.is_empty() {
+                    out.push_str("<p>Source <code>");
+                    push_escaped(out, source);
+                    out.push_str("</code></p>");
+                }
                 for (key, label) in [
-                    ("entityId", "Entity"),
+                    (entity_key, "Entity"),
                     ("tripId", "Trip"),
                     ("stopId", "Stop"),
                 ] {
@@ -2122,6 +2213,8 @@ mod tests {
             schedule_status: ScheduleStatus::Checked,
             cross_checks_skipped: None,
             max_age_seconds: 90,
+            streams: Vec::new(),
+            vehicle_id_consistency: None,
             detours: vec![RealtimeDetourSummary {
                 alert_id: "98487".to_string(),
                 position_count: 2,
