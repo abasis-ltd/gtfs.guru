@@ -680,6 +680,9 @@ jobs:
     needs: create-release
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -710,7 +713,10 @@ jobs:
           if npm view "@abasisltd/gtfs-guru-wasm@${VERSION}" version >/dev/null 2>&1; then
             echo "Skip @abasisltd/gtfs-guru-wasm ${VERSION} (already published)"
           else
+            npm_version="$(npm --version)"
+            if [ "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -n 1)" != "11.5.1" ]; then
+              echo "::error::npm Trusted Publishing requires npm >= 11.5.1 (found $npm_version)"
+              exit 1
+            fi
             npm publish --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
