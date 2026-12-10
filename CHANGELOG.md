@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-10
+
+### Changed
+
+- The WASM package now publishes through npm Trusted Publishing instead of a stored npm token.
+
+### Fixed
+
+- Generated notice pages no longer report false changes on Windows checkouts with CRLF line endings.
+
 ## [1.2.1] - 2026-12-07
 
 ### Changed
@@ -491,7 +501,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.1...v1.1.2

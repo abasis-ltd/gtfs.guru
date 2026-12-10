@@ -1,6 +1,6 @@
 [package]
 name = "gtfs-guru-mcp"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 license = "Apache-2.0"
 description = "Validation-focused MCP server for GTFS Guru"
@@ -15,7 +15,7 @@ name = "gtfs-guru-mcp"
 path = "src/main.rs"
 
 [dependencies]
-gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.2.1" }
+gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.2.2" }
 anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
@@ -31,11 +31,11 @@ url = { workspace = true }
 
 [dependencies.gtfs-guru-core]
 path = "../gtfs_validator_core"
-version = "1.2.1"
+version = "1.2.2"
 
 [dependencies.gtfs-guru-profile]
 path = "../gtfs_validator_profile"
-version = "1.2.1"
+version = "1.2.2"
 
 [dev-dependencies]
 prost = "0.14"
