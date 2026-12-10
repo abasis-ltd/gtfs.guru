@@ -1,6 +1,6 @@
 [package]
 name = "gtfs-guru"
-version = "1.2.1"
+version = "1.2.2"
 edition = "2021"
 license = "Apache-2.0"
 description = "Command-line interface for GTFS Guru validator"
@@ -14,7 +14,7 @@ name = "gtfs-guru"
 path = "src/main.rs"
 
 [dependencies]
-gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.2.1", features = ["inspect"] }
+gtfs-guru-rt = { path = "../gtfs_validator_rt", version = "1.2.2", features = ["inspect"] }
 anyhow = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
@@ -27,15 +27,15 @@ indicatif = "0.18.3"
 
 [dependencies.gtfs-guru-core]
 path = "../gtfs_validator_core"
-version = "1.2.1"
+version = "1.2.2"
 
 [dependencies.gtfs-guru-report]
 path = "../gtfs_validator_report"
-version = "1.2.1"
+version = "1.2.2"
 
 [dependencies.gtfs-guru-profile]
 path = "../gtfs_validator_profile"
-version = "1.2.1"
+version = "1.2.2"
 
 [dev-dependencies]
 prost = "0.14"
