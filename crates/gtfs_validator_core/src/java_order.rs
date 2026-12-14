@@ -17,32 +17,34 @@ pub(crate) fn java_hashmap_iteration_order<T: Copy>(
     keys_in_insertion_order: &[T],
     hash: impl Fn(&T) -> i32,
 ) -> Vec<T> {
+    let mut ordered = keys_in_insertion_order.to_vec();
+    let mask = java_bucket_mask(ordered.len());
+    // Each resize only splits a bin in two, retaining insertion order in
+    // both halves. Stable sorting by the final bucket gives the same order
+    // without building intermediate maps or resolving a key more than once.
+    ordered.sort_by_cached_key(|key| java_spread_hash(hash(key)) & mask);
+    ordered
+}
+
+fn java_bucket_mask(len: usize) -> u32 {
     let mut capacity = 16usize;
-    let mut threshold = (capacity as f32 * 0.75) as usize;
-    let mut size = 0usize;
-    let mut buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-
-    for key in keys_in_insertion_order {
-        let h = java_spread_hash(hash(key));
-        let idx = (capacity - 1) & (h as usize);
-        buckets[idx].push(*key);
-        size += 1;
-        if size > threshold {
-            capacity *= 2;
-            threshold = (capacity as f32 * 0.75) as usize;
-            let mut new_buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-            for bucket in buckets {
-                for entry in bucket {
-                    let h = java_spread_hash(hash(&entry));
-                    let idx = (capacity - 1) & (h as usize);
-                    new_buckets[idx].push(entry);
-                }
-            }
-            buckets = new_buckets;
-        }
+    while len > capacity - capacity / 4 {
+        capacity *= 2;
     }
+    (capacity - 1) as u32
+}
 
-    buckets.into_iter().flatten().collect()
+/// Sort an unordered set of trip groups as if inserted at their first CSV row.
+pub(crate) fn sort_trip_groups(
+    groups: &mut [(gtfs_guru_model::StringId, &[usize])],
+    pool: &crate::StringPool,
+) {
+    let mask = java_bucket_mask(groups.len());
+    groups.sort_by_cached_key(|(id, indices)| {
+        let hash = java_string_hash(&pool.resolve(*id));
+        let first = indices.iter().copied().min();
+        (java_spread_hash(hash) & mask, first)
+    });
 }
 
 fn java_spread_hash(hash: i32) -> u32 {
@@ -83,5 +85,29 @@ mod tests {
         let keys = ["b", "a", "q"];
         let order = java_hashmap_iteration_order(&keys, |key| java_string_hash(key));
         assert_eq!(order, vec!["a", "q", "b"]);
+    }
+
+    #[test]
+    fn splits_bins_only_after_the_threshold_and_preserves_ties() {
+        let mut keys = vec![17, 1, 33, 65, 2, 3, 4, 5, 6, 7, 8, 9];
+        assert_eq!(java_hashmap_iteration_order(&keys, |&k| k), keys);
+        keys.push(10);
+        assert_eq!(
+            java_hashmap_iteration_order(&keys, |&k| k),
+            [1, 33, 65, 2, 3, 4, 5, 6, 7, 8, 9, 10, 17]
+        );
+        assert_eq!(java_bucket_mask(24), 31);
+        assert_eq!(java_bucket_mask(25), 63);
+    }
+
+    #[test]
+    fn tied_trips_use_first_file_row_even_when_sequences_are_unsorted() {
+        let pool = crate::StringPool::new();
+        let a = pool.intern("a");
+        let q = pool.intern("q");
+        let b = pool.intern("b");
+        let mut groups = [(a, &[3, 2][..]), (b, &[0][..]), (q, &[4, 1][..])];
+        sort_trip_groups(&mut groups, &pool);
+        assert_eq!(groups.map(|(id, _)| id), [q, a, b]);
     }
 }

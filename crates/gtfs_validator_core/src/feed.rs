@@ -161,7 +161,7 @@ impl GtfsFeed {
             .iter()
             .map(|(trip_id, indices)| (*trip_id, indices.as_slice()))
             .collect();
-        groups.sort_unstable_by_key(|(_, indices)| indices.iter().copied().min());
+        groups.sort_by_cached_key(|(_, indices)| indices.iter().copied().min());
         groups
     }
 
@@ -171,17 +171,13 @@ impl GtfsFeed {
     /// stop_times row. Rules ported from validators that loop over that map
     /// use this so their notices come out in the canonical order.
     pub fn stop_times_by_trip_java_order(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
-        let groups = self.stop_times_by_trip_ordered();
-        let hashes: HashMap<gtfs_guru_model::StringId, i32> = groups
+        let mut groups: Vec<_> = self
+            .stop_times_by_trip
             .iter()
-            .map(|(trip_id, _)| {
-                (
-                    *trip_id,
-                    crate::java_order::java_string_hash(self.pool.resolve(*trip_id).as_str()),
-                )
-            })
+            .map(|(trip_id, indices)| (*trip_id, indices.as_slice()))
             .collect();
-        crate::java_order::java_hashmap_iteration_order(&groups, |(trip_id, _)| hashes[trip_id])
+        crate::java_order::sort_trip_groups(&mut groups, &self.pool);
+        groups
     }
 
     pub fn table_status(&self, file_name: &str) -> TableStatus {
