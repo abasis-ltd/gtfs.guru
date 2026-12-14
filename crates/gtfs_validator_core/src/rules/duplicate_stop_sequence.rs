@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -52,12 +50,14 @@ impl DuplicateStopSequenceValidator {
         indices: &[usize],
     ) -> Vec<ValidationNotice> {
         let mut notices = Vec::new();
-        let mut seen_sequences: HashMap<u32, u64> = HashMap::new();
+        // The feed index is stably sorted by stop_sequence. Each duplicate
+        // refers to the first occurrence, including runs longer than two.
+        let mut first = None;
         for &idx in indices {
             let stop_time = &feed.stop_times.rows[idx];
             let row_number = feed.stop_times.row_number(idx);
             let seq = stop_time.stop_sequence;
-            if let Some(previous_row) = seen_sequences.get(&seq) {
+            if let Some((_, previous_row)) = first.filter(|&(previous, _)| previous == seq) {
                 let trip_id_value = feed.pool.resolve(trip_id);
                 let mut notice = ValidationNotice::new(
                     CODE_DUPLICATE_KEY,
@@ -70,7 +70,7 @@ impl DuplicateStopSequenceValidator {
                 notice.insert_context_field("fieldValue2", seq);
                 notice.insert_context_field("filename", STOP_TIMES_FILE);
                 notice.insert_context_field("newCsvRowNumber", row_number);
-                notice.insert_context_field("oldCsvRowNumber", *previous_row);
+                notice.insert_context_field("oldCsvRowNumber", previous_row);
                 notice.field_order = vec![
                     "fieldName1".into(),
                     "fieldName2".into(),
@@ -82,7 +82,7 @@ impl DuplicateStopSequenceValidator {
                 ];
                 notices.push(notice);
             } else {
-                seen_sequences.insert(seq, row_number);
+                first = Some((seq, row_number));
             }
         }
         notices
@@ -122,6 +122,33 @@ mod tests {
         assert_eq!(notices.len(), 1);
         let notice = notices.iter().next().unwrap();
         assert_eq!(notice.code, CODE_DUPLICATE_KEY);
+    }
+
+    #[test]
+    fn all_duplicates_refer_to_the_first_csv_row() {
+        let mut feed = GtfsFeed::default();
+        let trip_id = feed.pool.intern("T1");
+        feed.stop_times.rows = [7, 1, 7, 7]
+            .map(|stop_sequence| StopTime {
+                trip_id,
+                stop_sequence,
+                ..Default::default()
+            })
+            .into();
+        feed.stop_times.row_numbers = vec![3, 5, 8, 10];
+        feed.rebuild_stop_times_index();
+        let mut notices = NoticeContainer::new();
+        DuplicateStopSequenceValidator.validate(&feed, &mut notices);
+        let rows: Vec<_> = notices
+            .iter()
+            .map(|n| {
+                (
+                    n.context["oldCsvRowNumber"].as_u64().unwrap(),
+                    n.context["newCsvRowNumber"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(rows, [(3, 8), (3, 10)]);
     }
 
     #[test]
