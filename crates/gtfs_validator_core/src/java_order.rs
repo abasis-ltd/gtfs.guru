@@ -100,6 +100,75 @@ mod tests {
         assert_eq!(java_bucket_mask(25), 63);
     }
 
+    /// Reference model: insert keys one at a time and redistribute every bin
+    /// on each resize, as `java.util.HashMap` does.
+    fn replay_resizes<T: Copy>(keys: &[T], hash: impl Fn(&T) -> i32) -> Vec<T> {
+        let mut capacity = 16usize;
+        let mut buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
+        for (size, key) in keys.iter().enumerate() {
+            buckets[java_spread_hash(hash(key)) as usize & (capacity - 1)].push(*key);
+            if size + 1 > capacity * 3 / 4 {
+                capacity *= 2;
+                let mut grown: Vec<Vec<T>> = vec![Vec::new(); capacity];
+                for entry in buckets.into_iter().flatten() {
+                    grown[java_spread_hash(hash(&entry)) as usize & (capacity - 1)].push(entry);
+                }
+                buckets = grown;
+            }
+        }
+        buckets.into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn single_sort_matches_replayed_resizes() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        // Sizes around each resize threshold, and hashes from fully spread to
+        // three distinct values, so bins collide heavily.
+        let sizes = (0..200).chain([767, 768, 769, 1536, 1537, 6144, 6145, 50_000]);
+        for len in sizes {
+            for distinct in [u64::from(u32::MAX), 1 << 20, 4096, 64, 3] {
+                let keys: Vec<(usize, i32)> = (0..len)
+                    .map(|i| (i, (next() % distinct) as u32 as i32))
+                    .collect();
+                assert_eq!(
+                    java_hashmap_iteration_order(&keys, |key| key.1),
+                    replay_resizes(&keys, |key| key.1),
+                    "len={len} distinct={distinct}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn trip_groups_match_replayed_resizes_by_first_row() {
+        let pool = crate::StringPool::new();
+        // 24 576 trips fill a 32 768-bucket table exactly to its resize threshold.
+        let ids: Vec<_> = (0..24_576)
+            .map(|i| pool.intern(&format!("trip_{}_{i}", (i * 7919) % 997)))
+            .collect();
+        // Row indices deliberately out of order inside each trip.
+        let rows: Vec<Vec<usize>> = (0..ids.len())
+            .map(|i| vec![3 * i + 2, 3 * i, 3 * i + 1])
+            .collect();
+        let in_file_order: Vec<_> = ids
+            .iter()
+            .copied()
+            .zip(rows.iter().map(Vec::as_slice))
+            .collect();
+        let mut groups: Vec<_> = in_file_order.iter().rev().copied().collect();
+        sort_trip_groups(&mut groups, &pool);
+        let expected = replay_resizes(&in_file_order, |(id, _)| {
+            java_string_hash(&pool.resolve(*id))
+        });
+        assert_eq!(groups, expected);
+    }
+
     #[test]
     fn tied_trips_use_first_file_row_even_when_sequences_are_unsorted() {
         let pool = crate::StringPool::new();

@@ -139,6 +139,11 @@ pub struct GtfsFeed {
     pub pathways: Option<CsvTable<Pathway>>,
     pub translations: Option<CsvTable<Translation>>,
     pub licenses: Option<CsvTable<License>>,
+    /// Row indices into `stop_times.rows` for each `trip_id`, stably sorted
+    /// by `stop_sequence` so rows with equal sequences keep their file order.
+    /// Validators rely on that order (duplicate `stop_sequence` detection
+    /// compares neighbours). Build it with `rebuild_stop_times_index()`
+    /// rather than filling it by hand.
     pub stop_times_by_trip: HashMap<gtfs_guru_model::StringId, Vec<usize>>,
     pub pool: crate::StringPool,
     pub table_statuses: HashMap<&'static str, TableStatus>,
