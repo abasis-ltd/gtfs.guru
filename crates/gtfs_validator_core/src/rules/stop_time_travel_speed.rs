@@ -1,8 +1,8 @@
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use crate::java_order::{java_hashmap_iteration_order, java_long_hash, java_string_hash};
+use crate::java_order::{java_hashmap_iteration_order, java_long_hash};
 use crate::{
     feed::STOPS_FILE, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
@@ -62,21 +62,10 @@ impl Validator for StopTimeTravelSpeedValidator {
             trips_by_id,
         };
 
-        let trip_ids_insertion_order = trip_ids_in_stop_time_order(feed);
-        let trip_ids_java_order =
-            java_hashmap_iteration_order(&trip_ids_insertion_order, |trip_id| {
-                java_string_hash(feed.pool.resolve(*trip_id).as_str())
-            });
-
         let mut trips_by_pattern: HashMap<u64, Vec<gtfs_guru_model::StringId>> = HashMap::new();
         let mut pattern_insertion_order: Vec<u64> = Vec::new();
-        let mut seen_patterns = HashSet::new();
         let mut string_hashes: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        for trip_id in trip_ids_java_order {
-            let indices = match feed.stop_times_by_trip.get(&trip_id) {
-                Some(indices) => indices,
-                None => continue,
-            };
+        for (trip_id, indices) in feed.stop_times_by_trip_java_order() {
             let (_, trip) = match context.trips_by_id.get(&trip_id) {
                 Some(t) => *t,
                 None => continue,
@@ -86,24 +75,26 @@ impl Validator for StopTimeTravelSpeedValidator {
                 continue;
             }
             let fingerprint = Self::trip_fingerprint(trip, indices, feed, &mut string_hashes);
-            if seen_patterns.insert(fingerprint) {
+            let group = trips_by_pattern.entry(fingerprint).or_default();
+            if group.is_empty() {
                 pattern_insertion_order.push(fingerprint);
             }
-            trips_by_pattern
-                .entry(fingerprint)
-                .or_default()
-                .push(trip_id);
+            group.push(trip_id);
         }
+        drop(string_hashes);
 
         let pattern_order = java_hashmap_iteration_order(&pattern_insertion_order, |fingerprint| {
             java_long_hash(*fingerprint)
         });
-        let mut pattern_groups = Vec::new();
+        let mut pattern_groups = Vec::with_capacity(pattern_order.len());
         for fingerprint in pattern_order {
-            if let Some(trip_ids) = trips_by_pattern.get(&fingerprint) {
-                pattern_groups.push(trip_ids.clone());
+            if let Some(trip_ids) = trips_by_pattern.remove(&fingerprint) {
+                pattern_groups.push(trip_ids);
             }
         }
+
+        drop(trips_by_pattern);
+        drop(pattern_insertion_order);
 
         #[cfg(feature = "parallel")]
         {
@@ -116,6 +107,8 @@ impl Validator for StopTimeTravelSpeedValidator {
                         let _guards = ctx.apply();
                         Self::check_pattern_group(feed, trip_ids, &context)
                     })
+                    // Retain counts even when the sample cap is zero.
+                    .filter(|result| result.total_len() != 0)
                     .collect()
             };
 
@@ -515,21 +508,6 @@ fn stop_by_id<'a>(
         return None;
     }
     Some(stop)
-}
-
-fn trip_ids_in_stop_time_order(feed: &GtfsFeed) -> Vec<gtfs_guru_model::StringId> {
-    let mut seen = HashSet::new();
-    let mut ordered = Vec::new();
-    for stop_time in &feed.stop_times.rows {
-        let trip_id = stop_time.trip_id;
-        if trip_id.0 == 0 {
-            continue;
-        }
-        if seen.insert(trip_id) {
-            ordered.push(trip_id);
-        }
-    }
-    ordered
 }
 
 fn stop_has_invalid_coords(stop: &gtfs_guru_model::Stop) -> bool {

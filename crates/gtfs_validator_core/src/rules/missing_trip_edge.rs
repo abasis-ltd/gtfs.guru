@@ -25,6 +25,8 @@ impl Validator for MissingTripEdgeValidator {
                         let _guards = ctx.apply();
                         Self::check_trip(feed, *trip_id, stop_time_indices)
                     })
+                    // Retain counts even when the sample cap is zero.
+                    .filter(|result| result.total_len() != 0)
                     .collect()
             };
 
