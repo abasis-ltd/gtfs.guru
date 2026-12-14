@@ -47,6 +47,8 @@ impl Validator for StopTimeIncreasingDistanceValidator {
 
                         check_trip(*trip_id, stop_time_indices, feed)
                     })
+                    // Retain counts even when the sample cap is zero.
+                    .filter(|result| result.total_len() != 0)
                     .collect()
             };
 

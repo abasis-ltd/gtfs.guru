@@ -107,6 +107,8 @@ impl Validator for StopTimeTravelSpeedValidator {
                         let _guards = ctx.apply();
                         Self::check_pattern_group(feed, trip_ids, &context)
                     })
+                    // Retain counts even when the sample cap is zero.
+                    .filter(|result| result.total_len() != 0)
                     .collect()
             };
 
