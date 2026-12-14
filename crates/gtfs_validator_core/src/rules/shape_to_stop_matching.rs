@@ -37,14 +37,6 @@ impl Validator for ShapeToStopMatchingValidator {
             return;
         }
 
-        let mut stop_time_rows: HashMap<usize, u64> = HashMap::new();
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            stop_time_rows.insert(
-                stop_time as *const _ as usize,
-                feed.stop_times.row_number(index),
-            );
-        }
-
         let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
             HashMap::new();
         for stop in &feed.stops.rows {
@@ -137,12 +129,7 @@ impl Validator for ShapeToStopMatchingValidator {
                             Some(indices) if !indices.is_empty() => indices,
                             _ => continue,
                         };
-                        let stop_times: Vec<&gtfs_guru_model::StopTime> = stop_time_indices
-                            .iter()
-                            .map(|&i| &feed.stop_times.rows[i])
-                            .collect();
-                        let stop_times = stop_times.as_slice();
-                        if !processed_trip_hashes.insert(trip_hash(stop_times)) {
+                        if !processed_trip_hashes.insert(trip_hash(stop_time_indices, feed)) {
                             continue;
                         }
                         let route_id = trip.route_id;
@@ -155,8 +142,12 @@ impl Validator for ShapeToStopMatchingValidator {
                         };
 
                         let station_size = StopPoints::route_type_to_station_size(route.route_type);
-                        let stop_points =
-                            StopPoints::from_stop_times(stop_times, &stops_by_id, station_size);
+                        let stop_points = StopPoints::from_stop_times(
+                            stop_time_indices,
+                            feed,
+                            &stops_by_id,
+                            station_size,
+                        );
                         let geo_result =
                             matcher.match_using_geo_distance(&stop_points, &shape_points);
                         let trip_row_number = trip_rows.get(&trip_id).copied().unwrap_or(2);
@@ -169,7 +160,6 @@ impl Validator for ShapeToStopMatchingValidator {
                             &geo_result.problems,
                             MatchingDistance::Geo,
                             &mut reported_stop_ids,
-                            &stop_time_rows,
                             &shape_points,
                             &mut local_notices,
                             feed,
@@ -186,7 +176,6 @@ impl Validator for ShapeToStopMatchingValidator {
                                 &user_result.problems,
                                 MatchingDistance::User,
                                 &mut reported_stop_ids,
-                                &stop_time_rows,
                                 &shape_points,
                                 &mut local_notices,
                                 feed,
@@ -229,12 +218,7 @@ impl Validator for ShapeToStopMatchingValidator {
                         Some(indices) if !indices.is_empty() => indices,
                         _ => continue,
                     };
-                    let stop_times: Vec<&gtfs_guru_model::StopTime> = stop_time_indices
-                        .iter()
-                        .map(|&i| &feed.stop_times.rows[i])
-                        .collect();
-                    let stop_times = stop_times.as_slice();
-                    if !processed_trip_hashes.insert(trip_hash(stop_times)) {
+                    if !processed_trip_hashes.insert(trip_hash(stop_time_indices, feed)) {
                         continue;
                     }
                     let route_id = trip.route_id;
@@ -247,8 +231,12 @@ impl Validator for ShapeToStopMatchingValidator {
                     };
 
                     let station_size = StopPoints::route_type_to_station_size(route.route_type);
-                    let stop_points =
-                        StopPoints::from_stop_times(stop_times, &stops_by_id, station_size);
+                    let stop_points = StopPoints::from_stop_times(
+                        stop_time_indices,
+                        feed,
+                        &stops_by_id,
+                        station_size,
+                    );
                     let geo_result = matcher.match_using_geo_distance(&stop_points, &shape_points);
                     let trip_row_number = trip_rows.get(&trip_id).copied().unwrap_or(2);
                     let shape_id = trip.shape_id.unwrap_or(StringId(0));
@@ -260,7 +248,6 @@ impl Validator for ShapeToStopMatchingValidator {
                         &geo_result.problems,
                         MatchingDistance::Geo,
                         &mut reported_stop_ids,
-                        &stop_time_rows,
                         &shape_points,
                         notices,
                         feed,
@@ -277,7 +264,6 @@ impl Validator for ShapeToStopMatchingValidator {
                             &user_result.problems,
                             MatchingDistance::User,
                             &mut reported_stop_ids,
-                            &stop_time_rows,
                             &shape_points,
                             notices,
                             feed,
@@ -294,10 +280,9 @@ fn report_problems(
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    problems: &[Problem<'_>],
+    problems: &[Problem],
     matching_distance: MatchingDistance,
     reported_stop_ids: &mut HashSet<StringId>,
-    stop_time_rows: &HashMap<usize, u64>,
     shape_points: &ShapePoints,
     notices: &mut NoticeContainer,
     feed: &GtfsFeed,
@@ -329,7 +314,6 @@ fn report_problems(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
             shape_points,
             feed,
         ));
@@ -337,13 +321,12 @@ fn report_problems(
 }
 
 fn problem_notice(
-    problem: &Problem<'_>,
+    problem: &Problem,
     matching_distance: MatchingDistance,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -355,7 +338,6 @@ fn problem_notice(
                 trip_row_number,
                 shape_id,
                 stops_by_id,
-                stop_time_rows,
                 shape_points,
                 feed,
             ),
@@ -365,7 +347,6 @@ fn problem_notice(
                 trip_row_number,
                 shape_id,
                 stops_by_id,
-                stop_time_rows,
                 shape_points,
                 feed,
             ),
@@ -376,7 +357,6 @@ fn problem_notice(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
             feed,
         ),
         ProblemType::StopsMatchOutOfOrder => stops_match_out_of_order_notice(
@@ -385,19 +365,17 @@ fn problem_notice(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
             feed,
         ),
     }
 }
 
 fn stop_too_far_from_shape_notice(
-    problem: &Problem<'_>,
+    problem: &Problem,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -413,7 +391,6 @@ fn stop_too_far_from_shape_notice(
         trip_row_number,
         shape_id,
         stops_by_id,
-        stop_time_rows,
         shape_points,
         feed,
     );
@@ -421,12 +398,11 @@ fn stop_too_far_from_shape_notice(
 }
 
 fn stop_too_far_from_shape_user_notice(
-    problem: &Problem<'_>,
+    problem: &Problem,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -442,7 +418,6 @@ fn stop_too_far_from_shape_user_notice(
         trip_row_number,
         shape_id,
         stops_by_id,
-        stop_time_rows,
         shape_points,
         feed,
     );
@@ -450,12 +425,11 @@ fn stop_too_far_from_shape_user_notice(
 }
 
 fn stop_has_too_many_matches_notice(
-    problem: &Problem<'_>,
+    problem: &Problem,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
@@ -467,10 +441,7 @@ fn stop_has_too_many_matches_notice(
     notice.insert_context_field("tripCsvRowNumber", trip_row_number);
     notice.insert_context_field("shapeId", shape_id_value.as_str());
     notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
-    notice.insert_context_field(
-        "stopTimeCsvRowNumber",
-        stop_time_row(stop_time_rows, problem.stop_time),
-    );
+    notice.insert_context_field("stopTimeCsvRowNumber", problem.stop_time.row_number);
     notice.insert_context_field(
         "stopId",
         feed.pool.resolve(problem.stop_time.stop_id).as_str(),
@@ -495,12 +466,11 @@ fn stop_has_too_many_matches_notice(
 }
 
 fn stops_match_out_of_order_notice(
-    problem: &Problem<'_>,
+    problem: &Problem,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
@@ -514,10 +484,7 @@ fn stops_match_out_of_order_notice(
     notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
     let prev_stop_time = problem.prev_stop_time.unwrap_or(problem.stop_time);
     let prev_match = problem.prev_match.as_ref().unwrap_or(&problem.match_result);
-    notice.insert_context_field(
-        "stopTimeCsvRowNumber1",
-        stop_time_row(stop_time_rows, problem.stop_time),
-    );
+    notice.insert_context_field("stopTimeCsvRowNumber1", problem.stop_time.row_number);
     notice.insert_context_field(
         "stopId1",
         feed.pool.resolve(problem.stop_time.stop_id).as_str(),
@@ -527,10 +494,7 @@ fn stops_match_out_of_order_notice(
         stop_name_by_id(stops_by_id, problem.stop_time.stop_id),
     );
     notice.insert_context_field("match1", lat_lng_array(problem.match_result.location));
-    notice.insert_context_field(
-        "stopTimeCsvRowNumber2",
-        stop_time_row(stop_time_rows, prev_stop_time),
-    );
+    notice.insert_context_field("stopTimeCsvRowNumber2", prev_stop_time.row_number);
     notice.insert_context_field(
         "stopId2",
         feed.pool.resolve(prev_stop_time.stop_id).as_str(),
@@ -558,12 +522,11 @@ fn stops_match_out_of_order_notice(
 
 fn populate_stop_too_far_notice(
     notice: &mut ValidationNotice,
-    problem: &Problem<'_>,
+    problem: &Problem,
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
     stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) {
@@ -571,10 +534,7 @@ fn populate_stop_too_far_notice(
     notice.insert_context_field("tripCsvRowNumber", trip_row_number);
     notice.insert_context_field("shapeId", shape_id_value.as_str());
     notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
-    notice.insert_context_field(
-        "stopTimeCsvRowNumber",
-        stop_time_row(stop_time_rows, problem.stop_time),
-    );
+    notice.insert_context_field("stopTimeCsvRowNumber", problem.stop_time.row_number);
     notice.insert_context_field(
         "stopId",
         feed.pool.resolve(problem.stop_time.stop_id).as_str(),
@@ -680,20 +640,11 @@ fn extract_shape_path_segment(shape_points: &ShapePoints, match_index: usize) ->
         .collect()
 }
 
-fn stop_time_row(
-    stop_time_rows: &HashMap<usize, u64>,
-    stop_time: &gtfs_guru_model::StopTime,
-) -> u64 {
-    stop_time_rows
-        .get(&(stop_time as *const _ as usize))
-        .copied()
-        .unwrap_or(2)
-}
-
-fn trip_hash(stop_times: &[&gtfs_guru_model::StopTime]) -> u64 {
+fn trip_hash(indices: &[usize], feed: &GtfsFeed) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    stop_times.len().hash(&mut hasher);
-    for stop_time in stop_times {
+    indices.len().hash(&mut hasher);
+    for &index in indices {
+        let stop_time = &feed.stop_times.rows[index];
         stop_time.stop_id.hash(&mut hasher);
         let distance = stop_time.shape_dist_traveled.unwrap_or(0.0);
         distance.to_bits().hash(&mut hasher);
@@ -756,11 +707,11 @@ impl Default for StopToShapeMatcher {
 }
 
 impl StopToShapeMatcher {
-    fn match_using_user_distance<'a>(
+    fn match_using_user_distance(
         &self,
-        stop_points: &StopPoints<'a>,
+        stop_points: &StopPoints,
         shape_points: &ShapePoints,
-    ) -> MatchResult<'a> {
+    ) -> MatchResult {
         let mut matches = Vec::new();
         let mut problems = Vec::new();
         if stop_points.is_empty() || shape_points.is_empty() {
@@ -805,11 +756,11 @@ impl StopToShapeMatcher {
         MatchResult { matches, problems }
     }
 
-    fn match_using_geo_distance<'a>(
+    fn match_using_geo_distance(
         &self,
-        stop_points: &StopPoints<'a>,
+        stop_points: &StopPoints,
         shape_points: &ShapePoints,
-    ) -> MatchResult<'a> {
+    ) -> MatchResult {
         let mut matches = Vec::new();
         let mut problems = Vec::new();
         if stop_points.is_empty() || shape_points.is_empty() {
@@ -835,11 +786,11 @@ impl StopToShapeMatcher {
         MatchResult { matches, problems }
     }
 
-    fn compute_potential_matches_using_geo_distance<'a>(
+    fn compute_potential_matches_using_geo_distance(
         &self,
         shape_points: &ShapePoints,
-        stop_point: &StopPoint<'a>,
-        problems: &mut Vec<Problem<'a>>,
+        stop_point: &StopPoint,
+        problems: &mut Vec<Problem>,
     ) -> Vec<StopToShapeMatch> {
         let max_distance = self.settings.max_distance_from_stop_to_shape_meters
             * if stop_point.is_large_station {
@@ -875,11 +826,11 @@ impl StopToShapeMatcher {
         matches_for_stop
     }
 
-    fn is_valid_stops_to_shape_match_from_user_distance<'a>(
+    fn is_valid_stops_to_shape_match_from_user_distance(
         &self,
-        stop_points: &StopPoints<'a>,
+        stop_points: &StopPoints,
         matches: &[StopToShapeMatch],
-        problems: &mut Vec<Problem<'a>>,
+        problems: &mut Vec<Problem>,
     ) -> bool {
         let mut valid = true;
         for (idx, match_result) in matches.iter().enumerate() {
@@ -899,9 +850,9 @@ impl StopToShapeMatcher {
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-struct MatchResult<'a> {
+struct MatchResult {
     matches: Vec<StopToShapeMatch>,
-    problems: Vec<Problem<'a>>,
+    problems: Vec<Problem>,
 }
 
 #[derive(Debug, Clone)]
@@ -922,18 +873,20 @@ impl Default for StopToShapeMatcherSettings {
 }
 
 #[derive(Debug, Clone)]
-struct StopPoints<'a> {
-    points: Vec<StopPoint<'a>>,
+struct StopPoints {
+    points: Vec<StopPoint>,
 }
 
-impl<'a> StopPoints<'a> {
+impl StopPoints {
     fn from_stop_times(
-        stop_times: &[&'a gtfs_guru_model::StopTime],
-        stops_by_id: &HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+        indices: &[usize],
+        feed: &GtfsFeed,
+        stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
         station_size: StationSize,
     ) -> Self {
-        let mut points = Vec::with_capacity(stop_times.len());
-        for stop_time in stop_times.iter() {
+        let mut points = Vec::with_capacity(indices.len());
+        for &index in indices {
+            let stop_time = &feed.stop_times.rows[index];
             let stop_id = stop_time.stop_id;
             if stop_id.0 == 0 {
                 continue;
@@ -945,7 +898,10 @@ impl<'a> StopPoints<'a> {
             points.push(StopPoint {
                 location,
                 user_distance: stop_time.shape_dist_traveled.unwrap_or(0.0),
-                stop_time,
+                stop_time: StopTimeRow {
+                    stop_id,
+                    row_number: feed.stop_times.row_number(index),
+                },
                 is_large_station: false,
             });
         }
@@ -988,15 +944,23 @@ enum StationSize {
     Large,
 }
 
+// Carry the original CSV row through matching, even when points are skipped
+// or stop_sequence differs from the order in the file.
+#[derive(Debug, Clone, Copy)]
+struct StopTimeRow {
+    stop_id: StringId,
+    row_number: u64,
+}
+
 #[derive(Debug, Clone)]
-struct StopPoint<'a> {
+struct StopPoint {
     location: LatLng,
     user_distance: f64,
-    stop_time: &'a gtfs_guru_model::StopTime,
+    stop_time: StopTimeRow,
     is_large_station: bool,
 }
 
-impl StopPoint<'_> {
+impl StopPoint {
     fn has_user_distance(&self) -> bool {
         self.user_distance > 0.0
     }
@@ -1425,20 +1389,17 @@ enum ProblemType {
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
-struct Problem<'a> {
+struct Problem {
     problem_type: ProblemType,
-    stop_time: &'a gtfs_guru_model::StopTime,
+    stop_time: StopTimeRow,
     match_result: StopToShapeMatch,
     match_count: usize,
-    prev_stop_time: Option<&'a gtfs_guru_model::StopTime>,
+    prev_stop_time: Option<StopTimeRow>,
     prev_match: Option<StopToShapeMatch>,
 }
 
-impl<'a> Problem<'a> {
-    fn stop_too_far_from_shape(
-        stop_time: &'a gtfs_guru_model::StopTime,
-        match_result: StopToShapeMatch,
-    ) -> Self {
+impl Problem {
+    fn stop_too_far_from_shape(stop_time: StopTimeRow, match_result: StopToShapeMatch) -> Self {
         Self {
             problem_type: ProblemType::StopTooFarFromShape,
             stop_time,
@@ -1450,7 +1411,7 @@ impl<'a> Problem<'a> {
     }
 
     fn stop_has_too_many_matches(
-        stop_time: &'a gtfs_guru_model::StopTime,
+        stop_time: StopTimeRow,
         match_result: StopToShapeMatch,
         match_count: usize,
     ) -> Self {
@@ -1465,9 +1426,9 @@ impl<'a> Problem<'a> {
     }
 
     fn stop_match_out_of_order(
-        stop_time: &'a gtfs_guru_model::StopTime,
+        stop_time: StopTimeRow,
         match_result: StopToShapeMatch,
-        prev_stop_time: &'a gtfs_guru_model::StopTime,
+        prev_stop_time: StopTimeRow,
         prev_match: StopToShapeMatch,
     ) -> Self {
         Self {
@@ -1481,10 +1442,10 @@ impl<'a> Problem<'a> {
     }
 }
 
-fn find_best_matches<'a>(
-    stop_points: &StopPoints<'a>,
+fn find_best_matches(
+    stop_points: &StopPoints,
     potential_matches: &[Vec<StopToShapeMatch>],
-    problems: &mut Vec<Problem<'a>>,
+    problems: &mut Vec<Problem>,
 ) -> Vec<StopToShapeMatch> {
     let mut assignments = vec![Assignment::new()];
     let mut matches = Vec::new();
@@ -1523,12 +1484,12 @@ fn find_best_matches<'a>(
     matches
 }
 
-fn construct_out_of_order_error<'a>(
-    stop_points: &StopPoints<'a>,
+fn construct_out_of_order_error(
+    stop_points: &StopPoints,
     potential_matches: &[Vec<StopToShapeMatch>],
     index: usize,
     prev_assignments: &[Assignment],
-) -> Problem<'a> {
+) -> Problem {
     let match_result = potential_matches[index]
         .iter()
         .cloned()
@@ -2126,7 +2087,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
-            row_numbers: vec![2, 3],
+            row_numbers: vec![7, 42],
         };
         feed.rebuild_stop_times_index();
 
@@ -2137,6 +2098,7 @@ mod tests {
             .iter()
             .find(|notice| notice.code == CODE_STOP_TOO_FAR_FROM_SHAPE)
             .expect("stop-too-far notice");
+        assert_eq!(notice.context["stopTimeCsvRowNumber"], 42);
         match notice.geometry.as_ref().expect("notice geometry") {
             NoticeGeometry::PointAndLine {
                 point,
@@ -2361,9 +2323,8 @@ mod tests {
         let notice = notices
             .iter()
             .find(|n| n.code == CODE_STOPS_MATCH_OUT_OF_ORDER);
-        assert!(
-            notice.is_some(),
-            "Expected stops_match_shape_out_of_order notice"
-        );
+        let notice = notice.expect("Expected stops_match_shape_out_of_order notice");
+        assert_eq!(notice.context["stopTimeCsvRowNumber1"], 3);
+        assert_eq!(notice.context["stopTimeCsvRowNumber2"], 2);
     }
 }
