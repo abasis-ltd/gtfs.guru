@@ -358,6 +358,7 @@ where
     // Capture the validation context so each worker can re-apply it.
     let ctx = crate::validation_context::ValidationContextState::capture();
 
+    let record_count = raw_records.len();
     let processed = deserialize_validate_records::<T, _>(
         raw_records,
         &headers_record,
@@ -367,8 +368,8 @@ where
         &ctx,
     );
 
-    let mut rows = Vec::with_capacity(processed.len());
-    let mut row_numbers = Vec::with_capacity(processed.len());
+    let mut rows = Vec::with_capacity(record_count);
+    let mut row_numbers = Vec::with_capacity(record_count);
     let mut errors = scan_errors;
     let mut all_notices = Vec::new();
 
@@ -414,7 +415,7 @@ pub(crate) fn deserialize_validate_records<T, V>(
     validator: &V,
     pool: &crate::StringPool,
     ctx: &crate::validation_context::ValidationContextState,
-) -> Vec<(u64, Result<T, CsvParseError>, Vec<ValidationNotice>)>
+) -> impl Iterator<Item = (u64, Result<T, CsvParseError>, Vec<ValidationNotice>)>
 where
     T: DeserializeOwned + Send,
     V: Fn(&csv::StringRecord, u64) -> Vec<ValidationNotice> + Sync,
@@ -474,11 +475,9 @@ where
         })
         .collect();
 
-    let mut flat = Vec::with_capacity(nested.iter().map(Vec::len).sum());
-    for chunk in nested {
-        flat.extend(chunk);
-    }
-    flat
+    // Consume ordered chunks directly, without copying every parsed row
+    // into an intermediate buffer before it reaches the final table.
+    nested.into_iter().flatten()
 }
 
 /// Validate (untrimmed) and deserialize (trimmed) a single record.
