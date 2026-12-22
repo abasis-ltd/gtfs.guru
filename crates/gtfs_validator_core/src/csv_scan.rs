@@ -9,8 +9,9 @@
 //!   runs with `UnescapedQuoteHandling.RAISE_ERROR`, so a quote inside a
 //!   quoted value that is neither doubled nor followed (after optional
 //!   whitespace) by a delimiter or line end stops parsing. The table is then
-//!   unparsable: Java keeps the notices of the rows read before the failure
-//!   and drops every entity.
+//!   unparsable: Java drops every entity and keeps the notices of the rows
+//!   before the failure, bar the last one. univocity reads one record ahead,
+//!   so the exception arrives before that row is looked at.
 //! * **Column count** (`csv_parsing_failed`): headers and records can have
 //!   up to 512 fields. Delimiters inside quoted values do not count.
 //!
@@ -66,7 +67,7 @@ struct ColumnLimit {
 
 /// Incremental scanner; feed bytes in any chunking (BOM already stripped),
 /// then call [`CsvByteScanner::finish`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CsvByteScanner {
     /// Bytes of a leading UTF-8 BOM matched so far; 3 once past the start.
     bom_matched: u8,
@@ -101,6 +102,13 @@ fn is_ws(b: u8) -> bool {
     b <= b' ' && b != b'\n'
 }
 
+/// Characters a UTF-8 byte starts, counted as Java does (UTF-16 units): one
+/// per lead byte, two for a four-byte sequence.
+#[inline]
+fn utf16_units(b: u8) -> u64 {
+    u64::from(b & 0xC0 != 0x80) + u64::from(b >= 0xF0)
+}
+
 impl CsvByteScanner {
     #[inline]
     fn push_field(&mut self, byte: u8) {
@@ -129,16 +137,114 @@ impl CsvByteScanner {
         }
     }
 
+    /// A scanner for bytes that start a line somewhere inside a file, for
+    /// scanning parts of it separately and joining them with
+    /// [`Self::absorb`]. `in_header` when the header row is still to come.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn resume(in_header: bool) -> Self {
+        Self {
+            bom_matched: 3,
+            in_header,
+            ..Self::new()
+        }
+    }
+
+    /// Joins the scan of the bytes that directly follow this one's, made by a
+    /// [`Self::resume`]d scanner. This scan has to end at the start of a line.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn absorb(&mut self, next: Self) {
+        debug_assert_eq!(self.pending_carriage_returns, 0);
+        if self.invalid_line_ending.is_none() {
+            self.invalid_line_ending = next
+                .invalid_line_ending
+                .map(|(line, kind)| (self.current_line + line - 1, kind));
+        }
+        self.current_line += next.current_line - 1;
+        self.pending_carriage_returns = next.pending_carriage_returns;
+        if self.has_failed() {
+            return;
+        }
+        debug_assert!(self.is_at_line_start());
+        self.unescaped_quote = next.unescaped_quote.map(|quote| UnescapedQuote {
+            char_index: self.chars + quote.char_index,
+            line_index: self.newlines + quote.line_index,
+            record: self.record + quote.record,
+            ..quote
+        });
+        self.column_limit = next.column_limit.map(|limit| ColumnLimit {
+            char_index: self.chars + limit.char_index,
+            line_index: self.newlines + limit.line_index,
+            record: self.record + limit.record,
+            ..limit
+        });
+        self.state = next.state;
+        self.chars += next.chars;
+        self.newlines += next.newlines;
+        self.column = next.column;
+        self.record += next.record;
+        self.line_has_content = next.line_has_content;
+        self.field = next.field;
+        if self.in_header {
+            self.in_header = next.in_header;
+            self.headers = next.headers;
+        }
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn has_failed(&self) -> bool {
+        self.state == QuoteState::Failed
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn in_header(&self) -> bool {
+        self.in_header
+    }
+
+    /// Between two lines, outside any quoted value.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn is_at_line_start(&self) -> bool {
+        self.state == QuoteState::FieldStart && self.column == 0 && !self.line_has_content
+    }
+
+    /// Every carriage return so far was part of a CRLF.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn line_endings_are_clean(&self) -> bool {
+        self.invalid_line_ending.is_none() && self.pending_carriage_returns == 0
+    }
+
     pub fn push(&mut self, input: &[u8]) {
         const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
-        for &b in input {
-            if self.bom_matched < 3 {
-                if b == BOM[self.bom_matched as usize] {
-                    self.bom_matched += 1;
-                    continue;
-                }
+        let mut input = input;
+        while self.bom_matched < 3 {
+            let Some((&b, rest)) = input.split_first() else {
+                return;
+            };
+            if b == BOM[self.bom_matched as usize] {
+                self.bom_matched += 1;
+                input = rest;
+            } else {
                 self.bom_matched = 3;
             }
+        }
+        let mut i = 0;
+        while i < input.len() {
+            // Most bytes sit in the middle of a bare value, where only a
+            // delimiter or a line ending can change anything but the counter.
+            if self.state == QuoteState::Unquoted
+                && !self.in_header
+                && self.pending_carriage_returns == 0
+            {
+                let start = i;
+                while i < input.len() && !matches!(input[i], b',' | b'\n' | b'\r') {
+                    self.chars += utf16_units(input[i]);
+                    i += 1;
+                }
+                if i > start {
+                    continue;
+                }
+            }
+            let b = input[i];
+            i += 1;
             self.inspect_line_ending(b);
             if self.state != QuoteState::Failed {
                 self.inspect_quote(b);
@@ -194,11 +300,7 @@ impl CsvByteScanner {
 
     #[inline]
     fn inspect_quote(&mut self, b: u8) {
-        // Count characters as Java does (UTF-16 units): one per UTF-8 lead
-        // byte, two for a four-byte sequence.
-        if b & 0xC0 != 0x80 {
-            self.chars += if b >= 0xF0 { 2 } else { 1 };
-        }
+        self.chars += utf16_units(b);
         match self.state {
             QuoteState::FieldStart => {
                 if b == b'\n' {
@@ -391,16 +493,18 @@ impl ScanReport {
     }
 
     /// Row number (as stored in `CsvTable::row_numbers`) of the first record
-    /// Java never got to parse, if parsing stopped.
-    fn first_unparsed_row(&self) -> Option<u64> {
+    /// Java never got to validate, if parsing stopped: the one before the
+    /// record it failed on, which univocity was still reading ahead of.
+    fn first_unvalidated_row(&self) -> Option<u64> {
         self.unescaped_quote
             .as_ref()
-            .map(|quote| quote.record + 2)
-            .or_else(|| self.column_limit.as_ref().map(|limit| limit.record + 2))
+            .map(|quote| quote.record)
+            .or_else(|| self.column_limit.as_ref().map(|limit| limit.record))
+            .map(|failed_record| failed_record + 1)
     }
 
-    /// Whether a row-level notice survives: Java reports nothing for the
-    /// failing record or anything after it.
+    /// Whether a row-level notice survives: Java reports nothing for the rows
+    /// from [`Self::first_unvalidated_row`] on.
     pub fn keeps(&self, notice: &ValidationNotice) -> bool {
         if self
             .column_limit
@@ -409,14 +513,10 @@ impl ScanReport {
         {
             return false;
         }
-        let Some(first_unparsed) = self.first_unparsed_row() else {
+        let Some(first_unvalidated) = self.first_unvalidated_row() else {
             return true;
         };
-        notice
-            .context
-            .get("csvRowNumber")
-            .and_then(|value| value.as_u64())
-            .map_or(true, |row| row < first_unparsed)
+        notice_row(notice).map_or(true, |row| row < first_unvalidated)
     }
 
     /// Adds the scan's notices and, when parsing failed, drops the entities as
@@ -449,6 +549,17 @@ impl ScanReport {
             notices.push(invalid_line_ending_notice(file_name, row, kind));
         }
     }
+}
+
+/// The CSV row a row-level notice is about. Some rules store it in the notice
+/// itself and some only in its context.
+pub(crate) fn notice_row(notice: &ValidationNotice) -> Option<u64> {
+    notice.row.or_else(|| {
+        notice
+            .context
+            .get("csvRowNumber")
+            .and_then(|value| value.as_u64())
+    })
 }
 
 pub fn invalid_line_ending_notice(
@@ -689,18 +800,23 @@ mod tests {
 
     #[test]
     fn apply_drops_entities_and_later_row_notices() {
-        let report = scan(format!("{HEADER}stop2,\"Main \"Street\"\",1\nstop3,x,1\n").as_bytes());
+        let report =
+            scan(format!("{HEADER}stop2,b,1\nstop3,\"Main \"Street\"\",1\nstop4,x,1\n").as_bytes());
         let mut table = CsvTable::<u32> {
             headers: vec!["stop_id".into()],
-            rows: vec![1, 2, 3],
-            row_numbers: vec![2, 3, 4],
+            rows: vec![1, 2, 3, 4],
+            row_numbers: vec![2, 3, 4, 5],
         };
-        let early = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
-            .with_context_field("csvRowNumber", 2);
-        let failing = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
-            .with_context_field("csvRowNumber", 3);
-        assert!(report.keeps(&early));
-        assert!(!report.keeps(&failing));
+        // Checked against the canonical v9.0.1 jar: it validates every row
+        // before the failing one (row 4 here) except the last.
+        for (row, kept) in [(2, true), (3, false), (4, false), (5, false)] {
+            let in_context = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
+                .with_context_field("csvRowNumber", row);
+            let in_location = ValidationNotice::new("x", NoticeSeverity::Warning, "x")
+                .with_location("stops.txt", "stop_name", row);
+            assert_eq!(report.keeps(&in_context), kept, "row {row}");
+            assert_eq!(report.keeps(&in_location), kept, "row {row}");
+        }
 
         let mut notices = NoticeContainer::new();
         report.apply("stops.txt", &mut table, &mut notices);

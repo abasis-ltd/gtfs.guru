@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use super::in_order::check_in_order;
+use rustc_hash::FxHashMap;
 
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -22,13 +23,8 @@ impl Validator for TripAndShapeDistanceValidator {
         };
 
         // Pre-build index: shape_id -> (max_dist, lat, lon) - O(shapes) instead of O(trips × shapes)
-        // Parallelize shape index building?
-        // It's a reduction. For now, keep sequential or use parallel iterator + reduce.
-        // Given it's a HashMap insert, sequential might be fine or use DashMap if we really want parallel building.
-        // Let's keep it sequential for now as shapes are usually fewer than trips, or just efficient enough.
-        // Actually, let's just keep the index build sequential as it constructs a HashMap.
-        let mut shape_max_dist: HashMap<gtfs_guru_model::StringId, (f64, f64, f64)> =
-            HashMap::new();
+        let mut shape_max_dist: FxHashMap<gtfs_guru_model::StringId, (f64, f64, f64)> =
+            FxHashMap::default();
         for shape in &shapes.rows {
             let shape_id = shape.shape_id;
             if shape_id.0 == 0 {
@@ -41,15 +37,8 @@ impl Validator for TripAndShapeDistanceValidator {
             }
         }
 
-        // We can use feed.stop_times_by_trip which is already built!
-        // Oh wait, `trip_shape_distance` uses `stop_times_by_trip` derived locally in the original code.
-        // But `feed.stop_times_by_trip` exists on `GtfsFeed` and is built in `feed.rs`.
-        // We should use `feed.stop_times_by_trip`!
-        // But we need `stop_times` objects. `feed.stop_times_by_trip` gives us indices `Vec<usize>`.
-        // We can use that.
-
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
+        let mut stops_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
+            FxHashMap::default();
         for stop in &feed.stops.rows {
             let stop_id = stop.stop_id;
             if stop_id.0 == 0 {
@@ -64,36 +53,15 @@ impl Validator for TripAndShapeDistanceValidator {
             stops_by_id,
         };
 
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            // Iterate over trips in parallel
-            let results: Vec<NoticeContainer> = feed
-                .trips
-                .rows
-                .par_iter()
-                .enumerate()
-                .map(|(trip_index, trip)| check_trip(trip_index, trip, feed, &context))
-                .collect();
-
-            for result in results {
-                notices.merge(result);
-            }
-        }
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (trip_index, trip) in feed.trips.rows.iter().enumerate() {
-                let result = check_trip(trip_index, trip, feed, &context);
-                notices.merge(result);
-            }
-        }
+        check_in_order(&feed.trips.rows, notices, |trip_index, trip, notices| {
+            check_trip(trip_index, trip, feed, &context, notices);
+        });
     }
 }
 
 struct ValidationContext<'a> {
-    shape_max_dist: HashMap<gtfs_guru_model::StringId, (f64, f64, f64)>,
-    stops_by_id: HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+    shape_max_dist: FxHashMap<gtfs_guru_model::StringId, (f64, f64, f64)>,
+    stops_by_id: FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
 }
 
 fn check_trip(
@@ -101,20 +69,20 @@ fn check_trip(
     trip: &gtfs_guru_model::Trip,
     feed: &GtfsFeed,
     context: &ValidationContext,
-) -> NoticeContainer {
-    let mut notices = NoticeContainer::new();
+    notices: &mut NoticeContainer,
+) {
     let trip_id = trip.trip_id;
     if trip_id.0 == 0 {
-        return notices;
+        return;
     }
     let Some(shape_id) = trip.shape_id.filter(|id| id.0 != 0) else {
-        return notices;
+        return;
     };
 
     // Use the pre-calculated index from feed
     let stop_time_indices = match feed.stop_times_by_trip.get(&trip_id) {
         Some(indices) if !indices.is_empty() => indices,
-        _ => return notices,
+        _ => return,
     };
 
     // We need the last stop time. Indices are sorted by stop_sequence in feed.rs
@@ -122,21 +90,21 @@ fn check_trip(
     let last_stop_time = &feed.stop_times.rows[last_index];
 
     if last_stop_time.stop_id.0 == 0 {
-        return notices;
+        return;
     }
     let stop = match context.stops_by_id.get(&last_stop_time.stop_id) {
         Some(stop) => *stop,
-        None => return notices,
+        None => return,
     };
     let (Some(stop_lat), Some(stop_lon)) = (stop.stop_lat, stop.stop_lon) else {
-        return notices;
+        return;
     };
 
     let max_stop_time_dist = last_stop_time.shape_dist_traveled.unwrap_or(0.0);
 
     let (max_shape_dist, shape_lat, shape_lon) = match context.shape_max_dist.get(&shape_id) {
         Some(&data) if data.0 > 0.0 => data,
-        _ => return notices,
+        _ => return,
     };
 
     let distance_meters = haversine_meters(shape_lat, shape_lon, stop_lat, stop_lon);
@@ -175,7 +143,6 @@ fn check_trip(
         ];
         notices.push(notice);
     }
-    notices
 }
 
 /// `S2Earth.getDistanceMeters(S2LatLng, S2LatLng)` as the canonical validator

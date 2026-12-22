@@ -1,3 +1,4 @@
+use super::in_order::check_in_order;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_DECREASING_OR_EQUAL_STOP_TIME_DISTANCE: &str = "decreasing_or_equal_stop_time_distance";
@@ -22,46 +23,11 @@ impl Validator for StopTimeIncreasingDistanceValidator {
             return;
         }
 
-        // We can leverage `feed.stop_times_by_trip` but we need `stop_times` objects loaded.
-        // `StopTimes` are loaded.
-        // The original code groups by trip manually:
-        // `let mut by_trip: HashMap<&str, Vec<(u64, &gtfs_guru_model::StopTime)>> = HashMap::new();`
-        // We can skip this manual grouping if we use `feed.stop_times_by_trip`.
-        // However, `feed.stop_times_by_trip` doesn't store row numbers directly (we can compute them).
-        // And it stores indices.
-
-        // Let's use `feed.stop_times_by_trip` which is efficient.
-
         // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
         let trip_groups = feed.stop_times_by_trip_java_order();
-
-        #[cfg(feature = "parallel")]
-        {
-            let results: Vec<NoticeContainer> = {
-                use rayon::prelude::*;
-                let ctx = crate::ValidationContextState::capture();
-                trip_groups
-                    .par_iter()
-                    .map(|(trip_id, stop_time_indices)| {
-                        let _guards = ctx.apply();
-
-                        check_trip(*trip_id, stop_time_indices, feed)
-                    })
-                    .collect()
-            };
-
-            for result in results {
-                notices.merge(result);
-            }
-        }
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (trip_id, indices) in trip_groups {
-                let result = check_trip(trip_id, indices, feed);
-                notices.merge(result);
-            }
-        }
+        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
+            check_trip(*trip_id, indices, feed, notices);
+        });
     }
 }
 
@@ -69,8 +35,8 @@ fn check_trip(
     trip_id: gtfs_guru_model::StringId,
     indices: &[usize],
     feed: &GtfsFeed,
-) -> NoticeContainer {
-    let mut notices = NoticeContainer::new();
+    notices: &mut NoticeContainer,
+) {
     let mut prev: Option<(u64, &gtfs_guru_model::StopTime)> = None;
 
     // Indicies are sorted by stop_sequence
@@ -120,7 +86,6 @@ fn check_trip(
 
         prev = Some((row_number, curr));
     }
-    notices
 }
 
 fn has_stop_id(stop_time: &gtfs_guru_model::StopTime, _feed: &GtfsFeed) -> bool {

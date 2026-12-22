@@ -76,6 +76,17 @@ impl StringPool {
         self.inner.map.get(value).map(|id| *id)
     }
 
+    /// Calls `f` with the string behind `id`, sparing the copy
+    /// [`Self::resolve`] makes. `f` must not use the pool.
+    pub(crate) fn with_resolved<R>(&self, id: StringId, f: impl FnOnce(&str) -> R) -> R {
+        if id.0 != 0 {
+            if let Some(value) = self.inner.resolver.get(&id.0) {
+                return f(value.as_str());
+            }
+        }
+        f("")
+    }
+
     pub fn resolve(&self, id: StringId) -> String {
         if id.0 == 0 {
             return String::new();

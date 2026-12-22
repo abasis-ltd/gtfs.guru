@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::feed::{LOCATION_GROUP_STOPS_FILE, STOPS_FILE, STOP_TIMES_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
@@ -23,9 +23,10 @@ impl Validator for LocationHasStopTimesValidator {
             return;
         }
 
-        let mut stop_ids_in_stop_times: HashSet<gtfs_guru_model::StringId> = HashSet::new();
-        let mut stop_time_row_by_stop_id: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        let mut location_group_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut stop_ids_in_stop_times: FxHashSet<gtfs_guru_model::StringId> = FxHashSet::default();
+        let mut stop_time_row_by_stop_id: FxHashMap<gtfs_guru_model::StringId, u64> =
+            FxHashMap::default();
+        let mut location_group_ids: FxHashSet<gtfs_guru_model::StringId> = FxHashSet::default();
 
         for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
             let row_number = feed.stop_times.row_number(index);
@@ -41,14 +42,14 @@ impl Validator for LocationHasStopTimesValidator {
             }
         }
 
-        let mut stop_ids_in_stop_times_and_groups: HashSet<gtfs_guru_model::StringId> =
+        let mut stop_ids_in_stop_times_and_groups: FxHashSet<gtfs_guru_model::StringId> =
             stop_ids_in_stop_times.iter().copied().collect();
 
         if let Some(location_group_stops) = &feed.location_group_stops {
-            let mut group_to_stops: HashMap<
+            let mut group_to_stops: FxHashMap<
                 gtfs_guru_model::StringId,
                 Vec<gtfs_guru_model::StringId>,
-            > = HashMap::new();
+            > = FxHashMap::default();
             for row in &location_group_stops.rows {
                 let group_id = row.location_group_id;
                 if group_id.0 == 0 {
@@ -75,10 +76,10 @@ impl Validator for LocationHasStopTimesValidator {
             if stop_id.0 == 0 {
                 continue;
             }
-            let stop_id_value = feed.pool.resolve(stop_id);
             let location_type = stop.location_type.unwrap_or(LocationType::StopOrPlatform);
             if location_type == LocationType::StopOrPlatform {
                 if !stop_ids_in_stop_times_and_groups.contains(&stop_id) {
+                    let stop_id_value = feed.pool.resolve(stop_id);
                     let mut notice = ValidationNotice::new(
                         CODE_STOP_WITHOUT_STOP_TIME,
                         NoticeSeverity::Warning,
@@ -93,6 +94,7 @@ impl Validator for LocationHasStopTimesValidator {
                     notices.push(notice);
                 }
             } else if stop_ids_in_stop_times.contains(&stop_id) {
+                let stop_id_value = feed.pool.resolve(stop_id);
                 let mut notice = ValidationNotice::new(
                     CODE_LOCATION_WITH_UNEXPECTED_STOP_TIME,
                     NoticeSeverity::Error,

@@ -28,6 +28,7 @@ mod feed_info;
 mod feed_service_date;
 mod frequencies;
 mod google_rules;
+mod in_order;
 mod lat_lon;
 mod licenses;
 mod location_has_stop_times;

@@ -1,12 +1,12 @@
-use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::java_order::{java_hashmap_iteration_order, java_long_hash, java_string_hash};
+use super::in_order::check_in_order;
+use crate::java_order::{java_hashmap_iteration_order, java_long_hash};
 use crate::{
     feed::STOPS_FILE, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
-use gtfs_guru_model::RouteType;
+use gtfs_guru_model::{RouteType, StringId};
+use rustc_hash::FxHashMap;
 
 const CODE_FAST_TRAVEL_CONSECUTIVE: &str = "fast_travel_between_consecutive_stops";
 const CODE_FAST_TRAVEL_FAR: &str = "fast_travel_between_far_stops";
@@ -26,8 +26,8 @@ impl Validator for StopTimeTravelSpeedValidator {
         if feed.table_has_errors(STOPS_FILE) {
             return;
         }
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
+        let mut stops_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
+            FxHashMap::default();
         for stop in &feed.stops.rows {
             let stop_id = stop.stop_id;
             if stop_id.0 == 0 {
@@ -36,8 +36,8 @@ impl Validator for StopTimeTravelSpeedValidator {
             stops_by_id.insert(stop_id, stop);
         }
 
-        let mut routes_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Route> =
-            HashMap::new();
+        let mut routes_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Route> =
+            FxHashMap::default();
         for route in &feed.routes.rows {
             let route_id = route.route_id;
             if route_id.0 == 0 {
@@ -47,8 +47,8 @@ impl Validator for StopTimeTravelSpeedValidator {
         }
 
         // Build trips_by_id for fast lookup
-        let mut trips_by_id: HashMap<gtfs_guru_model::StringId, (usize, &gtfs_guru_model::Trip)> =
-            HashMap::new();
+        let mut trips_by_id: FxHashMap<gtfs_guru_model::StringId, (usize, &gtfs_guru_model::Trip)> =
+            FxHashMap::default();
         for (trip_index, trip) in feed.trips.rows.iter().enumerate() {
             let trip_id = trip.trip_id;
             if trip_id.0 != 0 {
@@ -62,82 +62,87 @@ impl Validator for StopTimeTravelSpeedValidator {
             trips_by_id,
         };
 
-        let trip_ids_insertion_order = trip_ids_in_stop_time_order(feed);
-        let trip_ids_java_order =
-            java_hashmap_iteration_order(&trip_ids_insertion_order, |trip_id| {
-                java_string_hash(feed.pool.resolve(*trip_id).as_str())
-            });
-
-        let mut trips_by_pattern: HashMap<u64, Vec<gtfs_guru_model::StringId>> = HashMap::new();
-        let mut pattern_insertion_order: Vec<u64> = Vec::new();
-        let mut seen_patterns = HashSet::new();
-        let mut string_hashes: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        for trip_id in trip_ids_java_order {
-            let indices = match feed.stop_times_by_trip.get(&trip_id) {
-                Some(indices) => indices,
-                None => continue,
-            };
-            let (_, trip) = match context.trips_by_id.get(&trip_id) {
-                Some(t) => *t,
-                None => continue,
-            };
+        // Trips are grouped in the order `byTripIdAsMap()` iterates them.
+        let trip_groups = feed.stop_times_by_trip_java_order();
+        let string_hashes = StringHashes::new(feed);
+        let fingerprint = |(trip_id, indices): &(StringId, &[usize])| {
+            let (_, trip) = context.trips_by_id.get(trip_id)?;
             let route_id = trip.route_id;
             if route_id.0 == 0 || !context.routes_by_id.contains_key(&route_id) {
-                continue;
+                return None;
             }
-            let fingerprint = Self::trip_fingerprint(trip, indices, feed, &mut string_hashes);
-            if seen_patterns.insert(fingerprint) {
-                pattern_insertion_order.push(fingerprint);
-            }
-            trips_by_pattern
-                .entry(fingerprint)
-                .or_default()
-                .push(trip_id);
-        }
+            let fingerprint = Self::trip_fingerprint(trip, indices, feed, &string_hashes);
+            Some((fingerprint, *trip_id))
+        };
+        #[cfg(feature = "parallel")]
+        let fingerprints: Vec<(u64, StringId)> = {
+            use rayon::prelude::*;
+            trip_groups.par_iter().filter_map(fingerprint).collect()
+        };
+        #[cfg(not(feature = "parallel"))]
+        let fingerprints: Vec<(u64, StringId)> =
+            trip_groups.iter().filter_map(fingerprint).collect();
 
-        let pattern_order = java_hashmap_iteration_order(&pattern_insertion_order, |fingerprint| {
+        // Patterns in first-appearance order, each with its trips.
+        let mut patterns: Vec<(u64, Vec<StringId>)> = Vec::new();
+        let mut pattern_index: FxHashMap<u64, usize> = FxHashMap::default();
+        for (fingerprint, trip_id) in fingerprints {
+            let index = *pattern_index.entry(fingerprint).or_insert(patterns.len());
+            if index == patterns.len() {
+                patterns.push((fingerprint, Vec::new()));
+            }
+            patterns[index].1.push(trip_id);
+        }
+        let pattern_ids: Vec<(u64, usize)> = patterns
+            .iter()
+            .enumerate()
+            .map(|(index, (fingerprint, _))| (*fingerprint, index))
+            .collect();
+        let pattern_order = java_hashmap_iteration_order(&pattern_ids, |(fingerprint, _)| {
             java_long_hash(*fingerprint)
         });
-        let mut pattern_groups = Vec::new();
-        for fingerprint in pattern_order {
-            if let Some(trip_ids) = trips_by_pattern.get(&fingerprint) {
-                pattern_groups.push(trip_ids.clone());
-            }
-        }
 
-        #[cfg(feature = "parallel")]
-        {
-            let results: Vec<NoticeContainer> = {
-                use rayon::prelude::*;
-                let ctx = crate::ValidationContextState::capture();
-                pattern_groups
-                    .par_iter()
-                    .map(|trip_ids| {
-                        let _guards = ctx.apply();
-                        Self::check_pattern_group(feed, trip_ids, &context)
-                    })
-                    .collect()
-            };
+        check_in_order(&pattern_order, notices, |_, (_, index), notices| {
+            Self::check_pattern_group(feed, &patterns[*index].1, &context, notices);
+        });
+    }
+}
 
-            for result in results {
-                notices.merge(result);
-            }
-        }
+/// Hashes of the strings behind the ids fingerprints are made of. `StringId`
+/// values are assigned by racing parallel CSV workers and differ between runs,
+/// so fingerprints must hash the resolved strings instead: the pattern
+/// iteration order (and thus the capped notice sample) depends on them.
+struct StringHashes(FxHashMap<StringId, u64>);
 
-        #[cfg(not(feature = "parallel"))]
-        {
-            for trip_ids in &pattern_groups {
-                let result = Self::check_pattern_group(feed, trip_ids, &context);
-                notices.merge(result);
-            }
-        }
+impl StringHashes {
+    fn new(feed: &GtfsFeed) -> Self {
+        let stops = feed.stops.rows.iter().map(|stop| stop.stop_id);
+        let routes = feed.routes.rows.iter().map(|route| route.route_id);
+        Self(
+            stops
+                .chain(routes)
+                .map(|id| (id, Self::compute(id, feed)))
+                .collect(),
+        )
+    }
+
+    fn compute(id: StringId, feed: &GtfsFeed) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        feed.pool.with_resolved(id, |value| value.hash(&mut hasher));
+        hasher.finish()
+    }
+
+    /// Ids of stops that do not exist are not in the table.
+    fn get(&self, id: StringId, feed: &GtfsFeed) -> u64 {
+        let known = self.0.get(&id).copied();
+        known.unwrap_or_else(|| Self::compute(id, feed))
     }
 }
 
 struct ValidationContext<'a> {
-    stops_by_id: HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
-    routes_by_id: HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Route>,
-    trips_by_id: HashMap<gtfs_guru_model::StringId, (usize, &'a gtfs_guru_model::Trip)>,
+    stops_by_id: FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+    routes_by_id: FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Route>,
+    trips_by_id: FxHashMap<gtfs_guru_model::StringId, (usize, &'a gtfs_guru_model::Trip)>,
 }
 
 impl StopTimeTravelSpeedValidator {
@@ -145,31 +150,31 @@ impl StopTimeTravelSpeedValidator {
         feed: &GtfsFeed,
         trip_ids: &[gtfs_guru_model::StringId],
         context: &ValidationContext,
-    ) -> NoticeContainer {
-        let mut notices = NoticeContainer::new();
+        notices: &mut NoticeContainer,
+    ) {
         let Some(first_trip_id) = trip_ids.first().copied() else {
-            return notices;
+            return;
         };
         let (_, first_trip) = match context.trips_by_id.get(&first_trip_id) {
             Some(t) => *t,
-            None => return notices,
+            None => return,
         };
         let first_route_id = first_trip.route_id;
         if first_route_id.0 == 0 {
-            return notices;
+            return;
         }
         let route = match context.routes_by_id.get(&first_route_id) {
             Some(route) => *route,
-            None => return notices,
+            None => return,
         };
         let max_speed_kph = max_speed_kph(route.route_type);
 
         let first_indices = match feed.stop_times_by_trip.get(&first_trip_id) {
             Some(indices) => indices,
-            None => return notices,
+            None => return,
         };
         if first_indices.len() <= 1 {
-            return notices;
+            return;
         }
         let distances_km = Self::distances_for_pattern(first_indices, feed, context);
 
@@ -181,7 +186,7 @@ impl StopTimeTravelSpeedValidator {
         let violations = collect_violations(&stop_times, &distances_km, max_speed_kph);
 
         if violations.is_empty() {
-            return notices;
+            return;
         }
 
         for trip_id in trip_ids {
@@ -248,38 +253,20 @@ impl StopTimeTravelSpeedValidator {
                 notices.push(notice);
             }
         }
-        notices
-    }
-
-    /// Hash of the interned string behind `id`, cached per id. `StringId`
-    /// values are assigned by racing parallel CSV workers and differ between
-    /// runs, so fingerprints must hash the resolved strings instead — the
-    /// pattern iteration order (and thus the capped notice sample) depends on
-    /// these fingerprints.
-    fn string_id_hash(
-        id: gtfs_guru_model::StringId,
-        feed: &GtfsFeed,
-        cache: &mut HashMap<gtfs_guru_model::StringId, u64>,
-    ) -> u64 {
-        *cache.entry(id).or_insert_with(|| {
-            let mut hasher = DefaultHasher::new();
-            feed.pool.resolve(id).hash(&mut hasher);
-            hasher.finish()
-        })
     }
 
     fn trip_fingerprint(
         trip: &gtfs_guru_model::Trip,
         indices: &[usize],
         feed: &GtfsFeed,
-        string_hashes: &mut HashMap<gtfs_guru_model::StringId, u64>,
+        string_hashes: &StringHashes,
     ) -> u64 {
         let mut hasher = DefaultHasher::new();
-        Self::string_id_hash(trip.route_id, feed, string_hashes).hash(&mut hasher);
+        string_hashes.get(trip.route_id, feed).hash(&mut hasher);
         indices.len().hash(&mut hasher);
         for &index in indices {
             let stop_time = &feed.stop_times.rows[index];
-            Self::string_id_hash(stop_time.stop_id, feed, string_hashes).hash(&mut hasher);
+            string_hashes.get(stop_time.stop_id, feed).hash(&mut hasher);
             stop_time
                 .arrival_time
                 .map(|time| time.total_seconds())
@@ -481,7 +468,7 @@ fn populate_travel_speed_notice(
 
 fn stop_coords(
     stop_time: &gtfs_guru_model::StopTime,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
 ) -> Option<(f64, f64)> {
     let mut current_id = stop_time.stop_id;
     if current_id.0 == 0 {
@@ -504,7 +491,7 @@ fn stop_coords(
 }
 
 fn stop_by_id<'a>(
-    stops_by_id: &'a HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stops_by_id: &'a FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     stop_id: gtfs_guru_model::StringId,
 ) -> Option<&'a gtfs_guru_model::Stop> {
     if stop_id.0 == 0 {
@@ -515,21 +502,6 @@ fn stop_by_id<'a>(
         return None;
     }
     Some(stop)
-}
-
-fn trip_ids_in_stop_time_order(feed: &GtfsFeed) -> Vec<gtfs_guru_model::StringId> {
-    let mut seen = HashSet::new();
-    let mut ordered = Vec::new();
-    for stop_time in &feed.stop_times.rows {
-        let trip_id = stop_time.trip_id;
-        if trip_id.0 == 0 {
-            continue;
-        }
-        if seen.insert(trip_id) {
-            ordered.push(trip_id);
-        }
-    }
-    ordered
 }
 
 fn stop_has_invalid_coords(stop: &gtfs_guru_model::Stop) -> bool {
@@ -795,8 +767,8 @@ mod tests {
                 .iter()
                 .map(|stop| (stop.stop_id, stop))
                 .collect(),
-            routes_by_id: HashMap::new(),
-            trips_by_id: HashMap::new(),
+            routes_by_id: FxHashMap::default(),
+            trips_by_id: FxHashMap::default(),
         };
 
         let distances =

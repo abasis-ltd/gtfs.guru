@@ -313,7 +313,7 @@ impl GtfsInputReader {
             notices.push(notice);
         }
         for error in errors {
-            if skip_csv_parse_error(&table, &error) {
+            if skip_csv_parse_error(&table.headers, &error) {
                 continue;
             }
             notices.push_csv_error(&error);
@@ -418,7 +418,7 @@ impl GtfsInputReader {
                     }
                 }
                 for error in errors {
-                    if scan.parse_failed() || skip_csv_parse_error(&table, &error) {
+                    if scan.parse_failed() || skip_csv_parse_error(&table.headers, &error) {
                         continue;
                     }
                     notices.push_csv_error(&error);
@@ -474,19 +474,13 @@ impl GtfsInputReader {
         }
     }
 
-    /// Streaming parallel CSV reader for very large zip members (e.g.
-    /// `stop_times.txt` on big feeds).
+    /// Parallel CSV reader for large files (e.g. `stop_times.txt` on big
+    /// feeds), which never holds the uncompressed file in memory.
     ///
-    /// A producer thread decompresses the zip entry and scans CSV record
-    /// boundaries, handing batches of byte records to the rayon pool for
-    /// deserialization + validation while it keeps decompressing. This overlaps
-    /// the otherwise-serial unzip + boundary scan with the parallel parse and
-    /// bounds peak memory (only a few batches are in flight at once).
-    ///
-    /// Falls back to the in-memory parallel reader for non-zip sources. The
-    /// caller (the feed loader) only routes large files here, and the dominant
-    /// one runs on the main thread, so no rayon worker ever blocks on the
-    /// producer channel.
+    /// A producer thread decompresses while the rayon pool scans, parses and
+    /// validates the blocks it has cut; see [`crate::csv_blocks`]. The caller
+    /// blocks on the producer whenever it runs dry, so this is only worth it
+    /// for files large enough to keep the pool busy.
     #[cfg(feature = "parallel")]
     pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send>(
         &self,
@@ -494,261 +488,108 @@ impl GtfsInputReader {
         notices: &mut NoticeContainer,
         pool: &crate::StringPool,
     ) -> Result<Option<CsvTable<T>>, GtfsInputError> {
-        use crate::csv_reader::{
-            deserialize_validate_records, map_csv_error, map_io_error, skip_utf8_bom,
+        crate::csv_blocks::read_table(
+            file_name,
+            crate::csv_blocks::BLOCK_BYTES,
+            notices,
+            pool,
+            |headers, error| !skip_csv_parse_error(headers, error),
+            |blocks| match self.source {
+                GtfsInputSource::Zip => self.send_zip_member(file_name, blocks),
+                GtfsInputSource::Directory => self.send_directory_file(file_name, blocks),
+            },
+        )
+    }
+
+    /// Returns `Ok(false)` when the archive has no such member.
+    #[cfg(feature = "parallel")]
+    fn send_zip_member(
+        &self,
+        file_name: &str,
+        blocks: crate::csv_blocks::BlockSender,
+    ) -> Result<bool, GtfsInputError> {
+        let file = File::open(&self.path).map_err(|err| GtfsInputError::Io {
+            path: self.path.clone(),
+            source: err,
+        })?;
+        let mut archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
+            path: self.path.clone(),
+            source: err,
+        })?;
+        let Some(index) = locate_zip_member(&mut archive, file_name)? else {
+            return Ok(false);
         };
-        use std::sync::mpsc::sync_channel;
+        let zipped = archive
+            .by_index(index)
+            .map_err(|err| GtfsInputError::ZipFile {
+                file: file_name.to_string(),
+                source: err,
+            })?;
+        let declared = zipped.size();
+        self.send_capped(zipped, &self.path, file_name, declared, blocks)?;
+        Ok(true)
+    }
 
-        if self.source != GtfsInputSource::Zip {
-            return self.read_optional_csv_with_notices(file_name, notices, pool);
+    /// Returns `Ok(false)` when the directory has no such file.
+    #[cfg(feature = "parallel")]
+    fn send_directory_file(
+        &self,
+        file_name: &str,
+        blocks: crate::csv_blocks::BlockSender,
+    ) -> Result<bool, GtfsInputError> {
+        let path = match self.resolve_directory_file(file_name) {
+            Ok(path) => path,
+            Err(GtfsInputError::MissingFile(_)) => return Ok(false),
+            Err(err) => return Err(err),
+        };
+        let io_error = |source| GtfsInputError::Io {
+            path: path.clone(),
+            source,
+        };
+        let declared = std::fs::metadata(&path).map_err(io_error)?.len();
+        let file = File::open(&path).map_err(io_error)?;
+        self.send_capped(file, &path, file_name, declared, blocks)?;
+        Ok(true)
+    }
+
+    /// Streams a file to the block loader under the same per-member and
+    /// archive-wide caps as the buffered path, so a large member cannot bypass
+    /// the zip-bomb guard. As there, a member that cannot be read to its end
+    /// (corrupt data, a CRC mismatch) is an error, never a shorter table.
+    #[cfg(feature = "parallel")]
+    fn send_capped<R: Read>(
+        &self,
+        reader: R,
+        path: &Path,
+        file_name: &str,
+        declared: u64,
+        blocks: crate::csv_blocks::BlockSender,
+    ) -> Result<(), GtfsInputError> {
+        let cap = max_member_bytes();
+        if declared > cap {
+            return Err(member_too_large(path, file_name, declared, cap));
         }
-
-        // Rows per batch handed to the consumer, and how many batches may be
-        // buffered ahead of it (this bounds peak memory).
-        const BATCH_ROWS: usize = 65_536;
-        const CHANNEL_CAPACITY: usize = 3;
-
-        enum Msg {
-            Headers(csv::ByteRecord),
-            Batch(Vec<(u64, csv::ByteRecord)>),
-            ScanError(CsvParseError),
+        if declared > self.remaining_bytes.load(Ordering::Relaxed) {
+            return Err(archive_budget_exceeded(path, file_name, max_total_bytes()));
         }
-
-        let (tx, rx) = sync_channel::<Msg>(CHANNEL_CAPACITY);
-        let path = &self.path;
-        let remaining_bytes = &self.remaining_bytes;
-
-        std::thread::scope(|scope| -> Result<Option<CsvTable<T>>, GtfsInputError> {
-            // ---- Producer: stream-decompress + scan record boundaries. ----
-            // Returns `None` for a missing member, otherwise the byte scan.
-            let producer = scope.spawn(
-                move || -> Result<Option<crate::csv_scan::ScanReport>, GtfsInputError> {
-                    let file = File::open(path).map_err(|err| GtfsInputError::Io {
-                        path: path.clone(),
-                        source: err,
-                    })?;
-                    let mut archive =
-                        ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-                            path: path.clone(),
-                            source: err,
-                        })?;
-                    let Some(index) = locate_zip_member(&mut archive, file_name)? else {
-                        return Ok(None); // missing file
-                    };
-                    let zipped =
-                        archive
-                            .by_index(index)
-                            .map_err(|err| GtfsInputError::ZipFile {
-                                file: file_name.to_string(),
-                                source: err,
-                            })?;
-
-                    // Enforce the same per-member and archive-wide decompression
-                    // caps as the buffered path, so streaming a large member cannot
-                    // bypass the zip-bomb guard.
-                    let cap = max_member_bytes();
-                    if zipped.size() > cap {
-                        return Err(member_too_large(path, file_name, zipped.size(), cap));
-                    }
-                    if zipped.size() > remaining_bytes.load(Ordering::Relaxed) {
-                        return Err(archive_budget_exceeded(path, file_name, max_total_bytes()));
-                    }
-                    let capped = CappedReader::new(zipped, path, file_name, cap, remaining_bytes);
-                    let mut scanner = crate::csv_scan::CsvByteScanner::new();
-                    let mut reached_eof = false;
-                    let capped = crate::csv_scan::ScanningReader::new(
-                        capped,
-                        &mut scanner,
-                        &mut reached_eof,
-                    );
-                    let mut buf_reader = std::io::BufReader::with_capacity(1 << 20, capped);
-                    skip_utf8_bom(&mut buf_reader).map_err(|err| {
-                        if limit_kind(&err).is_some() {
-                            map_capped_read_error(path, file_name, cap, err)
-                        } else {
-                            GtfsInputError::Csv(map_io_error(file_name, err))
-                        }
-                    })?;
-
-                    let buf_reader = crate::csv_univocity::NormalizingReader::new(buf_reader);
-                    let mut csv_reader = csv::ReaderBuilder::new()
-                        .has_headers(true)
-                        .flexible(true)
-                        .trim(csv::Trim::None)
-                        .from_reader(buf_reader);
-
-                    let headers = csv_reader
-                        .byte_headers()
-                        .map_err(|err| {
-                            if let Some(io_err) = csv_limit_io_error(&err) {
-                                map_capped_read_error(path, file_name, cap, io_err)
-                            } else {
-                                GtfsInputError::Csv(map_csv_error(file_name, None, err))
-                            }
-                        })?
-                        .clone();
-                    let mut headers_for_errors = csv::StringRecord::new();
-                    for field in headers.iter() {
-                        headers_for_errors.push_field(&String::from_utf8_lossy(field));
-                    }
-                    if tx.send(Msg::Headers(headers)).is_err() {
-                        return Ok(Some(Default::default())); // consumer dropped
-                    }
-
-                    let mut batch: Vec<(u64, csv::ByteRecord)> = Vec::with_capacity(BATCH_ROWS);
-                    let mut record_index = 0usize;
-                    let records = csv_reader.into_byte_records();
-                    for result in records {
-                        match result {
-                            Ok(record) => {
-                                let line_number = record
-                                    .position()
-                                    .map(|p| p.record() + 1)
-                                    .unwrap_or((record_index + 2) as u64);
-                                batch.push((line_number, record));
-                                record_index += 1;
-                                if batch.len() >= BATCH_ROWS {
-                                    let full = std::mem::replace(
-                                        &mut batch,
-                                        Vec::with_capacity(BATCH_ROWS),
-                                    );
-                                    if tx.send(Msg::Batch(full)).is_err() {
-                                        return Ok(Some(Default::default()));
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                if let Some(io_err) = csv_limit_io_error(&err) {
-                                    return Err(map_capped_read_error(
-                                        path, file_name, cap, io_err,
-                                    ));
-                                }
-                                let parse_err =
-                                    map_csv_error(file_name, Some(&headers_for_errors), err);
-                                if tx.send(Msg::ScanError(parse_err)).is_err() {
-                                    return Ok(Some(Default::default()));
-                                }
-                            }
-                        }
-                    }
-                    if !batch.is_empty() {
-                        let _ = tx.send(Msg::Batch(batch));
-                    }
-                    Ok(Some(scanner.finish(reached_eof)))
-                },
-            );
-
-            // ---- Consumer: build validator from headers, deserialize batches. ----
-            let ctx = crate::validation_context::ValidationContextState::capture();
-            let mut headers_vec: Option<Vec<String>> = None;
-            let mut headers_trimmed: Option<csv::StringRecord> = None;
-            let mut validator: Option<RowValidator> = None;
-            let mut has_header_errors = false;
-
-            let mut rows: Vec<T> = Vec::new();
-            let mut row_numbers: Vec<u64> = Vec::new();
-            let mut parse_errors: Vec<CsvParseError> = Vec::new();
-            let mut collected_notices: Vec<ValidationNotice> = Vec::new();
-
-            for msg in rx {
-                match msg {
-                    Msg::Headers(byte_headers) => {
-                        // Untrimmed header names feed header validation and the row
-                        // validator (matching the in-memory path); a trimmed copy
-                        // is used as the deserialization header map.
-                        let untrimmed: Vec<String> = byte_headers
-                            .iter()
-                            .map(|field| String::from_utf8_lossy(field).into_owned())
-                            .collect();
-                        let mut header_notices = NoticeContainer::new();
-                        validate_headers(file_name, &untrimmed, &mut header_notices);
-                        has_header_errors = header_notices
-                            .iter()
-                            .any(|notice| notice.severity == NoticeSeverity::Error);
-                        notices.merge(header_notices);
-                        validator = Some(RowValidator::new(file_name, untrimmed.clone()));
-
-                        let mut trimmed = csv::StringRecord::new();
-                        for field in untrimmed.iter() {
-                            trimmed.push_field(field.trim());
-                        }
-                        headers_vec = Some(
-                            untrimmed
-                                .iter()
-                                .map(|field| field.trim().to_string())
-                                .collect(),
-                        );
-                        headers_trimmed = Some(trimmed);
-                    }
-                    Msg::Batch(batch) => {
-                        let (Some(validator), Some(headers_trimmed)) =
-                            (validator.as_ref(), headers_trimmed.as_ref())
-                        else {
-                            continue;
-                        };
-                        let processed = deserialize_validate_records::<T, _>(
-                            batch,
-                            headers_trimmed,
-                            file_name,
-                            &|record: &csv::StringRecord, line: u64| {
-                                if has_header_errors {
-                                    Vec::new()
-                                } else {
-                                    validator.validate_row(record, line)
-                                }
-                            },
-                            pool,
-                            &ctx,
-                        );
-                        for (line_number, result, row_notices) in processed {
-                            if !has_header_errors {
-                                collected_notices.extend(row_notices);
-                            }
-                            match result {
-                                Ok(record) => {
-                                    rows.push(record);
-                                    row_numbers.push(line_number);
-                                }
-                                Err(err) => parse_errors.push(err),
-                            }
-                        }
-                    }
-                    Msg::ScanError(err) => parse_errors.push(err),
-                }
-            }
-
-            let Some(scan) = producer.join().expect("csv streaming producer panicked")? else {
-                return Ok(None);
-            };
-
-            let mut table = CsvTable {
-                headers: headers_vec.unwrap_or_default(),
-                rows,
-                row_numbers,
-            };
-            for notice in collected_notices {
-                if scan.keeps(&notice) {
-                    notices.push(notice);
-                }
-            }
-            for error in parse_errors {
-                if scan.parse_failed() || skip_csv_parse_error(&table, &error) {
-                    continue;
-                }
-                notices.push_csv_error(&error);
-            }
-            scan.apply(file_name, &mut table, notices);
-            Ok(Some(table))
-        })
+        let capped = CappedReader::new(reader, path, file_name, cap, &self.remaining_bytes);
+        blocks
+            .pump(capped, declared)
+            .map_err(|err| map_capped_read_error(path, file_name, cap, err))
     }
 
     fn read_from_directory(&self, file_name: &str) -> Result<Vec<u8>, GtfsInputError> {
+        let path = self.resolve_directory_file(file_name)?;
+        read_filesystem_file_capped(path, file_name, &self.remaining_bytes)
+    }
+
+    fn resolve_directory_file(&self, file_name: &str) -> Result<PathBuf, GtfsInputError> {
         let path = self.path.join(file_name);
         if path.exists() {
             if !is_regular_file(&path) {
                 return Err(GtfsInputError::NotAFile(path));
             }
-            return read_filesystem_file_capped(path, file_name, &self.remaining_bytes);
+            return Ok(path);
         }
 
         let Some(found_path) = find_case_insensitive_file(&self.path, file_name)? else {
@@ -757,7 +598,7 @@ impl GtfsInputReader {
         if !is_regular_file(&found_path) {
             return Err(GtfsInputError::NotAFile(found_path));
         }
-        read_filesystem_file_capped(found_path, file_name, &self.remaining_bytes)
+        Ok(found_path)
     }
 
     fn read_from_zip(&self, file_name: &str) -> Result<Vec<u8>, GtfsInputError> {
@@ -869,7 +710,7 @@ impl GtfsInputReader {
     }
 }
 
-fn skip_csv_parse_error<T>(table: &CsvTable<T>, error: &CsvParseError) -> bool {
+fn skip_csv_parse_error(headers: &[String], error: &CsvParseError) -> bool {
     // In default mode, suppress csv_parsing_failed for tolerance (matches Java Univocity)
     if !crate::validation_context::thorough_mode_enabled() {
         return true;
@@ -878,7 +719,7 @@ fn skip_csv_parse_error<T>(table: &CsvTable<T>, error: &CsvParseError) -> bool {
     let field = error.field.as_deref().or_else(|| {
         error
             .column_index
-            .and_then(|index| table.headers.get(index as usize))
+            .and_then(|index| headers.get(index as usize))
             .map(String::as_str)
     });
     if field.map(is_value_validated_field).unwrap_or(false) {
@@ -944,7 +785,7 @@ fn read_csv_bytes_with_notices<T: DeserializeOwned>(
         }
     }
     for error in errors {
-        if !scan.parse_failed() && !skip_csv_parse_error(&table, &error) {
+        if !scan.parse_failed() && !skip_csv_parse_error(&table.headers, &error) {
             notices.push_csv_error(&error);
         }
     }
@@ -1193,21 +1034,6 @@ fn limit_kind(err: &std::io::Error) -> Option<LimitKind> {
     err.get_ref()
         .and_then(|inner| inner.downcast_ref::<LimitExceeded>())
         .map(|exceeded| exceeded.kind)
-}
-
-/// Re-wrap the limit error a CSV reader swallowed, preserving the sentinel so
-/// the caller still recognises it by type.
-#[cfg(feature = "parallel")]
-fn csv_limit_io_error(err: &csv::Error) -> Option<std::io::Error> {
-    let csv::ErrorKind::Io(io_err) = err.kind() else {
-        return None;
-    };
-    let exceeded = io_err.get_ref()?.downcast_ref::<LimitExceeded>()?;
-    Some(limit_io_error(
-        exceeded.kind,
-        &exceeded.file_name,
-        exceeded.limit,
-    ))
 }
 
 /// A `Read` adapter that enforces the per-member and archive-wide decompression
@@ -1778,7 +1604,7 @@ impl GtfsBytesReader {
             }
         }
         for error in errors {
-            if !scan.parse_failed() && !skip_csv_parse_error(&table, &error) {
+            if !scan.parse_failed() && !skip_csv_parse_error(&table.headers, &error) {
                 notices.push_csv_error(&error);
             }
         }
@@ -1838,7 +1664,7 @@ impl GtfsBytesReader {
             notices.push(notice);
         }
         for error in errors {
-            if skip_csv_parse_error(&table, &error) {
+            if skip_csv_parse_error(&table.headers, &error) {
                 continue;
             }
             notices.push_csv_error(&error);
@@ -1925,7 +1751,7 @@ impl GtfsBytesReader {
                     }
                 }
                 for error in errors {
-                    if scan.parse_failed() || skip_csv_parse_error(&table, &error) {
+                    if scan.parse_failed() || skip_csv_parse_error(&table.headers, &error) {
                         continue;
                     }
                     notices.push_csv_error(&error);
@@ -2171,16 +1997,81 @@ mod tests {
 
         let err = reader
             .read_optional_csv_streaming::<ExampleRow>("stops.txt", &mut notices, &pool)
-            .expect_err("member read error must be a CSV error");
+            .expect_err("a member that cannot be read must be an error");
 
-        match err {
-            GtfsInputError::Csv(err) => {
-                assert_eq!(err.file, "stops.txt");
-                assert!(!err.message.is_empty());
+        // The same error the buffered reader gives for a smaller member.
+        let buffered = reader
+            .read_optional_csv_with_notices::<ExampleRow>("stops.txt", &mut notices, &pool)
+            .expect_err("buffered read must fail too");
+        for err in [err, buffered] {
+            match err {
+                GtfsInputError::ZipFileIo { file, .. } => assert_eq!(file, "stops.txt"),
+                other => panic!("expected a member read error, got {other:?}"),
             }
-            other => panic!("expected CSV error, got {other:?}"),
         }
         assert!(notices.is_empty());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Rows read before the damage must not be validated as if they were the
+    /// whole file: nothing in the report would say that it is cut short.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn streaming_csv_reports_a_checksum_mismatch_after_valid_rows() {
+        let dir = temp_path("gtfs_streaming_bad_checksum");
+        fs::create_dir_all(&dir).expect("create dir");
+        let zip_path = dir.join("feed.zip");
+
+        let content = b"a,b\n1,2\n3,4\n";
+        let mut zip = ZipWriter::new(File::create(&zip_path).expect("create zip"));
+        let options = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("stops.txt", options).expect("zip file");
+        zip.write_all(content).expect("zip data");
+        zip.finish().expect("finish zip");
+
+        let mut bytes = fs::read(&zip_path).expect("read zip");
+        let start = bytes
+            .windows(content.len())
+            .position(|window| window == content)
+            .expect("stored content");
+        bytes[start + content.len() - 2] = b'5';
+        fs::write(&zip_path, bytes).expect("damage the last row");
+
+        let reader = GtfsInput::from_path(&zip_path).expect("input").reader();
+        let result = reader.read_optional_csv_streaming::<ExampleRow>(
+            "stops.txt",
+            &mut NoticeContainer::new(),
+            &crate::StringPool::new(),
+        );
+        assert!(
+            matches!(&result, Err(GtfsInputError::ZipFileIo { file, .. }) if file == "stops.txt"),
+            "{result:?}"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn streaming_csv_reads_directories_and_reports_missing_files() {
+        let dir = temp_path("gtfs_streaming_directory");
+        fs::create_dir_all(&dir).expect("create dir");
+        fs::write(dir.join("STOPS.TXT"), "a,b\n1,2\n3,4\n").expect("write file");
+
+        let reader = GtfsInput::from_path(&dir).expect("input").reader();
+        let pool = crate::StringPool::new();
+        let mut notices = NoticeContainer::new();
+        let table = reader
+            .read_optional_csv_streaming::<ExampleRow>("stops.txt", &mut notices, &pool)
+            .expect("readable file")
+            .expect("existing file");
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.row_numbers, vec![2, 3]);
+        assert!(reader
+            .read_optional_csv_streaming::<ExampleRow>("trips.txt", &mut notices, &pool)
+            .expect("a missing file is not an error")
+            .is_none());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -2255,18 +2146,6 @@ mod tests {
             "cell text mentioning a per-file limit and a total decompression limit",
         );
         assert_eq!(limit_kind(&impostor), None);
-    }
-
-    #[cfg(feature = "parallel")]
-    #[test]
-    fn csv_limit_io_error_preserves_the_sentinel() {
-        let wrapped = csv::Error::from(limit_io_error(LimitKind::Total, "stops.txt", 32));
-        let recovered =
-            csv_limit_io_error(&wrapped).expect("limit error must survive the csv wrap");
-        assert_eq!(limit_kind(&recovered), Some(LimitKind::Total));
-
-        let unrelated = csv::Error::from(std::io::Error::other("disk gone"));
-        assert!(csv_limit_io_error(&unrelated).is_none());
     }
 
     #[cfg(any(not(feature = "parallel"), target_arch = "wasm32"))]

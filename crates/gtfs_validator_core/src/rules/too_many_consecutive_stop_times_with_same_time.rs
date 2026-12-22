@@ -2,6 +2,7 @@
 //! (gtfs-validator v9.0.0), itself a rule of the historical Google Python
 //! validator.
 
+use super::in_order::check_in_order;
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{GtfsTime, StringId};
@@ -30,9 +31,10 @@ impl Validator for TooManyConsecutiveStopTimesWithSameTimeValidator {
         }
         // The canonical validator walks `byTripIdAsMap().values()`, a Java
         // HashMap keyed by trip_id.
-        for (trip_id, indices) in feed.stop_times_by_trip_java_order() {
-            validate_trip(feed, trip_id, indices, notices);
-        }
+        let trip_groups = feed.stop_times_by_trip_java_order();
+        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
+            validate_trip(feed, *trip_id, indices, notices);
+        });
     }
 }
 

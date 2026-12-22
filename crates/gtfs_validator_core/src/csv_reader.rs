@@ -399,15 +399,11 @@ where
 /// Deserialize + validate a batch of byte records in parallel, preserving the
 /// original record order.
 ///
-/// Work is split into row chunks; each rayon worker installs the thread-local
-/// interner hook (read by `StringId::deserialize`) and re-applies the captured
-/// validation context once per chunk. `chunks` on an indexed parallel iterator
-/// yields results in order, so the flattened output needs no post-sort.
-///
-/// Used both by the in-memory [`read_csv_from_reader_parallel`] and by the
-/// streaming loader, so the per-record semantics stay identical.
+/// Work is split into row chunks, each run under [`with_worker_context`].
+/// `chunks` on an indexed parallel iterator yields results in order, so the
+/// flattened output needs no post-sort.
 #[cfg(feature = "parallel")]
-pub(crate) fn deserialize_validate_records<T, V>(
+fn deserialize_validate_records<T, V>(
     records: Vec<(u64, csv::ByteRecord)>,
     headers: &csv::StringRecord,
     file: &str,
@@ -429,48 +425,23 @@ where
         .into_par_iter()
         .chunks(PARALLEL_CHUNK_ROWS)
         .map(|chunk| {
-            // Install thread-local hooks for this worker thread. Idempotent and
-            // cheap; re-applied per chunk. The interner points at the shared pool.
-            let chunk_pool = pool.clone();
-            let local_intern_cache = std::cell::RefCell::new(rustc_hash::FxHashMap::<
-                compact_str::CompactString,
-                gtfs_guru_model::StringId,
-            >::default());
-            let _interner_guard = gtfs_guru_model::set_thread_local_interner_scoped(move |s| {
-                let trimmed = s.trim();
-                if trimmed.is_empty() {
-                    return gtfs_guru_model::StringId(0);
-                }
-                // `CompactString: Borrow<str>`, so the hit path hashes the
-                // borrowed field directly. Building an owned key first cost an
-                // allocation per field for every id longer than the inline
-                // capacity — on the hot path that is once per cell.
-                if let Some(id) = local_intern_cache.borrow().get(trimmed) {
-                    return *id;
-                }
-                let id = chunk_pool.intern(trimmed);
-                local_intern_cache
-                    .borrow_mut()
-                    .insert(compact_str::CompactString::new(trimmed), id);
-                id
-            });
-            let _ctx_guards = ctx.apply();
-
-            // Reused across rows in this chunk to avoid a per-row allocation.
-            let mut trimmed_record = csv::StringRecord::new();
-
-            let mut out = Vec::with_capacity(chunk.len());
-            for (line_number, record) in chunk {
-                out.push(deserialize_validate_one::<T, V>(
-                    record,
-                    line_number,
-                    headers,
-                    file,
-                    validator,
-                    &mut trimmed_record,
-                ));
-            }
-            out
+            with_worker_context(pool, ctx, || {
+                // Reused across rows to avoid a per-row allocation.
+                let mut trimmed_record = csv::StringRecord::new();
+                chunk
+                    .into_iter()
+                    .map(|(line_number, record)| {
+                        deserialize_validate_one::<T, V>(
+                            record,
+                            line_number,
+                            headers,
+                            file,
+                            validator,
+                            &mut trimmed_record,
+                        )
+                    })
+                    .collect()
+            })
         })
         .collect();
 
@@ -481,11 +452,45 @@ where
     flat
 }
 
-/// Validate (untrimmed) and deserialize (trimmed) a single record.
-///
-/// The common case — valid UTF-8 — converts the byte record in place. Invalid
-/// bytes are replaced with U+FFFD per field so the row validator can flag them,
-/// matching the behavior of decoding the whole buffer up front.
+/// Runs `work`, which deserializes and validates rows on a rayon worker, with
+/// the thread-local interner (read by `StringId::deserialize`) pointing at the
+/// shared pool and the captured validation context re-applied. Meant to wrap a
+/// chunk of rows: it also caches the chunk's interned strings, so repeated ids
+/// do not go through the shared pool.
+#[cfg(feature = "parallel")]
+pub(crate) fn with_worker_context<R>(
+    pool: &crate::StringPool,
+    ctx: &crate::validation_context::ValidationContextState,
+    work: impl FnOnce() -> R,
+) -> R {
+    let chunk_pool = pool.clone();
+    let local_intern_cache = std::cell::RefCell::new(rustc_hash::FxHashMap::<
+        compact_str::CompactString,
+        gtfs_guru_model::StringId,
+    >::default());
+    let _interner_guard = gtfs_guru_model::set_thread_local_interner_scoped(move |s| {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            return gtfs_guru_model::StringId(0);
+        }
+        // `CompactString: Borrow<str>`, so the hit path hashes the
+        // borrowed field directly. Building an owned key first cost an
+        // allocation per field for every id longer than the inline
+        // capacity — on the hot path that is once per cell.
+        if let Some(id) = local_intern_cache.borrow().get(trimmed) {
+            return *id;
+        }
+        let id = chunk_pool.intern(trimmed);
+        local_intern_cache
+            .borrow_mut()
+            .insert(compact_str::CompactString::new(trimmed), id);
+        id
+    });
+    let _ctx_guards = ctx.apply();
+    work()
+}
+
+/// [`deserialize_validate_record`] for a record that is not reused.
 fn deserialize_validate_one<T, V>(
     record: csv::ByteRecord,
     line_number: u64,
@@ -494,6 +499,39 @@ fn deserialize_validate_one<T, V>(
     validator: &V,
     trimmed_record: &mut csv::StringRecord,
 ) -> (u64, Result<T, CsvParseError>, Vec<ValidationNotice>)
+where
+    T: DeserializeOwned,
+    V: Fn(&csv::StringRecord, u64) -> Vec<ValidationNotice>,
+{
+    let (_, result, notices) = deserialize_validate_record(
+        record,
+        line_number,
+        headers,
+        file,
+        validator,
+        trimmed_record,
+    );
+    (line_number, result, notices)
+}
+
+/// Validate (untrimmed) and deserialize (trimmed) a single record. The record
+/// is handed back so its buffers can be reused for the next read.
+///
+/// The common case — valid UTF-8 — converts the byte record in place. Invalid
+/// bytes are replaced with U+FFFD per field so the row validator can flag them,
+/// matching the behavior of decoding the whole buffer up front.
+pub(crate) fn deserialize_validate_record<T, V>(
+    record: csv::ByteRecord,
+    line_number: u64,
+    headers: &csv::StringRecord,
+    file: &str,
+    validator: &V,
+    trimmed_record: &mut csv::StringRecord,
+) -> (
+    csv::ByteRecord,
+    Result<T, CsvParseError>,
+    Vec<ValidationNotice>,
+)
 where
     T: DeserializeOwned,
     V: Fn(&csv::StringRecord, u64) -> Vec<ValidationNotice>,
@@ -531,7 +569,7 @@ where
     }
     .map_err(|err| map_byte_record_error(file, Some(headers), line_number, err));
 
-    (line_number, result, notices)
+    (string_record.into_byte_record(), result, notices)
 }
 
 /// Map deserialization error from ByteRecord (used in parallel mode)

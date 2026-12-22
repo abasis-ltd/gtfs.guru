@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use super::in_order::check_in_order;
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -16,32 +15,9 @@ impl Validator for DuplicateStopSequenceValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let trip_groups = feed.stop_times_by_trip_ordered();
 
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            let ctx = crate::ValidationContextState::capture();
-            let new_notices: Vec<ValidationNotice> = trip_groups
-                .par_iter()
-                .flat_map(|(trip_id, indices)| {
-                    let _guards = ctx.apply();
-                    Self::check_trip(feed, *trip_id, indices)
-                })
-                .collect();
-
-            for notice in new_notices {
-                notices.push(notice);
-            }
-        }
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            for (trip_id, indices) in trip_groups {
-                let trip_notices = Self::check_trip(feed, trip_id, indices);
-                for notice in trip_notices {
-                    notices.push(notice);
-                }
-            }
-        }
+        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
+            Self::check_trip(feed, *trip_id, indices, notices);
+        });
     }
 }
 
@@ -50,14 +26,16 @@ impl DuplicateStopSequenceValidator {
         feed: &GtfsFeed,
         trip_id: gtfs_guru_model::StringId,
         indices: &[usize],
-    ) -> Vec<ValidationNotice> {
-        let mut notices = Vec::new();
-        let mut seen_sequences: HashMap<u32, u64> = HashMap::new();
+        notices: &mut NoticeContainer,
+    ) {
+        // The index is sorted by stop_sequence and keeps file order between
+        // equal ones, so the rows sharing a value follow its first row.
+        let mut first: Option<(u32, u64)> = None;
         for &idx in indices {
             let stop_time = &feed.stop_times.rows[idx];
             let row_number = feed.stop_times.row_number(idx);
             let seq = stop_time.stop_sequence;
-            if let Some(previous_row) = seen_sequences.get(&seq) {
+            if let Some((_, previous_row)) = first.filter(|(first, _)| *first == seq) {
                 let trip_id_value = feed.pool.resolve(trip_id);
                 let mut notice = ValidationNotice::new(
                     CODE_DUPLICATE_KEY,
@@ -70,7 +48,7 @@ impl DuplicateStopSequenceValidator {
                 notice.insert_context_field("fieldValue2", seq);
                 notice.insert_context_field("filename", STOP_TIMES_FILE);
                 notice.insert_context_field("newCsvRowNumber", row_number);
-                notice.insert_context_field("oldCsvRowNumber", *previous_row);
+                notice.insert_context_field("oldCsvRowNumber", previous_row);
                 notice.field_order = vec![
                     "fieldName1".into(),
                     "fieldName2".into(),
@@ -82,10 +60,9 @@ impl DuplicateStopSequenceValidator {
                 ];
                 notices.push(notice);
             } else {
-                seen_sequences.insert(seq, row_number);
+                first = Some((seq, row_number));
             }
         }
-        notices
     }
 }
 

@@ -1,15 +1,15 @@
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use crate::validation_context::thorough_mode_enabled;
 use crate::{
-    GtfsFeed, NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity,
+    CsvTable, GtfsFeed, NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity,
     ValidationNotice, Validator,
 };
 use gtfs_guru_model::RouteType;
-use gtfs_guru_model::StringId;
+use gtfs_guru_model::{StopTime, StringId};
 use rstar::{RTree, RTreeObject, AABB};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const CODE_STOP_TOO_FAR_FROM_SHAPE: &str = "stop_too_far_from_shape";
 const CODE_STOP_TOO_FAR_FROM_SHAPE_USER_DISTANCE: &str =
@@ -37,16 +37,8 @@ impl Validator for ShapeToStopMatchingValidator {
             return;
         }
 
-        let mut stop_time_rows: HashMap<usize, u64> = HashMap::new();
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            stop_time_rows.insert(
-                stop_time as *const _ as usize,
-                feed.stop_times.row_number(index),
-            );
-        }
-
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
+        let mut stops_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
+            FxHashMap::default();
         for stop in &feed.stops.rows {
             let stop_id = stop.stop_id;
             if stop_id.0 == 0 {
@@ -55,8 +47,8 @@ impl Validator for ShapeToStopMatchingValidator {
             stops_by_id.insert(stop_id, stop);
         }
 
-        let mut routes_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Route> =
-            HashMap::new();
+        let mut routes_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Route> =
+            FxHashMap::default();
         for route in &feed.routes.rows {
             let route_id = route.route_id;
             if route_id.0 == 0 {
@@ -65,9 +57,9 @@ impl Validator for ShapeToStopMatchingValidator {
             routes_by_id.insert(route_id, route);
         }
 
-        let mut trip_rows: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        let mut trips_by_shape: HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Trip>> =
-            HashMap::new();
+        let mut trip_rows: FxHashMap<gtfs_guru_model::StringId, u64> = FxHashMap::default();
+        let mut trips_by_shape: FxHashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Trip>> =
+            FxHashMap::default();
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             let trip_id = trip.trip_id;
             if trip_id.0 != 0 {
@@ -82,8 +74,8 @@ impl Validator for ShapeToStopMatchingValidator {
         // Group shapes by id, keeping groups in first-appearance order of the
         // shape_id in shapes.txt. Iterating the HashMap directly would make
         // the notice order (and the capped sample subset) vary between runs.
-        let mut shapes_by_id: HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Shape>> =
-            HashMap::new();
+        let mut shapes_by_id: FxHashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Shape>> =
+            FxHashMap::default();
         let mut shape_order: Vec<gtfs_guru_model::StringId> = Vec::new();
         for shape in &shapes.rows {
             let shape_id = shape.shape_id;
@@ -124,8 +116,8 @@ impl Validator for ShapeToStopMatchingValidator {
                     }
 
                     let mut local_notices = NoticeContainer::new();
-                    let mut processed_trip_hashes = HashSet::new();
-                    let mut reported_stop_ids = HashSet::new();
+                    let mut processed_trip_hashes = FxHashSet::default();
+                    let mut reported_stop_ids = FxHashSet::default();
                     let matcher = StopToShapeMatcher::default();
 
                     for trip in trips {
@@ -169,7 +161,7 @@ impl Validator for ShapeToStopMatchingValidator {
                             &geo_result.problems,
                             MatchingDistance::Geo,
                             &mut reported_stop_ids,
-                            &stop_time_rows,
+                            &feed.stop_times,
                             &shape_points,
                             &mut local_notices,
                             feed,
@@ -186,7 +178,7 @@ impl Validator for ShapeToStopMatchingValidator {
                                 &user_result.problems,
                                 MatchingDistance::User,
                                 &mut reported_stop_ids,
-                                &stop_time_rows,
+                                &feed.stop_times,
                                 &shape_points,
                                 &mut local_notices,
                                 feed,
@@ -218,8 +210,8 @@ impl Validator for ShapeToStopMatchingValidator {
                     continue;
                 }
 
-                let mut processed_trip_hashes = HashSet::new();
-                let mut reported_stop_ids = HashSet::new();
+                let mut processed_trip_hashes = FxHashSet::default();
+                let mut reported_stop_ids = FxHashSet::default();
                 for trip in trips {
                     let trip_id = trip.trip_id;
                     if trip_id.0 == 0 {
@@ -260,7 +252,7 @@ impl Validator for ShapeToStopMatchingValidator {
                         &geo_result.problems,
                         MatchingDistance::Geo,
                         &mut reported_stop_ids,
-                        &stop_time_rows,
+                        &feed.stop_times,
                         &shape_points,
                         notices,
                         feed,
@@ -277,7 +269,7 @@ impl Validator for ShapeToStopMatchingValidator {
                             &user_result.problems,
                             MatchingDistance::User,
                             &mut reported_stop_ids,
-                            &stop_time_rows,
+                            &feed.stop_times,
                             &shape_points,
                             notices,
                             feed,
@@ -293,11 +285,11 @@ fn report_problems(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     problems: &[Problem<'_>],
     matching_distance: MatchingDistance,
-    reported_stop_ids: &mut HashSet<StringId>,
-    stop_time_rows: &HashMap<usize, u64>,
+    reported_stop_ids: &mut FxHashSet<StringId>,
+    stop_times: &CsvTable<StopTime>,
     shape_points: &ShapePoints,
     notices: &mut NoticeContainer,
     feed: &GtfsFeed,
@@ -329,7 +321,7 @@ fn report_problems(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
+            stop_times,
             shape_points,
             feed,
         ));
@@ -342,8 +334,8 @@ fn problem_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -355,7 +347,7 @@ fn problem_notice(
                 trip_row_number,
                 shape_id,
                 stops_by_id,
-                stop_time_rows,
+                stop_times,
                 shape_points,
                 feed,
             ),
@@ -365,7 +357,7 @@ fn problem_notice(
                 trip_row_number,
                 shape_id,
                 stops_by_id,
-                stop_time_rows,
+                stop_times,
                 shape_points,
                 feed,
             ),
@@ -376,7 +368,7 @@ fn problem_notice(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
+            stop_times,
             feed,
         ),
         ProblemType::StopsMatchOutOfOrder => stops_match_out_of_order_notice(
@@ -385,7 +377,7 @@ fn problem_notice(
             trip_row_number,
             shape_id,
             stops_by_id,
-            stop_time_rows,
+            stop_times,
             feed,
         ),
     }
@@ -396,8 +388,8 @@ fn stop_too_far_from_shape_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -413,7 +405,7 @@ fn stop_too_far_from_shape_notice(
         trip_row_number,
         shape_id,
         stops_by_id,
-        stop_time_rows,
+        stop_times,
         shape_points,
         feed,
     );
@@ -425,8 +417,8 @@ fn stop_too_far_from_shape_user_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -442,7 +434,7 @@ fn stop_too_far_from_shape_user_notice(
         trip_row_number,
         shape_id,
         stops_by_id,
-        stop_time_rows,
+        stop_times,
         shape_points,
         feed,
     );
@@ -454,8 +446,8 @@ fn stop_has_too_many_matches_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
@@ -469,7 +461,7 @@ fn stop_has_too_many_matches_notice(
     notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
     notice.insert_context_field(
         "stopTimeCsvRowNumber",
-        stop_time_row(stop_time_rows, problem.stop_time),
+        stop_time_row(stop_times, problem.stop_time),
     );
     notice.insert_context_field(
         "stopId",
@@ -499,8 +491,8 @@ fn stops_match_out_of_order_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
@@ -516,7 +508,7 @@ fn stops_match_out_of_order_notice(
     let prev_match = problem.prev_match.as_ref().unwrap_or(&problem.match_result);
     notice.insert_context_field(
         "stopTimeCsvRowNumber1",
-        stop_time_row(stop_time_rows, problem.stop_time),
+        stop_time_row(stop_times, problem.stop_time),
     );
     notice.insert_context_field(
         "stopId1",
@@ -529,7 +521,7 @@ fn stops_match_out_of_order_notice(
     notice.insert_context_field("match1", lat_lng_array(problem.match_result.location));
     notice.insert_context_field(
         "stopTimeCsvRowNumber2",
-        stop_time_row(stop_time_rows, prev_stop_time),
+        stop_time_row(stop_times, prev_stop_time),
     );
     notice.insert_context_field(
         "stopId2",
@@ -562,8 +554,8 @@ fn populate_stop_too_far_notice(
     trip: &gtfs_guru_model::Trip,
     trip_row_number: u64,
     shape_id: StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stop_time_rows: &HashMap<usize, u64>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stop_times: &CsvTable<StopTime>,
     shape_points: &ShapePoints,
     feed: &GtfsFeed,
 ) {
@@ -573,7 +565,7 @@ fn populate_stop_too_far_notice(
     notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
     notice.insert_context_field(
         "stopTimeCsvRowNumber",
-        stop_time_row(stop_time_rows, problem.stop_time),
+        stop_time_row(stop_times, problem.stop_time),
     );
     notice.insert_context_field(
         "stopId",
@@ -680,14 +672,16 @@ fn extract_shape_path_segment(shape_points: &ShapePoints, match_index: usize) ->
         .collect()
 }
 
-fn stop_time_row(
-    stop_time_rows: &HashMap<usize, u64>,
-    stop_time: &gtfs_guru_model::StopTime,
-) -> u64 {
-    stop_time_rows
-        .get(&(stop_time as *const _ as usize))
-        .copied()
-        .unwrap_or(2)
+/// The row of a stop time borrowed from `stop_times`, told by its address.
+fn stop_time_row(stop_times: &CsvTable<StopTime>, stop_time: &gtfs_guru_model::StopTime) -> u64 {
+    let offset = (stop_time as *const StopTime as usize)
+        .wrapping_sub(stop_times.rows.as_ptr() as usize)
+        / std::mem::size_of::<StopTime>();
+    if offset < stop_times.rows.len() {
+        stop_times.row_number(offset)
+    } else {
+        2
+    }
 }
 
 fn trip_hash(stop_times: &[&gtfs_guru_model::StopTime]) -> u64 {
@@ -710,7 +704,7 @@ fn notice_geometry_point(lat_lng: LatLng) -> NoticeGeometryPoint {
 }
 
 fn stop_name_by_id<'a>(
-    stops_by_id: &'a HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+    stops_by_id: &'a FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
     stop_id: gtfs_guru_model::StringId,
 ) -> &'a str {
     if stop_id.0 == 0 {
@@ -723,7 +717,7 @@ fn stop_name_by_id<'a>(
 }
 
 fn stop_location_by_id(
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     stop_id: gtfs_guru_model::StringId,
 ) -> Option<LatLng> {
     if stop_id.0 == 0 {
@@ -929,7 +923,7 @@ struct StopPoints<'a> {
 impl<'a> StopPoints<'a> {
     fn from_stop_times(
         stop_times: &[&'a gtfs_guru_model::StopTime],
-        stops_by_id: &HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+        stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
         station_size: StationSize,
     ) -> Self {
         let mut points = Vec::with_capacity(stop_times.len());
@@ -1671,7 +1665,7 @@ fn cmp_f64(a: f64, b: f64) -> Ordering {
 }
 
 fn stop_or_parent_location(
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    stops_by_id: &FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     stop_id: gtfs_guru_model::StringId,
 ) -> Option<LatLng> {
     let mut current_id = stop_id;

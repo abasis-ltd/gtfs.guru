@@ -476,6 +476,7 @@ mod tests {
             route_networks: None,
             pool: crate::StringPool::new(),
             table_statuses: std::collections::HashMap::new(),
+            trip_order: Default::default(),
         }
     }
 

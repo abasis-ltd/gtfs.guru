@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
+use super::in_order::check_in_order;
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{ServiceAvailability, StringId};
@@ -62,100 +63,29 @@ impl Validator for UnsortedStopTimesValidator {
             return;
         }
 
-        #[derive(Default)]
-        struct Stats {
-            count: u64,
-            min_row: u64,
-            max_row: u64,
-            last_sequence: Option<u32>,
-            unsorted: bool,
-        }
-
-        // `trip_order` keeps first-appearance order, which is replayed below
-        // through Java's HashMap layout; iterating a Rust HashMap would emit
-        // notices in a run-dependent order.
-        fn merge_group(
-            stats_by_trip: &mut HashMap<StringId, Stats>,
-            trip_order: &mut Vec<StringId>,
-            trip_id: StringId,
-            group: Stats,
-        ) {
-            if let Some(existing) = stats_by_trip.get_mut(&trip_id) {
-                existing.count += group.count;
-                existing.min_row = existing.min_row.min(group.min_row);
-                existing.max_row = existing.max_row.max(group.max_row);
-                existing.unsorted = true;
-            } else {
-                trip_order.push(trip_id);
-                stats_by_trip.insert(trip_id, group);
-            }
-        }
-
-        let mut stats_by_trip = HashMap::new();
-        let mut trip_order: Vec<StringId> = Vec::new();
-        let mut current_trip = StringId(0);
-        let mut current_stats = Stats::default();
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            if stop_time.trip_id.0 == 0 {
-                if current_trip.0 != 0 {
-                    merge_group(
-                        &mut stats_by_trip,
-                        &mut trip_order,
-                        current_trip,
-                        current_stats,
-                    );
-                    current_trip = StringId(0);
-                    current_stats = Stats::default();
-                }
-                continue;
-            }
-            if stop_time.trip_id != current_trip {
-                if current_trip.0 != 0 {
-                    merge_group(
-                        &mut stats_by_trip,
-                        &mut trip_order,
-                        current_trip,
-                        current_stats,
-                    );
-                }
-                current_trip = stop_time.trip_id;
-                current_stats = Stats::default();
-            }
-            let row = feed.stop_times.row_number(index);
-            current_stats.count += 1;
-            if current_stats.count == 1 {
-                current_stats.min_row = row;
-                current_stats.max_row = row;
-            } else {
-                current_stats.min_row = current_stats.min_row.min(row);
-                current_stats.max_row = current_stats.max_row.max(row);
-            }
-            if current_stats
-                .last_sequence
-                .is_some_and(|previous| stop_time.stop_sequence <= previous)
-            {
-                current_stats.unsorted = true;
-            }
-            current_stats.last_sequence = Some(stop_time.stop_sequence);
-        }
-        if current_trip.0 != 0 {
-            merge_group(
-                &mut stats_by_trip,
-                &mut trip_order,
-                current_trip,
-                current_stats,
-            );
-        }
         // Canonical StopTimesTripBlockOrderValidator emits from a Java HashMap
         // keyed by trip_id and filled in file order.
-        let trip_order = crate::java_order::java_hashmap_iteration_order(&trip_order, |trip_id| {
-            crate::java_order::java_string_hash(feed.pool.resolve(*trip_id).as_str())
-        });
-        for trip_id in trip_order {
-            let stats = &stats_by_trip[&trip_id];
-            let span = stats.max_row.saturating_sub(stats.min_row) + 1;
-            if !stats.unsorted && span <= stats.count {
-                continue;
+        let trip_groups = feed.stop_times_by_trip_java_order();
+        check_in_order(&trip_groups, notices, |_, &(trip_id, indices), notices| {
+            // Indices are ordered by stop_sequence, so a trip is in order when
+            // they follow each other and no stop_sequence repeats.
+            let unsorted = indices.windows(2).any(|pair| {
+                let [previous, next] = [pair[0], pair[1]];
+                next != previous + 1
+                    || feed.stop_times.rows[next].stop_sequence
+                        == feed.stop_times.rows[previous].stop_sequence
+            });
+            let rows = || {
+                indices
+                    .iter()
+                    .map(|&index| feed.stop_times.row_number(index))
+            };
+            let (Some(min_row), Some(max_row)) = (rows().min(), rows().max()) else {
+                return;
+            };
+            let span = max_row.saturating_sub(min_row) + 1;
+            if !unsorted && span <= indices.len() as u64 {
+                return;
             }
             let mut notice = ValidationNotice::new(
                 "unsorted_stop_times",
@@ -163,15 +93,15 @@ impl Validator for UnsortedStopTimesValidator {
                 "stop times for a trip are unsorted or non-contiguous in the file",
             );
             notice.insert_context_field("tripId", feed.pool.resolve(trip_id).as_str());
-            notice.insert_context_field("startCsvRowNumber", stats.min_row);
-            notice.insert_context_field("endCsvRowNumber", stats.max_row);
+            notice.insert_context_field("startCsvRowNumber", min_row);
+            notice.insert_context_field("endCsvRowNumber", max_row);
             notice.field_order = vec![
                 "tripId".into(),
                 "startCsvRowNumber".into(),
                 "endCsvRowNumber".into(),
             ];
             notices.push(notice);
-        }
+        });
     }
 }
 
@@ -184,31 +114,31 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let stops: HashMap<_, _> = feed
+        let stops: FxHashMap<_, _> = feed
             .stops
             .rows
             .iter()
             .map(|stop| (stop.stop_id, stop))
             .collect();
-        for (trip_index, trip) in feed.trips.rows.iter().enumerate() {
+        check_in_order(&feed.trips.rows, notices, |trip_index, trip, notices| {
             let Some(headsign) = trip
                 .trip_headsign
                 .as_deref()
                 .filter(|value| !value.is_empty())
             else {
-                continue;
+                return;
             };
             let Some(stop_time_indices) = feed.stop_times_by_trip.get(&trip.trip_id) else {
-                continue;
+                return;
             };
             if stop_time_indices.len() < 2 {
-                continue;
+                return;
             }
             let first = &feed.stop_times.rows[stop_time_indices[0]];
             let last = &feed.stop_times.rows[*stop_time_indices.last().unwrap()];
             // Circular trips are skipped (canonical v9 TripHeadsignValidator).
             if first.stop_id == last.stop_id {
-                continue;
+                return;
             }
             for &stop_time_index in &stop_time_indices[..stop_time_indices.len() - 1] {
                 let stop_time = &feed.stop_times.rows[stop_time_index];
@@ -243,7 +173,7 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
                 ];
                 notices.push(notice);
             }
-        }
+        });
     }
 }
 
@@ -267,7 +197,7 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
         let Some(shapes) = &feed.shapes else {
             return;
         };
-        let mut shape_completeness: HashMap<_, (usize, usize)> = HashMap::new();
+        let mut shape_completeness: FxHashMap<_, (usize, usize)> = FxHashMap::default();
         for shape in &shapes.rows {
             let entry = shape_completeness.entry(shape.shape_id).or_default();
             entry.0 += 1;
@@ -276,31 +206,32 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
             }
         }
         // The first row wins for a duplicated trip_id, as in the canonical index.
-        let mut trips: HashMap<StringId, (usize, &gtfs_guru_model::Trip)> = HashMap::new();
+        let mut trips: FxHashMap<StringId, (usize, &gtfs_guru_model::Trip)> = FxHashMap::default();
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             trips.entry(trip.trip_id).or_insert((index, trip));
         }
         // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id;
         // the first stop time with a distance is taken in stop_sequence order.
-        for (trip_id, indices) in feed.stop_times_by_trip_java_order() {
+        let trip_groups = feed.stop_times_by_trip_java_order();
+        check_in_order(&trip_groups, notices, |_, &(trip_id, indices), notices| {
             let Some(first_with_distance) = indices
                 .iter()
                 .copied()
                 .find(|&index| feed.stop_times.rows[index].shape_dist_traveled.is_some())
             else {
-                continue;
+                return;
             };
             let Some((trip_index, trip)) = trips.get(&trip_id).copied() else {
-                continue;
+                return;
             };
             let Some(shape_id) = trip.shape_id.filter(|id| id.0 != 0) else {
-                continue;
+                return;
             };
             let Some((total, with_distance)) = shape_completeness.get(&shape_id).copied() else {
-                continue;
+                return;
             };
             if total == with_distance {
-                continue;
+                return;
             }
             let mut notice = ValidationNotice::new(
                 "trip_with_shape_dist_traveled_but_no_shape_distances",
@@ -321,7 +252,7 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
                 "stopTimeCsvRowNumber".into(),
             ];
             notices.push(notice);
-        }
+        });
     }
 }
 
@@ -372,6 +303,7 @@ mod tests {
             ],
             row_numbers: vec![2, 3],
         };
+        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         UnsortedStopTimesValidator.validate(&feed, &mut notices);
         assert_eq!(notices.iter().next().unwrap().code, "unsorted_stop_times");
@@ -401,6 +333,7 @@ mod tests {
         ];
         feed.stop_times.row_numbers = vec![2, 3, 4];
 
+        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         UnsortedStopTimesValidator.validate(&feed, &mut notices);
 

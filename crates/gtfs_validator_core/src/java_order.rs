@@ -17,32 +17,27 @@ pub(crate) fn java_hashmap_iteration_order<T: Copy>(
     keys_in_insertion_order: &[T],
     hash: impl Fn(&T) -> i32,
 ) -> Vec<T> {
+    // Java doubles the table whenever an insertion takes it past the load
+    // factor. Doubling splits every bin in two and keeps the order within, so
+    // the final layout is the keys in insertion order, binned once by the
+    // final capacity.
     let mut capacity = 16usize;
-    let mut threshold = (capacity as f32 * 0.75) as usize;
-    let mut size = 0usize;
-    let mut buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-
-    for key in keys_in_insertion_order {
-        let h = java_spread_hash(hash(key));
-        let idx = (capacity - 1) & (h as usize);
-        buckets[idx].push(*key);
-        size += 1;
-        if size > threshold {
-            capacity *= 2;
-            threshold = (capacity as f32 * 0.75) as usize;
-            let mut new_buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-            for bucket in buckets {
-                for entry in bucket {
-                    let h = java_spread_hash(hash(&entry));
-                    let idx = (capacity - 1) & (h as usize);
-                    new_buckets[idx].push(entry);
-                }
-            }
-            buckets = new_buckets;
-        }
+    while keys_in_insertion_order.len() > capacity / 4 * 3 {
+        capacity *= 2;
     }
-
-    buckets.into_iter().flatten().collect()
+    let mut order: Vec<(u32, u32)> = keys_in_insertion_order
+        .iter()
+        .enumerate()
+        .map(|(index, key)| {
+            let bucket = (capacity - 1) as u32 & java_spread_hash(hash(key));
+            (bucket, index as u32)
+        })
+        .collect();
+    order.sort_unstable();
+    order
+        .into_iter()
+        .map(|(_, index)| keys_in_insertion_order[index as usize])
+        .collect()
 }
 
 fn java_spread_hash(hash: i32) -> u32 {
@@ -83,5 +78,47 @@ mod tests {
         let keys = ["b", "a", "q"];
         let order = java_hashmap_iteration_order(&keys, |key| java_string_hash(key));
         assert_eq!(order, vec!["a", "q", "b"]);
+    }
+
+    /// The table as Java grows it, one insertion at a time.
+    fn replayed_order(keys: &[(u32, i32)]) -> Vec<(u32, i32)> {
+        let bucket = |capacity: usize, hash: i32| (capacity - 1) & java_spread_hash(hash) as usize;
+        let mut capacity = 16usize;
+        let mut buckets: Vec<Vec<(u32, i32)>> = vec![Vec::new(); capacity];
+        for (count, key) in keys.iter().enumerate() {
+            buckets[bucket(capacity, key.1)].push(*key);
+            if count + 1 > (capacity as f32 * 0.75) as usize {
+                capacity *= 2;
+                let mut grown = vec![Vec::new(); capacity];
+                for entry in buckets.into_iter().flatten() {
+                    grown[bucket(capacity, entry.1)].push(entry);
+                }
+                buckets = grown;
+            }
+        }
+        buckets.into_iter().flatten().collect()
+    }
+
+    #[test]
+    fn binning_once_matches_growing_the_table() {
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        // Every size around the first resizes, then a few larger ones.
+        for size in (0..200).chain([383, 384, 385, 1536, 1537, 5000]) {
+            let keys: Vec<(u32, i32)> = (0..size)
+                .map(|index| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    // Few distinct hashes for some sizes, to share bins.
+                    let hash = if size % 3 == 0 { state % 50 } else { state };
+                    (index, hash as i32)
+                })
+                .collect();
+            assert_eq!(
+                java_hashmap_iteration_order(&keys, |key| key.1),
+                replayed_order(&keys),
+                "{size} keys"
+            );
+        }
     }
 }

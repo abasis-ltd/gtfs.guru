@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::feed::{STOP_TIMES_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
@@ -19,14 +19,14 @@ impl Validator for TripUsageValidator {
             return;
         }
 
-        let stop_time_trips: HashSet<gtfs_guru_model::StringId> = feed
+        let stop_time_trips: FxHashSet<gtfs_guru_model::StringId> = feed
             .stop_times
             .rows
-            .iter()
-            .map(|row| row.trip_id)
+            .chunk_by(|a, b| a.trip_id == b.trip_id)
+            .map(|run| run[0].trip_id)
             .filter(|id| id.0 != 0)
             .collect();
-        let mut reported: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut reported: FxHashSet<gtfs_guru_model::StringId> = FxHashSet::default();
 
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             let row_number = feed.trips.row_number(index);
