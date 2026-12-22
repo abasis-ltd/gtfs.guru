@@ -10,7 +10,7 @@ Which GTFS specification revision and which canonical validator release this ver
 
 | Feature | Java Validator | GTFS.Guru |
 |---------|---------------|-----------|
-| **Speed** | 1x | [4.6–6.7x faster](benchmarks.md) |
+| **Speed** | 1x | [7.0–8.7x faster](benchmarks.md) |
 | **Startup** | JVM warm-up | Native binary, no runtime |
 | **Python bindings** | ❌ | ✅ |
 | **WebAssembly** | ❌ | ✅ |

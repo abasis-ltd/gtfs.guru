@@ -55,8 +55,8 @@ schedules, routes, stops, fares, and shapes, in seconds, on your own machine.
 
 | | Java Validator | GTFS Guru |
 | :--- | :--- | :--- |
-| **Speed** | JVM startup + Java pipeline | Native binary, [4.6–6.7× faster](docs/benchmarks.md) |
-| **Memory** | 🐘 Heavy (JVM) | 🪶 Light (native) |
+| **Speed** | JVM startup + Java pipeline | Native binary, [7.0–8.7× faster](docs/benchmarks.md) |
+| **Memory, small feed** | 270 MB | 18 MB |
 | **Platform** | Java runtime required | Standalone binary |
 | **Python** | Wrapper only | Native (`pip install`) |
 | **Browser** | Server-side only | Browser-native (WASM) |
@@ -208,17 +208,20 @@ for your README.
 
 ## Performance
 
-Apple M3 Pro, warm page cache, each tool writing its normal report files:
+Version 1.3.0 on an Apple M5 Max, warm page cache, 8 threads, each tool writing
+its normal report files:
 
-| Feed | `stop_times.txt` rows | `gtfs.guru` | `gtfsvtor` 1.0.3 | canonical `gtfs-validator` 8.0.1 |
-| :--- | ---: | ---: | ---: | ---: |
-| MBTA Boston | 5.4M | **2.32 s** | 6.13 s | 10.60 s |
-| OVapi NL | 16.0M | **9.75 s** | 21.66 s | 65.18 s |
+| Feed | `stop_times.txt` rows | `gtfs.guru` | canonical `gtfs-validator` 9.0.1 |
+| :--- | ---: | ---: | ---: |
+| SBB Switzerland | 13.0M | **2.28 s** | 19.78 s |
+| OVapi NL | 15.6M | **3.01 s** | 21.00 s |
 
-On the small feeds in `test-gtfs-feeds/` (295 cases, median 1.6 KB), where JVM
-startup is most of the run rather than the validation work, the gap against the
-canonical validator widens to a median of **88x** (28-196x; 43% of cases above
-100x).
+Both tools use 3 to 4 GB of memory on feeds of this size.
+
+On the small feeds in `test-gtfs-feeds/` (326 cases, median 1.6 KB), where JVM
+startup is most of the run rather than the validation work, the gap widens to a
+median of **51x** (22-81x), and `gtfs.guru` needs a median of 18 MB of memory
+against 270 MB.
 
 Setup, caveats, and commands to reproduce: [**benchmarks**](docs/benchmarks.md).
 

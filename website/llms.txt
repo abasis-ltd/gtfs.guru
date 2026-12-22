@@ -38,10 +38,11 @@ with, and where the two diverge.
 
 | Measure | Canonical Java validator | GTFS Guru (Rust) |
 | --- | --- | --- |
-| MBTA feed benchmark | 10.60s | 2.32s (4.6x faster) |
-| OVapi Netherlands feed benchmark | 65.18s | 9.75s (6.7x faster) |
-| Peak memory | ~1.5 GB | ~150 MB |
-| Small feed (295-case test corpus) | 1.274s median | 0.016s median (88x faster; 28-196x range) |
+| SBB Switzerland feed benchmark | 19.78s | 2.28s (8.7x faster) |
+| OVapi Netherlands feed benchmark | 21.00s | 3.01s (7.0x faster) |
+| Peak memory, small feed | 270 MB median | 18 MB median (15x less) |
+| Peak memory, large feed (SBB / OVapi) | 4.2 GB / 3.3 GB | 3.3 GB / 4.0 GB |
+| Small feed (326-case test corpus) | 0.56s median | 0.0106s median (51x faster; 22-81x range) |
 | Runtime requirement | Java runtime, JVM startup per run | standalone binary, no runtime |
 | Browser | not available | WebAssembly, runs in the tab |
 | Python | wrapper around the JAR | native package (`pip install gtfs-guru`) |
@@ -49,12 +50,13 @@ with, and where the two diverge.
 | Validation rules | canonical rule set | 110 validators; see the notice directory for current codes and the compatibility page for known differences |
 | Licence | Apache 2.0 | Apache 2.0 |
 
-The two large-feed rows were run on an Apple M3 Pro with a warm page cache,
-each tool validating end to end with 8 threads and writing its normal reports
-(gtfs.guru n=5; canonical validator 8.0.1 on OpenJDK 21, n=3). The small-feed
-row is the median over every one of the 295 feeds in the project's test corpus
-(3 runs each, median 1.6 KB per feed): the speed-up there ranges from 28x to
-196x and 43% of cases exceed 100x, because on a feed that size the JVM's
+Measured in December 2026 on an Apple M5 Max with a warm page cache, each tool
+validating end to end and writing its normal reports: GTFS Guru 1.3.0 against
+the canonical validator 9.0.1 on OpenJDK 21. The large-feed rows use 8 threads
+and a 6 GB Java heap limit (median of 5 runs for GTFS Guru, 3 for Java). The
+small-feed row is the median over all 326 feeds in the project's test corpus
+(3 runs each, median 1.6 KB per feed): the speed-up there ranges from 22x to
+81x, because on a feed that size the JVM's
 startup is most of the run. Rule sets and report formats differ between the two
 tools, so these are whole-run times, not a per-rule comparison. Numbers and
 commands to reproduce: <https://abasis-ltd.github.io/gtfs.guru/benchmarks/>
