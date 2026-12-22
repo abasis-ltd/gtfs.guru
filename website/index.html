@@ -81,7 +81,7 @@
         "description": "A free, open-source GTFS validator written in Rust. Validates transit feeds in the browser via WebAssembly, on the desktop, from the command line, from Python, or in CI. Reports include file, row and field details when available.",
         "featureList": [
           "Validation checks with a guide for each notice code",
-          "Median 88x faster than the canonical Java validator on a small feed; 4.6-6.7x on large published benchmarks",
+          "Median 51x faster than the canonical Java validator on a small feed; 7.0-8.7x on large published benchmarks",
           "A feed you pick from your device is validated in the browser and never uploaded",
           "Browser validation via WebAssembly, no installation required",
           "Desktop app for macOS, Windows and Linux",
@@ -135,7 +135,7 @@
             "name": "How is GTFS Guru different from the canonical Java validator?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "It is a separate Rust implementation inspired by the canonical Java validator, not a port of it. The report shape and the notice codes are closely compatible, but the rule sets are not identical: the compatibility page lists exactly where they diverge. On speed, published benchmarks on an Apple M3 Pro with a warm page cache measure 4.6–6.7x faster than the canonical Java validator on large feeds: 2.32s versus 10.60s on the MBTA feed and 9.75s versus 65.18s on the OVapi Netherlands feed, using roughly 150 MB of memory instead of 1.5 GB. On small feeds the gap is much wider, because JVM startup is most of the run: across the project's 295-feed test corpus the median speed-up is 88x, 43% of cases exceed 100x and the widest is 196x. Rule sets and report formats differ between the two, so these are whole-run comparisons rather than per-rule ones. It also runs where the Java validator cannot: in a web browser and as a native Python package."
+              "text": "It is a separate Rust implementation inspired by the canonical Java validator, not a port of it. The report shape and the notice codes are closely compatible, but the rule sets are not identical: the compatibility page lists exactly where they diverge. On speed, published benchmarks on an Apple M5 Max with a warm page cache measure 7.0–8.7x faster than the canonical Java validator 9.0.1 on large feeds: 2.28s versus 19.78s on the SBB Switzerland feed and 3.01s versus 21.00s on the OVapi Netherlands feed. Both use 3 to 4 GB of memory on feeds of that size. On small feeds the gap is much wider, because JVM startup is most of the run: across the project's 326-feed test corpus the median speed-up is 51x and the widest is 81x, with a median of 18 MB of memory against 270 MB. Rule sets and report formats differ between the two, so these are whole-run comparisons rather than per-rule ones. It also runs where the Java validator cannot: in a web browser and as a native Python package."
             }
           },
           {
@@ -588,24 +588,29 @@
                 </thead>
                 <tbody>
                     <tr class="comparison-row">
-                        <th scope="row" class="col-feature">MBTA Boston<br><span class="col-note">38&nbsp;MB zip, 5.4M stop_times rows</span></th>
-                        <td class="col-old" data-label="Canonical Java validator">10.60s</td>
-                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">2.32s (4.6x faster)</td>
+                        <th scope="row" class="col-feature">SBB Switzerland<br><span class="col-note">79&nbsp;MB zip, 13.0M stop_times rows</span></th>
+                        <td class="col-old" data-label="Canonical Java validator">19.78s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">2.28s (8.7x faster)</td>
                     </tr>
                     <tr class="comparison-row">
-                        <th scope="row" class="col-feature">OVapi Netherlands<br><span class="col-note">198&nbsp;MB zip, 16.0M stop_times rows</span></th>
-                        <td class="col-old" data-label="Canonical Java validator">65.18s</td>
-                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">9.75s (6.7x faster)</td>
+                        <th scope="row" class="col-feature">OVapi Netherlands<br><span class="col-note">195&nbsp;MB zip, 15.6M stop_times rows</span></th>
+                        <td class="col-old" data-label="Canonical Java validator">21.00s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">3.01s (7.0x faster)</td>
                     </tr>
                     <tr class="comparison-row">
-                        <th scope="row" class="col-feature">Small feed<br><span class="col-note">295-case test corpus, median 1.6&nbsp;KB</span></th>
-                        <td class="col-old" data-label="Canonical Java validator">1.274s</td>
-                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">0.016s (88x faster, median)</td>
+                        <th scope="row" class="col-feature">Small feed<br><span class="col-note">326-case test corpus, median 1.6&nbsp;KB</span></th>
+                        <td class="col-old" data-label="Canonical Java validator">0.56s</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">0.0106s (51x faster, median)</td>
                     </tr>
                     <tr class="comparison-row">
-                        <th scope="row" class="col-feature">Memory use<br><span class="col-note">peak, OVapi NL run</span></th>
-                        <td class="col-old" data-label="Canonical Java validator">~1.5GB RAM</td>
-                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">~150MB RAM</td>
+                        <th scope="row" class="col-feature">Memory, small feed<br><span class="col-note">peak, same test corpus</span></th>
+                        <td class="col-old" data-label="Canonical Java validator">270&nbsp;MB</td>
+                        <td class="col-new highlight" data-label="GTFS Guru (Rust)">18&nbsp;MB (15x less, median)</td>
+                    </tr>
+                    <tr class="comparison-row">
+                        <th scope="row" class="col-feature">Memory, large feed<br><span class="col-note">peak, SBB / OVapi</span></th>
+                        <td class="col-old" data-label="Canonical Java validator">4.2&nbsp;GB / 3.3&nbsp;GB</td>
+                        <td class="col-new" data-label="GTFS Guru (Rust)">3.3&nbsp;GB / 4.0&nbsp;GB</td>
                     </tr>
                     <tr class="comparison-row">
                         <th scope="row" class="col-feature">Rule set</th>
@@ -630,11 +635,12 @@
                 </tbody>
             </table>
             <p class="benchmark-note">
-                Large-feed rows: Apple&nbsp;M3&nbsp;Pro, warm page cache, both tools running their full pipeline
-                with 8 threads and writing their normal report files (gtfs.guru n=5, canonical validator 8.0.1 n=3
-                under OpenJDK&nbsp;21). Small-feed row: every one of the 295 feeds in the project's test corpus, 3
-                runs each, median kept. Across them the speed-up ranges from 28x to 196x, and 43% of the cases are
-                at or above 100x, because on a feed this size the JVM's startup is most of the run. Rule sets and
+                Measured in December 2026 on an Apple&nbsp;M5&nbsp;Max with a warm page cache, both tools running
+                their full pipeline and writing their normal report files: GTFS Guru 1.3.0 against the canonical
+                validator 9.0.1 under OpenJDK&nbsp;21. Large-feed rows: 8 threads, a 6&nbsp;GB Java heap limit, median
+                of 5 runs for GTFS Guru and 3 for Java. Small-feed row: all 326 feeds in the project's test corpus, 3
+                runs each, median kept. Across them the speed-up ranges from 22x to 81x, because on a feed this
+                size the JVM's startup is most of the run. Rule sets and
                 report formats differ between the two tools, so these are whole-run comparisons, not per-rule ones.
                 Your own numbers will depend on your feed and machine.
                 <a href="https://abasis-ltd.github.io/gtfs.guru/benchmarks/">Full method and commands to reproduce</a>.
@@ -787,12 +793,12 @@ gtfs-guru --stdout -i feed.zip | jq .</code></pre>
                             of it. The report shape and the notice codes are closely compatible, but the rule sets are
                             not identical: <a href="compatibility/">the
                             compatibility page</a> lists where they diverge. On speed, published benchmarks
-                            (Apple&nbsp;M3&nbsp;Pro, warm page cache, 8 threads) measure 4.6–6.7x faster than the
-                            canonical validator 8.0.1 on large feeds: 2.32s versus 10.60s on the MBTA feed and 9.75s
-                            versus 65.18s on the OVapi Netherlands feed, using roughly 150&nbsp;MB of memory instead
-                            of 1.5&nbsp;GB. On small feeds the gap is much wider, because JVM startup is most of the
-                            run: across the project's 295-feed test corpus the median speed-up is 88x, 43% of cases
-                            exceed 100x and the widest is 196x. It also runs where the Java validator cannot: in a
+                            (Apple&nbsp;M5&nbsp;Max, warm page cache, 8 threads) measure 7.0–8.7x faster than the
+                            canonical validator 9.0.1 on large feeds: 2.28s versus 19.78s on the SBB Switzerland feed
+                            and 3.01s versus 21.00s on the OVapi Netherlands feed. Both use 3 to 4&nbsp;GB of memory on
+                            feeds of that size. On small feeds the gap is much wider, because JVM startup is most of the
+                            run: across the project's 326-feed test corpus the median speed-up is 51x and the
+                            widest is 81x, with a median of 18&nbsp;MB of memory against 270&nbsp;MB. It also runs where the Java validator cannot: in a
                             web browser and as a native Python package.
                     </p>
                 </div>
