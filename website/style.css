@@ -335,11 +335,6 @@ li a:not(.btn) {
     color: var(--text-primary);
 }
 
-.btn-lg {
-    padding: 0.8rem 1.5rem;
-    font-size: 1.05rem;
-}
-
 .btn-sm {
     padding: 0.4rem 0.8rem;
     font-size: 0.85rem;
@@ -365,7 +360,7 @@ li a:not(.btn) {
 
 /* Hero Section */
 .hero-section {
-    padding-top: 96px;
+    padding-top: 104px;
     padding-bottom: 72px;
     position: relative;
 }
@@ -373,21 +368,25 @@ li a:not(.btn) {
 /* One column, with the validator running full width below the copy rather
    than squeezed into a 50/50 split beside it. The validator is the product,
    not an illustration of it, and at half width its notice list, MCP preview
-   and result actions all had to wrap. */
+   and result actions all had to wrap. The copy above it stays at one
+   headline and one sentence so the file picker is on the first screen. */
 .hero-container {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 3rem;
+    gap: 1.5rem;
 }
 
-.hero-content {
-    max-width: 760px;
+.hero-content h1 {
+    font-size: clamp(1.95rem, 4vw, 3.25rem);
+    margin-bottom: 0.6rem;
 }
 
 .hero-visual {
     display: flex;
     flex-direction: column;
-    gap: 2.5rem;
+    gap: 1rem;
+    /* Keeps the mode tabs clear of the fixed bar when linked to. */
+    scroll-margin-top: 90px;
 }
 
 .hero-container > *,
@@ -395,10 +394,10 @@ li a:not(.btn) {
     min-width: 0;
 }
 
-/* One plain line under the buttons instead of a row of pills above the
+/* One plain line under the validator instead of a row of pills above the
    headline. scripts/check-release-version.py reads the release link. */
 .hero-meta {
-    margin-top: 1.5rem;
+    margin: 0;
     font-size: 0.95rem;
     color: var(--text-secondary);
 }
@@ -426,19 +425,10 @@ h1 {
 }
 
 .hero-sub {
-    font-size: 1.15rem;
+    font-size: 1.1rem;
     color: var(--text-secondary);
-    margin-bottom: 2rem;
-    max-width: 620px;
-}
-
-.hero-actions {
-    display: flex;
-    gap: 1rem;
-    /* The stats row used to follow here and needed the air. The validator card
-       follows now, and the hero grid already puts 3rem between them. */
     margin-bottom: 0;
-    flex-wrap: wrap;
+    max-width: 760px;
 }
 
 /* Panel. Named .glass-card for history; there is no glass left in it.
@@ -459,24 +449,9 @@ h1 {
     flex-direction: column;
 }
 
-.validator-header {
-    background: rgba(20, 20, 20, 0.03);
-    padding: 0.8rem 1.2rem;
-    display: flex;
-    align-items: center;
-    border-bottom: 1px solid var(--border);
-    justify-content: space-between;
-}
-
-.window-title {
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-}
-
 .validator-body {
     flex-grow: 1;
-    padding: 2rem;
+    padding: 1.5rem;
     display: flex;
     flex-direction: column;
 }
@@ -520,7 +495,8 @@ h1 {
     justify-content: center;
     transition: all 0.3s;
     cursor: pointer;
-    min-height: 260px;
+    min-height: 230px;
+    padding: 1.25rem 1rem;
 }
 
 .diff-inputs {
@@ -622,7 +598,7 @@ h1 {
 
 .upload-limit-note {
     margin: 0.85rem 1rem 0;
-    max-width: 34ch;
+    max-width: 27rem;
     text-align: center;
     font-size: 0.78rem;
     line-height: 1.45;
@@ -1543,7 +1519,6 @@ footer {
 /* Responsive */
 @media (max-width: 900px) {
 
-    .hero-container,
     .features-grid,
     .agency-content,
     .tech-grid {
@@ -2498,58 +2473,15 @@ footer {
     }
 
     .hero-container {
-        gap: 1.75rem;
+        gap: 1.25rem;
     }
 
     .hero-sub {
         font-size: 1.02rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .hero-actions {
-        width: 100%;
-        gap: 0.6rem;
-    }
-
-    .hero-actions .btn-lg {
-        width: 100%;
-        justify-content: center;
-    }
-
-    .hero-visual {
-        gap: 2rem;
     }
 
     h1 {
         font-size: 1.95rem;
-    }
-
-    /* "Validate a feed" only scrolls to the card directly below it here, so
-       on a phone it costs a full row and buys nothing. The example and the
-       download stay, side by side. Both get the same outlined box: a bordered
-       button next to a bare ghost one read as unrelated, and "Download desktop
-       app" broke over two lines while "Try an example" sat on one. */
-    .hero-actions .btn-primary {
-        display: none;
-    }
-
-    .hero-actions {
-        flex-direction: row;
-    }
-
-    .hero-actions .btn-lg {
-        flex: 1 1 0;
-        width: auto;
-        min-height: 48px;
-        padding: 0.6rem 0.75rem;
-        font-size: 0.92rem;
-        line-height: 1.25;
-        text-align: center;
-    }
-
-    .hero-actions .btn-ghost {
-        border-color: var(--border);
-        color: var(--text-primary);
     }
 
     .upload-state {

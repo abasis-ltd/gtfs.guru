@@ -1033,18 +1033,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tryDemoBtn) {
             tryDemoBtn.addEventListener('click', handleDemoFeed);
         }
-        // The hero button scrolls the validator into view first, so the report
-        // lands where the reader is already looking.
-        const heroDemoBtn = document.getElementById('hero-demo-btn');
-        if (heroDemoBtn) {
-            heroDemoBtn.addEventListener('click', () => {
-                document.getElementById('validator')?.scrollIntoView({
-                    behavior: reducedMotion.matches ? 'auto' : 'smooth',
-                    block: 'start',
-                });
-                handleDemoFeed();
-            });
-        }
 
         // Reset
         function resetValidator() {

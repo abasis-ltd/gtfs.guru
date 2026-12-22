@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Changed
 
 - Large feeds validate 2.5 to 5 times faster on a multi-core machine and
@@ -15,6 +17,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - The command line and web server store at most 1,000 notices per code and
   severity, which is what the reports list. Totals still count every notice,
   and `--sarif` and the `--fix` options still use the full list.
+- Rust library: `GtfsFeed` has a new public field, `trip_order`. Code that
+  builds the struct field by field has to set it.
 
 ### Fixed
 
@@ -519,7 +523,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.1.2...v1.2.0
