@@ -12,8 +12,9 @@ real_world_actual/
 .env
 
 # Test data, benchmark input, and build output. The image needs none of it, and
-# docker.yml runs on every v* tag, so it would otherwise ship ~160 MB of feeds
-# into the build context each release. Keep this list in step with .gitignore.
+# deploy-web.yml builds it on every web change, so it would otherwise ship
+# ~160 MB of feeds into the build context each time. Keep this list in step
+# with .gitignore.
 benchmark-feeds/
 test-gtfs-feeds/
 mobility-data-test-feeds/
