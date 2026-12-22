@@ -402,22 +402,29 @@ impl ParseJob {
     }
 }
 
+/// See [`reserve_rows`].
+const MAX_GROWTH: f64 = 4.0;
+
 /// Grows `rows` to the expected size of the table instead of doubling it: for
 /// tens of millions of rows the spare half, and the old copy that is alive
-/// while it is being moved, outweigh the table itself. Room that turns out not
-/// to be needed is never touched, so it costs address space only.
+/// while it is being moved, outweigh the table itself.
+///
+/// The size of a zip member is whatever the archive says, so it only steers
+/// the estimate: no step reserves more than `MAX_GROWTH` times the rows that
+/// were really read. The steps are fractions of the expected size, so the last
+/// move happens a quarter of the way in, while two copies are still small.
 fn reserve_rows<T>(rows: &mut Vec<T>, additional: usize, bytes_read: u64, file_bytes: u64) {
     if rows.capacity() - rows.len() >= additional {
         return;
     }
     let needed = rows.len() + additional;
-    let expected = needed as f64 * (file_bytes as f64 / bytes_read.max(1) as f64) * 1.125;
-    // The declared size of a zip member is whatever the archive says.
-    let row_bytes = std::mem::size_of::<T>().max(1) as u64;
-    let limit = file_bytes.saturating_mul(16) / row_bytes;
-    let target = (expected as u64).min(limit) as usize;
+    let mut expected = needed as f64 * (file_bytes as f64 / bytes_read.max(1) as f64) * 1.125;
+    while expected > needed as f64 * MAX_GROWTH {
+        expected /= MAX_GROWTH;
+    }
+    let target = expected as usize;
     if target > needed {
-        // Falls back to ordinary growth if the address space is not there.
+        // Falls back to ordinary growth if the memory is not there.
         let _ = rows.try_reserve_exact(target - rows.len());
     }
 }
@@ -918,14 +925,20 @@ mod tests {
     }
 
     #[test]
-    fn reserves_once_and_never_trusts_the_declared_size_blindly() {
+    fn reserves_the_expected_size_but_only_in_proportion_to_rows_read() {
+        // A third of the file read: the rest is reserved in one step.
         let mut rows: Vec<u64> = Vec::new();
-        reserve_rows(&mut rows, 1000, 10_000, 1_000_000);
-        assert!(rows.capacity() >= 100_000 && rows.capacity() < 200_000);
+        reserve_rows(&mut rows, 1000, 10_000, 30_000);
+        assert!((3000..4000).contains(&rows.capacity()));
 
-        // Two-byte rows in a file that claims 1 MB: 16 bytes per declared byte.
-        let mut rows: Vec<[u64; 8]> = Vec::new();
-        reserve_rows(&mut rows, 1000, 2_000, 1_000_000);
-        assert!(rows.capacity() <= 16 * 1_000_000 / 64);
+        // An archive that claims 4 GiB gets no more than the rows read earn.
+        let mut rows: Vec<u64> = Vec::new();
+        reserve_rows(&mut rows, 1000, 10_000, 4 << 30);
+        assert!(rows.capacity() <= 4000);
+
+        // The step before the last one stops at a quarter of the file.
+        let mut rows: Vec<u64> = Vec::new();
+        reserve_rows(&mut rows, 1000, 10_000, 80_000);
+        assert!((2000..3000).contains(&rows.capacity()));
     }
 }
