@@ -7,6 +7,24 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Large feeds validate 2.5 to 5 times faster on a multi-core machine and
+  need a third to a half less memory: tables of 32 MB and more are parsed in
+  parallel blocks, and rules share one stop-times index.
+- The command line and web server store at most 1,000 notices per code and
+  severity, which is what the reports list. Totals still count every notice,
+  and `--sarif` and the `--fix` options still use the full list.
+
+### Fixed
+
+- A damaged archive member of 32 MB or more is reported in
+  `system_errors.json`. Before, the rows read up to the damage were
+  validated as if the table were complete.
+- When a row cannot be parsed (an unescaped quote or too many columns), the
+  notices for that row, the one before it, and all later rows are left out,
+  as in the canonical validator.
+
 ## [1.2.2] - 2026-12-10
 
 ### Changed

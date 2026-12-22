@@ -1,3 +1,4 @@
+use super::in_order::check_in_order;
 use crate::{
     validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer, NoticeSeverity,
     ValidationNotice, Validator,
@@ -23,63 +24,32 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
         // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id,
         // with each trip's stop times in stop_sequence order. A stable order
         // also keeps the capped notice sample identical across runs.
-        let by_trip: Vec<Vec<(u64, &StopTime)>> = feed
-            .stop_times_by_trip_java_order()
-            .into_iter()
-            .map(|(_, indices)| {
-                indices
-                    .iter()
-                    .map(|&index| {
-                        (
-                            feed.stop_times.row_number(index),
-                            &feed.stop_times.rows[index],
-                        )
-                    })
-                    .collect()
-            })
-            .collect();
-
-        // Parallelize validation of trips
-        #[cfg(feature = "parallel")]
-        let results: Vec<NoticeContainer> = {
-            use rayon::prelude::*;
-            let ctx = crate::ValidationContextState::capture();
-            by_trip
-                .par_iter()
-                .map(|stop_times| {
-                    let _guards = ctx.apply();
-                    validate_trip(stop_times, locations, feed)
+        let trip_groups = feed.stop_times_by_trip_java_order();
+        check_in_order(&trip_groups, notices, |_, (_, indices), notices| {
+            // Only stop times with a complete window can overlap.
+            let stop_times: Vec<&StopTime> = indices
+                .iter()
+                .map(|&index| &feed.stop_times.rows[index])
+                .filter(|stop_time| {
+                    stop_time.start_pickup_drop_off_window.is_some()
+                        && stop_time.end_pickup_drop_off_window.is_some()
                 })
-                .collect()
-        };
-
-        #[cfg(feature = "parallel")]
-        {
-            for result in results {
-                notices.merge(result);
-            }
-        }
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            for stop_times in &by_trip {
-                let result = validate_trip(stop_times, locations, feed);
-                notices.merge(result);
-            }
-        }
+                .collect();
+            validate_trip(&stop_times, locations, feed, notices);
+        });
     }
 }
 
 fn validate_trip(
-    stop_times: &[(u64, &StopTime)],
+    stop_times: &[&StopTime],
     locations: Option<&crate::geojson::LocationsGeoJson>,
     feed: &GtfsFeed,
-) -> NoticeContainer {
-    let mut notices = NoticeContainer::new();
+    notices: &mut NoticeContainer,
+) {
     for i in 0..stop_times.len() {
         for j in (i + 1)..stop_times.len() {
-            let (_row_a, stop_time_a) = stop_times[i];
-            let (_row_b, stop_time_b) = stop_times[j];
+            let stop_time_a = stop_times[i];
+            let stop_time_b = stop_times[j];
 
             if should_skip_pair(stop_time_a, stop_time_b) {
                 continue;
@@ -173,7 +143,6 @@ fn validate_trip(
             }
         }
     }
-    notices
 }
 
 fn should_skip_pair(a: &StopTime, b: &StopTime) -> bool {

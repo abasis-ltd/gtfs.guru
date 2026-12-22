@@ -27,11 +27,12 @@ use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
 use gtfs_guru_core::{
-    default_runner, set_cancellation_token, validate_input, CancellationToken, GtfsInput,
-    NoticeContainer,
+    default_runner, set_cancellation_token, set_notice_group_limit, validate_input,
+    CancellationToken, GtfsInput, NoticeContainer,
 };
 use gtfs_guru_report::{
     write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, ValidationReport,
+    MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
 };
 
 // The repo-root website/ is the single source of truth: it is what the static
@@ -1517,6 +1518,9 @@ fn run_validation(
         .map(|code| gtfs_guru_core::set_validation_country_code(Some(code)));
     // Same for the cancellation signal the processing timeout sets.
     let _cancel_guard = set_cancellation_token(Some(cancel.clone()));
+    // Only the reports leave this function, and they list a bounded sample.
+    let _notice_limit_guard =
+        set_notice_group_limit(Some(MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY));
     let input = GtfsInput::from_path(input_path)?;
     let runner = default_runner();
     let outcome = validate_input(&input, &runner);

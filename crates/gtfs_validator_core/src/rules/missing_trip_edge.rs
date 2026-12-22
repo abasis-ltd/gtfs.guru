@@ -1,3 +1,4 @@
+use super::in_order::check_in_order;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_MISSING_TRIP_EDGE: &str = "missing_trip_edge";
@@ -14,55 +15,22 @@ impl Validator for MissingTripEdgeValidator {
         // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
         let trip_groups = feed.stop_times_by_trip_java_order();
 
-        #[cfg(feature = "parallel")]
-        {
-            let results: Vec<NoticeContainer> = {
-                use rayon::prelude::*;
-                let ctx = crate::ValidationContextState::capture();
-                trip_groups
-                    .par_iter()
-                    .map(|(trip_id, stop_time_indices)| {
-                        let _guards = ctx.apply();
-                        Self::check_trip(feed, *trip_id, stop_time_indices)
-                    })
-                    .collect()
-            };
-
-            for result in results {
-                notices.merge(result);
-            }
-        }
-
-        #[cfg(not(feature = "parallel"))]
-        {
-            // Use pre-built index - indices are already sorted by stop_sequence
-            for (trip_id, indices) in trip_groups {
-                let result = Self::check_trip(feed, trip_id, indices);
-                notices.merge(result);
-            }
-        }
+        check_in_order(&trip_groups, notices, |_, (_, indices), notices| {
+            Self::check_trip(feed, indices, notices);
+        });
     }
 }
 
 impl MissingTripEdgeValidator {
-    fn check_trip(
-        feed: &GtfsFeed,
-        _trip_id: gtfs_guru_model::StringId,
-        indices: &[usize],
-    ) -> NoticeContainer {
-        let mut notices = NoticeContainer::new();
-        if indices.is_empty() {
-            return notices;
+    fn check_trip(feed: &GtfsFeed, indices: &[usize], notices: &mut NoticeContainer) {
+        // The index is sorted by stop_sequence.
+        let (Some(&first_idx), Some(&last_idx)) = (indices.first(), indices.last()) else {
+            return;
+        };
+        for index in [first_idx, last_idx] {
+            let stop_time = &feed.stop_times.rows[index];
+            check_trip_edge(stop_time, feed.stop_times.row_number(index), notices, feed);
         }
-        let first_idx = indices[0];
-        let last_idx = indices[indices.len() - 1];
-        let first = &feed.stop_times.rows[first_idx];
-        let last = &feed.stop_times.rows[last_idx];
-        let first_row = feed.stop_times.row_number(first_idx);
-        let last_row = feed.stop_times.row_number(last_idx);
-        check_trip_edge(first, first_row, &mut notices, feed);
-        check_trip_edge(last, last_row, &mut notices, feed);
-        notices
     }
 }
 

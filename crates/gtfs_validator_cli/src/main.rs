@@ -29,7 +29,7 @@ use gtfs_guru_core::{
 use gtfs_guru_profile::{FeedExplanation, FeedProfile, ValidationOverview};
 use gtfs_guru_report::{
     write_html_report, Badge, HtmlReportContext, MemoryUsageRecord, ReportSummary,
-    ReportSummaryContext, SarifReport, ValidationReport,
+    ReportSummaryContext, SarifReport, ValidationReport, MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
 };
 
 /// Severity threshold at which a completed validation exits non-zero.
@@ -385,6 +385,17 @@ fn main() -> anyhow::Result<()> {
         None
     };
 
+    // SARIF lists every notice and fixes act on every notice; the reports show
+    // a bounded sample next to exact totals.
+    let fixing = args.fix_dry_run || args.fix || args.fix_unsafe;
+    let _notice_limit_guard = if args.sarif.is_none() && !fixing {
+        Some(gtfs_guru_core::set_notice_group_limit(Some(
+            MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
+        )))
+    } else {
+        None
+    };
+
     let runner = default_runner();
     let started_at = Instant::now();
     let mut memory_usage_records = Vec::new();
@@ -414,7 +425,10 @@ fn main() -> anyhow::Result<()> {
         "ValidationRunner.run",
     );
     let elapsed = started_at.elapsed();
-    let (validation_notices, system_errors) = if outcome.feed.is_none() {
+    // The process is about to end: leave the feed to the OS instead of freeing
+    // tens of millions of rows one by one.
+    let feed = outcome.feed.map(std::mem::ManuallyDrop::new);
+    let (validation_notices, system_errors) = if feed.is_none() {
         (NoticeContainer::new(), outcome.notices)
     } else {
         (outcome.notices, NoticeContainer::new())
@@ -460,7 +474,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(validated_at) = args.validated_at.as_deref() {
         summary_context = summary_context.with_validated_at(validated_at);
     }
-    if let Some(feed) = outcome.feed.as_ref() {
+    if let Some(feed) = feed.as_deref() {
         summary_context = summary_context.with_feed(feed);
     }
     let summary = ReportSummary::from_context(summary_context);
@@ -476,7 +490,7 @@ fn main() -> anyhow::Result<()> {
         .system_errors_report_name
         .clone()
         .unwrap_or_else(|| "system_errors.json".to_string());
-    let stdout_report_container = if outcome.feed.is_some() {
+    let stdout_report_container = if feed.is_some() {
         &validation_notices
     } else {
         &system_errors
@@ -543,7 +557,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Handle auto-fix options
-    if args.fix_dry_run || args.fix || args.fix_unsafe {
+    if fixing {
         handle_fixes(&validation_notices, &args, &input, &runner)?;
     }
 

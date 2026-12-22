@@ -23,6 +23,8 @@
 // would silently keep compiling if a field later became non-Send.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "parallel")]
+mod csv_blocks;
 pub mod csv_reader;
 pub mod csv_scan;
 mod csv_schema;

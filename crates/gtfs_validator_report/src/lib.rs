@@ -46,7 +46,10 @@ const DEFAULT_COUNTRY_CODE: &str = "ZZ";
 const DEFAULT_HTML_REPORT_NAME: &str = "report.html";
 const DEFAULT_SYSTEM_ERRORS_REPORT_NAME: &str = "system_errors.json";
 const DEFAULT_VALIDATION_REPORT_NAME: &str = "report.json";
-const MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY: usize = 1000;
+/// Notices of one code and severity a report lists; its totals count them all.
+/// Validations whose only output is reports need not store more than this (see
+/// `gtfs_guru_core::set_notice_group_limit`).
+pub const MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY: usize = 1000;
 
 #[derive(Debug, Serialize)]
 pub struct ValidationReport {
@@ -797,7 +800,7 @@ fn unique_id_count<'a, T: 'a, F>(items: impl Iterator<Item = &'a T>, key: F) -> 
 where
     F: Fn(&'a T) -> Option<StringId>,
 {
-    let mut unique = HashSet::new();
+    let mut unique = FxHashSet::default();
     for item in items {
         if let Some(value) = key(item) {
             if has_id(value) {
@@ -1242,8 +1245,14 @@ fn has_trip_with_all_fields(feed: &GtfsFeed) -> bool {
         has_departure_time: bool,
     }
 
-    let mut by_trip: HashMap<StringId, Flags> = HashMap::new();
-    for stop_time in &feed.stop_times.rows {
+    // Few feeds have Flex locations at all; skip the per-trip bookkeeping then.
+    let stop_times = &feed.stop_times.rows;
+    if !stop_times.iter().any(|row| has_id_opt(row.location_id)) {
+        return false;
+    }
+
+    let mut by_trip: FxHashMap<StringId, Flags> = FxHashMap::default();
+    for stop_time in stop_times {
         let trip_id = stop_time.trip_id;
         if !has_id(trip_id) {
             continue;

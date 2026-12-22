@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::LocationType;
@@ -23,7 +23,7 @@ impl Validator for StopZoneIdValidator {
             return;
         }
 
-        let route_ids_with_zones: HashSet<gtfs_guru_model::StringId> = fare_rules
+        let route_ids_with_zones: FxHashSet<gtfs_guru_model::StringId> = fare_rules
             .rows
             .iter()
             .filter(|rule| fare_rule_has_zone_fields(rule))
@@ -34,8 +34,8 @@ impl Validator for StopZoneIdValidator {
             return;
         }
 
-        let mut trip_route_ids: HashMap<gtfs_guru_model::StringId, gtfs_guru_model::StringId> =
-            HashMap::new();
+        let mut trip_route_ids: FxHashMap<gtfs_guru_model::StringId, gtfs_guru_model::StringId> =
+            FxHashMap::default();
         for trip in &feed.trips.rows {
             let trip_id = trip.trip_id;
             if trip_id.0 == 0 {
@@ -48,10 +48,10 @@ impl Validator for StopZoneIdValidator {
             trip_route_ids.insert(trip_id, route_id);
         }
 
-        let mut stop_routes: HashMap<
+        let mut stop_routes: FxHashMap<
             gtfs_guru_model::StringId,
-            HashSet<gtfs_guru_model::StringId>,
-        > = HashMap::new();
+            FxHashSet<gtfs_guru_model::StringId>,
+        > = FxHashMap::default();
         for stop_time in &feed.stop_times.rows {
             let stop_id = stop_time.stop_id;
             if stop_id.0 == 0 {

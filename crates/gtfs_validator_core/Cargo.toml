@@ -11,7 +11,7 @@ keywords = ["gtfs", "transit", "validator", "gis"]
 categories = ["parsing", "science"]
 [features]
 default = ["parallel"]
-parallel = ["rayon"]
+parallel = ["rayon", "dep:csv-core", "dep:memchr"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -19,6 +19,9 @@ thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 csv = { workspace = true }
+# Already in the tree through `csv`; the block loader drives them directly.
+csv-core = { version = "0.1", optional = true }
+memchr = { version = "2", optional = true }
 zip = { workspace = true }
 tracing = { workspace = true }
 chrono = { workspace = true }
@@ -34,6 +37,12 @@ unicode-general-category = "1.1.0"
 [dependencies.gtfs-guru-model]
 path = "../gtfs_model"
 version = "1.2.2"
+
+# Inflating the archive is the one loading step that cannot be parallelized.
+# zlib-rs (pure Rust) does it about twice as fast as miniz_oxide; WASM keeps the
+# smaller miniz_oxide.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+flate2 = { workspace = true, features = ["zlib-rs"] }
 
 [build-dependencies]
 regex = { workspace = true }

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::feed::STOPS_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
@@ -20,7 +20,7 @@ impl Validator for UnusedStopValidator {
             return;
         }
 
-        let mut used_stop_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut used_stop_ids: FxHashSet<gtfs_guru_model::StringId> = FxHashSet::default();
         for stop_time in &feed.stop_times.rows {
             let stop_id = stop_time.stop_id;
             if stop_id.0 != 0 {
@@ -30,10 +30,8 @@ impl Validator for UnusedStopValidator {
 
         // Also check parent stations of used stops
         let mut all_used_ids = used_stop_ids.clone();
-        let stops_by_id: std::collections::HashMap<
-            gtfs_guru_model::StringId,
-            &gtfs_guru_model::Stop,
-        > = feed.stops.rows.iter().map(|s| (s.stop_id, s)).collect();
+        let stops_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
+            feed.stops.rows.iter().map(|s| (s.stop_id, s)).collect();
 
         let mut queue: Vec<gtfs_guru_model::StringId> = used_stop_ids.into_iter().collect();
         while let Some(id) = queue.pop() {

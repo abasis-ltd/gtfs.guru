@@ -4,6 +4,7 @@ pub use java_float::parse_java_double;
 
 use compact_str::CompactString;
 use std::fmt;
+use std::num::NonZeroI32;
 
 use chrono::NaiveDate;
 use serde::de::{self, Visitor};
@@ -216,66 +217,80 @@ impl<'de> Deserialize<'de> for GtfsDate {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GtfsTime {
-    total_seconds: i32,
+    /// Total seconds with the sign bit flipped. Zero would be `i32::MIN`
+    /// seconds, which no time is, and leaves `Option<GtfsTime>` at four bytes:
+    /// `stop_times.txt` rows hold four of them.
+    biased_seconds: NonZeroI32,
+}
+
+impl Default for GtfsTime {
+    fn default() -> Self {
+        Self::from_seconds(0)
+    }
+}
+
+impl fmt::Debug for GtfsTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GtfsTime")
+            .field("total_seconds", &self.total_seconds())
+            .finish()
+    }
 }
 
 impl GtfsTime {
+    /// `i32::MIN` is stored as `i32::MIN + 1`.
     pub fn from_seconds(total_seconds: i32) -> Self {
-        Self { total_seconds }
+        let biased_seconds =
+            NonZeroI32::new(total_seconds ^ i32::MIN).unwrap_or(NonZeroI32::new(1).unwrap());
+        Self { biased_seconds }
     }
 
     pub fn parse(value: &str) -> Result<Self, GtfsParseError> {
         let trimmed = value.trim();
-        let parts: Vec<&str> = trimmed.split(':').collect();
         // Canonical pattern `(\d{1,3}):(\d\d):(\d\d)`: it rejects signs,
         // single-digit minutes/seconds, and hours long enough to overflow
         // `hours * 3600` (a panic in debug builds, a wrapped time in release).
-        let digits = |part: &str, min: usize, max: usize| {
-            (min..=max).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit())
+        let (hours, minutes, seconds) = match *trimmed.as_bytes() {
+            [h, b':', m1, m2, b':', s1, s2] => ([b'0', b'0', h], [m1, m2], [s1, s2]),
+            [h1, h2, b':', m1, m2, b':', s1, s2] => ([b'0', h1, h2], [m1, m2], [s1, s2]),
+            [h1, h2, h3, b':', m1, m2, b':', s1, s2] => ([h1, h2, h3], [m1, m2], [s1, s2]),
+            _ => return Err(GtfsParseError::InvalidTimeFormat(value.to_string())),
         };
-        if parts.len() != 3
-            || !digits(parts[0], 1, 3)
-            || !digits(parts[1], 2, 2)
-            || !digits(parts[2], 2, 2)
-        {
+        let number = |digits: &[u8]| {
+            digits.iter().try_fold(0i32, |number, digit| {
+                digit
+                    .is_ascii_digit()
+                    .then(|| number * 10 + i32::from(digit - b'0'))
+            })
+        };
+        let (Some(hours), Some(minutes), Some(seconds)) =
+            (number(&hours), number(&minutes), number(&seconds))
+        else {
             return Err(GtfsParseError::InvalidTimeFormat(value.to_string()));
-        }
-
-        let hours: i32 = parts[0]
-            .parse()
-            .map_err(|_| GtfsParseError::InvalidTimeFormat(value.to_string()))?;
-        let minutes: i32 = parts[1]
-            .parse()
-            .map_err(|_| GtfsParseError::InvalidTimeFormat(value.to_string()))?;
-        let seconds: i32 = parts[2]
-            .parse()
-            .map_err(|_| GtfsParseError::InvalidTimeFormat(value.to_string()))?;
-
-        if hours < 0 || !(0..=59).contains(&minutes) || !(0..=59).contains(&seconds) {
+        };
+        if minutes > 59 || seconds > 59 {
             return Err(GtfsParseError::InvalidTimeValue(value.to_string()));
         }
 
-        Ok(Self {
-            total_seconds: hours * 3600 + minutes * 60 + seconds,
-        })
+        Ok(Self::from_seconds(hours * 3600 + minutes * 60 + seconds))
     }
 
     pub fn total_seconds(&self) -> i32 {
-        self.total_seconds
+        self.biased_seconds.get() ^ i32::MIN
     }
 
     pub fn hours(&self) -> i32 {
-        self.total_seconds / 3600
+        self.total_seconds() / 3600
     }
 
     pub fn minutes(&self) -> i32 {
-        (self.total_seconds % 3600) / 60
+        (self.total_seconds() % 3600) / 60
     }
 
     pub fn seconds(&self) -> i32 {
-        self.total_seconds % 60
+        self.total_seconds() % 60
     }
 }
 
@@ -1295,6 +1310,23 @@ mod tests {
     }
 
     #[test]
+    fn times_keep_their_value_and_optional_ones_cost_nothing_extra() {
+        for seconds in [i32::MIN + 1, -1, 0, 1, 86_400, i32::MAX] {
+            assert_eq!(GtfsTime::from_seconds(seconds).total_seconds(), seconds);
+        }
+        assert_eq!(
+            GtfsTime::from_seconds(i32::MIN).total_seconds(),
+            i32::MIN + 1
+        );
+        assert_eq!(GtfsTime::default().total_seconds(), 0);
+        assert_eq!(
+            format!("{:?}", GtfsTime::from_seconds(90)),
+            "GtfsTime { total_seconds: 90 }"
+        );
+        assert_eq!(std::mem::size_of::<Option<GtfsTime>>(), 4);
+    }
+
+    #[test]
     fn scoped_interner_restores_previous_hook() {
         clear_thread_local_hooks();
         set_thread_local_interner(|_| StringId(1));
@@ -1350,6 +1382,17 @@ mod tests {
         // Shapes the canonical `(\d{1,3}):(\d\d):(\d\d)` pattern rejects.
         assert!(GtfsTime::parse("8:0:0").is_err());
         assert!(GtfsTime::parse("+8:00:00").is_err());
+        for value in [
+            "",
+            ":00:00",
+            "08:00",
+            "08:00:00:00",
+            "08:0:000",
+            "08-00-00",
+            "é:00:00",
+        ] {
+            assert!(GtfsTime::parse(value).is_err(), "{value}");
+        }
         assert!(GtfsTime::parse("1000:00:00").is_err());
         assert!(GtfsTime::parse("999999:00:00").is_err());
         assert_eq!(

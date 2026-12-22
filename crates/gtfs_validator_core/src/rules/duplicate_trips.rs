@@ -3,11 +3,13 @@
 //! Not to be confused with the Google-only `duplicate_trip` rule in
 //! `google_rules.rs`, which also compares route, direction, block and shape.
 
-use std::collections::HashMap;
+use std::collections::hash_map::{Entry, RandomState};
+use std::hash::{BuildHasher, Hash, Hasher};
 
 use crate::feed::{STOP_TIMES_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{GtfsTime, StringId};
+use gtfs_guru_model::{GtfsTime, StopTime, StringId, Trip};
+use rustc_hash::FxHashMap;
 
 const CODE_DUPLICATE_TRIPS: &str = "duplicate_trips";
 
@@ -23,13 +25,6 @@ const ABSENT_TIME: i32 = -1;
 #[derive(Debug, Default)]
 pub struct DuplicateTripsValidator;
 
-/// Everything two trips must share to be duplicates.
-#[derive(PartialEq, Eq, Hash)]
-struct TripKey {
-    service_id: StringId,
-    stop_times: Vec<(StringId, i32, i32)>,
-}
-
 impl Validator for DuplicateTripsValidator {
     fn name(&self) -> &'static str {
         "duplicate_trips"
@@ -39,59 +34,103 @@ impl Validator for DuplicateTripsValidator {
         if feed.table_has_errors(TRIPS_FILE) || feed.table_has_errors(STOP_TIMES_FILE) {
             return;
         }
-        // The canonical validator buckets trips by a fingerprint and compares
-        // candidates exactly; keying on the exact values gives the same first
-        // match, since each key keeps the first trip (in trips.txt order) that
-        // produced it.
-        let mut first_trip_by_key: HashMap<TripKey, (StringId, &[usize])> =
-            HashMap::with_capacity(feed.trips.rows.len());
-        for trip in &feed.trips.rows {
-            if trip.trip_id.0 == 0 {
-                continue;
+        // Like the canonical validator, bucket trips by a fingerprint and
+        // compare candidates exactly. The hasher is randomly seeded, so a feed
+        // cannot be built to collide.
+        let hasher = RandomState::new();
+        let fingerprint = |trip: &Trip| {
+            let stop_times = trip_stop_times(feed, trip.trip_id)?;
+            let mut hash = hasher.build_hasher();
+            trip.service_id.hash(&mut hash);
+            stop_times.len().hash(&mut hash);
+            for &index in stop_times {
+                let key = stop_time_key(&feed.stop_times.rows[index]);
+                if key.0 .0 == 0 {
+                    return None;
+                }
+                key.hash(&mut hash);
             }
-            let Some(stop_time_indices) = feed
-                .stop_times_by_trip
-                .get(&trip.trip_id)
-                .filter(|indices| !indices.is_empty())
-            else {
+            Some(hash.finish())
+        };
+        #[cfg(feature = "parallel")]
+        let fingerprints: Vec<Option<u64>> = {
+            use rayon::prelude::*;
+            feed.trips.rows.par_iter().map(fingerprint).collect()
+        };
+        #[cfg(not(feature = "parallel"))]
+        let fingerprints: Vec<Option<u64>> = feed.trips.rows.iter().map(fingerprint).collect();
+
+        // The first trip, in trips.txt order, of every kind. Trips that differ
+        // but share a fingerprint take the next free one.
+        let mut first_trips: FxHashMap<u64, u32> =
+            FxHashMap::with_capacity_and_hasher(feed.trips.rows.len(), Default::default());
+        for (index, (trip, fingerprint)) in feed.trips.rows.iter().zip(fingerprints).enumerate() {
+            let Some(mut slot) = fingerprint else {
                 continue;
             };
-            let stop_times: Option<Vec<(StringId, i32, i32)>> = stop_time_indices
-                .iter()
-                .map(|&index| {
-                    let stop_time = &feed.stop_times.rows[index];
-                    (stop_time.stop_id.0 != 0).then(|| {
-                        (
-                            stop_time.stop_id,
-                            seconds(stop_time.arrival_time),
-                            seconds(stop_time.departure_time),
-                        )
-                    })
-                })
-                .collect();
-            let Some(stop_times) = stop_times else {
+            let first = loop {
+                match first_trips.entry(slot) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(index as u32);
+                        break None;
+                    }
+                    Entry::Occupied(entry) => {
+                        let first = &feed.trips.rows[*entry.get() as usize];
+                        if same_trip(feed, first, trip) {
+                            break Some(first);
+                        }
+                        slot = slot.wrapping_add(1);
+                    }
+                }
+            };
+            let Some(first) = first else {
                 continue;
             };
-            let key = TripKey {
-                service_id: trip.service_id,
-                stop_times,
+            let first_row = |trip: &Trip| {
+                let indices = trip_stop_times(feed, trip.trip_id).unwrap_or_default();
+                indices
+                    .first()
+                    .map(|&index| feed.stop_times.row_number(index))
             };
-            match first_trip_by_key.get(&key) {
-                Some(&(first_trip_id, first_indices)) => {
-                    notices.push(duplicate_trips_notice(
-                        feed,
-                        first_trip_id,
-                        feed.stop_times.row_number(first_indices[0]),
-                        trip.trip_id,
-                        feed.stop_times.row_number(stop_time_indices[0]),
-                    ));
-                }
-                None => {
-                    first_trip_by_key.insert(key, (trip.trip_id, stop_time_indices.as_slice()));
-                }
+            if let (Some(row_1), Some(row_2)) = (first_row(first), first_row(trip)) {
+                notices.push(duplicate_trips_notice(
+                    feed,
+                    first.trip_id,
+                    row_1,
+                    trip.trip_id,
+                    row_2,
+                ));
             }
         }
     }
+}
+
+/// Rows of a trip's stop times in stop_sequence order, if it has any.
+fn trip_stop_times(feed: &GtfsFeed, trip_id: StringId) -> Option<&[usize]> {
+    if trip_id.0 == 0 {
+        return None;
+    }
+    let indices = feed.stop_times_by_trip.get(&trip_id)?;
+    (!indices.is_empty()).then_some(indices.as_slice())
+}
+
+/// What two stop times must share for their trips to be duplicates.
+fn stop_time_key(stop_time: &StopTime) -> (StringId, i32, i32) {
+    (
+        stop_time.stop_id,
+        seconds(stop_time.arrival_time),
+        seconds(stop_time.departure_time),
+    )
+}
+
+fn same_trip(feed: &GtfsFeed, a: &Trip, b: &Trip) -> bool {
+    let keys = |trip: &Trip| {
+        let indices = trip_stop_times(feed, trip.trip_id).unwrap_or_default();
+        indices
+            .iter()
+            .map(|&index| stop_time_key(&feed.stop_times.rows[index]))
+    };
+    a.service_id == b.service_id && keys(a).eq(keys(b))
 }
 
 fn seconds(time: Option<GtfsTime>) -> i32 {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
@@ -35,7 +35,7 @@ impl Validator for StopTimesRecordValidator {
             return;
         }
 
-        let mut trip_counts: HashMap<StringId, usize> = HashMap::new();
+        let mut trip_counts: FxHashMap<StringId, usize> = FxHashMap::default();
         for stop_time in &feed.stop_times.rows {
             let trip_id = stop_time.trip_id;
             if trip_id.0 == 0 {

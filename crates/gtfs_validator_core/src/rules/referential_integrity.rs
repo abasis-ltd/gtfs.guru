@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use crate::{
     feed::{
@@ -67,7 +67,7 @@ impl Validator for ReferentialIntegrityValidator {
         let frequencies_ok = !feed.table_has_errors(FREQUENCIES_FILE);
         let attributions_ok = !feed.table_has_errors(ATTRIBUTIONS_FILE);
 
-        let stop_ids: HashSet<gtfs_guru_model::StringId> = if stops_ok {
+        let stop_ids: FxHashSet<gtfs_guru_model::StringId> = if stops_ok {
             feed.stops
                 .rows
                 .iter()
@@ -75,9 +75,9 @@ impl Validator for ReferentialIntegrityValidator {
                 .filter(|id| id.0 != 0)
                 .collect()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let trip_ids: HashSet<gtfs_guru_model::StringId> = if trips_ok {
+        let trip_ids: FxHashSet<gtfs_guru_model::StringId> = if trips_ok {
             feed.trips
                 .rows
                 .iter()
@@ -85,9 +85,9 @@ impl Validator for ReferentialIntegrityValidator {
                 .filter(|id| id.0 != 0)
                 .collect()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let route_ids: HashSet<gtfs_guru_model::StringId> = if routes_ok {
+        let route_ids: FxHashSet<gtfs_guru_model::StringId> = if routes_ok {
             feed.routes
                 .rows
                 .iter()
@@ -95,9 +95,9 @@ impl Validator for ReferentialIntegrityValidator {
                 .filter(|id| id.0 != 0)
                 .collect()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let shape_ids: HashSet<gtfs_guru_model::StringId> = if shapes_ok {
+        let shape_ids: FxHashSet<gtfs_guru_model::StringId> = if shapes_ok {
             feed.shapes
                 .as_ref()
                 .map(|table| {
@@ -110,9 +110,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let area_ids: HashSet<gtfs_guru_model::StringId> = if areas_ok {
+        let area_ids: FxHashSet<gtfs_guru_model::StringId> = if areas_ok {
             feed.areas
                 .as_ref()
                 .map(|table| {
@@ -125,9 +125,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let fare_media_ids: HashSet<gtfs_guru_model::StringId> = if fare_media_ok {
+        let fare_media_ids: FxHashSet<gtfs_guru_model::StringId> = if fare_media_ok {
             feed.fare_media
                 .as_ref()
                 .map(|table| {
@@ -140,9 +140,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let fare_product_ids: HashSet<gtfs_guru_model::StringId> = if fare_products_ok {
+        let fare_product_ids: FxHashSet<gtfs_guru_model::StringId> = if fare_products_ok {
             feed.fare_products
                 .as_ref()
                 .map(|table| {
@@ -155,9 +155,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let rider_category_ids: HashSet<gtfs_guru_model::StringId> = if rider_categories_ok {
+        let rider_category_ids: FxHashSet<gtfs_guru_model::StringId> = if rider_categories_ok {
             feed.rider_categories
                 .as_ref()
                 .map(|table| {
@@ -170,9 +170,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let timeframe_group_ids: HashSet<gtfs_guru_model::StringId> = if timeframes_ok {
+        let timeframe_group_ids: FxHashSet<gtfs_guru_model::StringId> = if timeframes_ok {
             feed.timeframes
                 .as_ref()
                 .map(|table| {
@@ -185,9 +185,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let fare_leg_group_ids: HashSet<gtfs_guru_model::StringId> = if fare_leg_rules_ok {
+        let fare_leg_group_ids: FxHashSet<gtfs_guru_model::StringId> = if fare_leg_rules_ok {
             feed.fare_leg_rules
                 .as_ref()
                 .map(|table| {
@@ -200,9 +200,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let location_group_ids: HashSet<gtfs_guru_model::StringId> = if location_groups_ok {
+        let location_group_ids: FxHashSet<gtfs_guru_model::StringId> = if location_groups_ok {
             feed.location_groups
                 .as_ref()
                 .map(|table| {
@@ -215,9 +215,9 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
-        let booking_rule_ids: HashSet<gtfs_guru_model::StringId> = if booking_rules_ok {
+        let booking_rule_ids: FxHashSet<gtfs_guru_model::StringId> = if booking_rules_ok {
             feed.booking_rules
                 .as_ref()
                 .map(|table| {
@@ -230,10 +230,10 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
 
-        let fare_ids: HashSet<gtfs_guru_model::StringId> = if fare_attributes_ok {
+        let fare_ids: FxHashSet<gtfs_guru_model::StringId> = if fare_attributes_ok {
             feed.fare_attributes
                 .as_ref()
                 .map(|table| {
@@ -246,10 +246,10 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
 
-        let zone_ids: HashSet<gtfs_guru_model::StringId> = if stops_ok {
+        let zone_ids: FxHashSet<gtfs_guru_model::StringId> = if stops_ok {
             feed.stops
                 .rows
                 .iter()
@@ -257,10 +257,10 @@ impl Validator for ReferentialIntegrityValidator {
                 .filter(|id| id.0 != 0)
                 .collect()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
 
-        let agency_ids: HashSet<gtfs_guru_model::StringId> = if agency_ok {
+        let agency_ids: FxHashSet<gtfs_guru_model::StringId> = if agency_ok {
             feed.agency
                 .rows
                 .iter()
@@ -268,10 +268,10 @@ impl Validator for ReferentialIntegrityValidator {
                 .filter(|id| id.0 != 0)
                 .collect()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
 
-        let level_ids: HashSet<gtfs_guru_model::StringId> = if levels_ok {
+        let level_ids: FxHashSet<gtfs_guru_model::StringId> = if levels_ok {
             feed.levels
                 .as_ref()
                 .map(|table| {
@@ -284,7 +284,7 @@ impl Validator for ReferentialIntegrityValidator {
                 })
                 .unwrap_or_default()
         } else {
-            HashSet::new()
+            FxHashSet::default()
         };
         let has_levels = levels_ok && feed.levels.is_some();
 
@@ -769,7 +769,7 @@ impl Validator for ReferentialIntegrityValidator {
 
         if route_networks_ok {
             if let Some(route_networks) = &feed.route_networks {
-                let networks_file_ids: HashSet<gtfs_guru_model::StringId> = feed
+                let networks_file_ids: FxHashSet<gtfs_guru_model::StringId> = feed
                     .networks
                     .iter()
                     .flat_map(|networks| networks.rows.iter().map(|network| network.network_id))
