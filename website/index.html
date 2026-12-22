@@ -236,30 +236,10 @@
                     Check schedules, stops and routes for errors before publication. The report explains what to fix
                     and shows the affected file, row and field when available.
                 </p>
-
-                <div class="hero-actions">
-                    <a href="#validator" class="btn btn-primary btn-lg">
-                        Validate a feed
-                    </a>
-                    <button type="button" class="btn btn-secondary btn-lg" id="hero-demo-btn">
-                        Try an example
-                    </button>
-                    <a href="#download" class="btn btn-ghost btn-lg">
-                        Download desktop app
-                    </a>
-                </div>
-                <!-- scripts/check-release-version.py keeps this link on the current release. -->
-                <p class="hero-meta">
-                    <a href="changelog/" data-release-version="1.2.2">Version 1.2.2 release notes</a>.
-                    Free and open source. Files you pick stay in your browser.
-                </p>
             </div>
 
             <div class="hero-visual" id="validator">
                 <div class="validator-ui glass-card" id="drop-zone">
-                    <div class="validator-header">
-                        <span class="window-title">Validate in your browser</span>
-                    </div>
                     <div class="validator-body">
                         <div id="error-container" class="error-container hidden">
                             <i data-lucide="alert-circle"></i>
@@ -285,8 +265,8 @@
                                 <button type="button" class="btn btn-primary" id="choose-file-btn">
                                     <i data-lucide="folder-open"></i> Choose GTFS ZIP
                                 </button>
-                                <p class="sub-text upload-limit-note">Up to 150&nbsp;MB zipped / 700&nbsp;MB unpacked.
-                                    Larger feeds: use the <a href="#download">desktop app</a> or the CLI.</p>
+                                <p class="sub-text upload-limit-note">Files you pick stay in your browser.
+                                    Up to 150&nbsp;MB zipped / 700&nbsp;MB unpacked. Larger feeds: use the <a href="#download">desktop app</a> or the CLI.</p>
                                 <input type="file" id="file-input" accept=".zip" aria-label="GTFS zip file to validate" hidden>
                             </div>
 
@@ -430,6 +410,12 @@
                     </div>
                 </div>
 
+                <!-- scripts/check-release-version.py keeps this link on the current release. -->
+                <p class="hero-meta">
+                    Free and open source.
+                    <a href="#download">Download the desktop app</a> or read the
+                    <a href="changelog/" data-release-version="1.2.2">version 1.2.2 release notes</a>.
+                </p>
             </div>
 
             <!-- Report Modal -->
