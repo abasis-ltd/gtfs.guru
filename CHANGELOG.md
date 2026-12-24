@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Large feeds need 12 to 14% less memory at peak: each `stop_times.txt` row
+  takes 104 bytes instead of 136.
+- Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
+  are now `Option<StringId>`, interned in the feed's string pool like the ids.
+  Read them with `feed.pool.resolve(id)`.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed
