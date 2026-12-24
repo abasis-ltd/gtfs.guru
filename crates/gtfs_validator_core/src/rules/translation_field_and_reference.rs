@@ -299,7 +299,7 @@ fn string_column_values(feed: &GtfsFeed, table: &str, column: &str) -> Option<Ha
         ("stop_times", "stop_id") => all(stop_times, |r| id(r.stop_id)),
         ("stop_times", "location_group_id") => all(stop_times, |r| opt_id(r.location_group_id)),
         ("stop_times", "location_id") => all(stop_times, |r| opt_id(r.location_id)),
-        ("stop_times", "stop_headsign") => all(stop_times, |r| text(&r.stop_headsign)),
+        ("stop_times", "stop_headsign") => all(stop_times, |r| opt_id(r.stop_headsign)),
         ("stop_times", "pickup_booking_rule_id") => {
             all(stop_times, |r| opt_id(r.pickup_booking_rule_id))
         }

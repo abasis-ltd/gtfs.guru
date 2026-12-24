@@ -1226,7 +1226,7 @@ fn has_headsigns(feed: &GtfsFeed) -> bool {
             .stop_times
             .rows
             .iter()
-            .any(|stop_time| has_text(&stop_time.stop_headsign))
+            .any(|stop_time| has_id_opt(stop_time.stop_headsign))
 }
 
 fn has_trip_with_only_location_id(feed: &GtfsFeed) -> bool {

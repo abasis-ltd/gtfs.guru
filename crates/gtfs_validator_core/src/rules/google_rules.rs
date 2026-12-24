@@ -181,7 +181,8 @@ impl Validator for StopHeadsignFormatValidator {
         let invalid_chars = ['!', '$', '%', '\\', '*', '=', '_'];
 
         for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            if let Some(headsign) = &stop_time.stop_headsign {
+            if let Some(headsign) = stop_time.stop_headsign {
+                let headsign = feed.pool.resolve(headsign);
                 if headsign.chars().any(|c| invalid_chars.contains(&c)) {
                     let row_number = feed.stop_times.row_number(index);
                     let mut notice = ValidationNotice::new(
@@ -606,15 +607,15 @@ mod tests {
         feed.stop_times = CsvTable {
             rows: vec![
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Destination".into()), // Valid
+                    stop_headsign: Some(feed.pool.intern("Destination")), // Valid
                     ..Default::default()
                 },
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Start vs End".into()), // Valid
+                    stop_headsign: Some(feed.pool.intern("Start vs End")), // Valid
                     ..Default::default()
                 },
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Test!Special".into()), // Invalid - contains !
+                    stop_headsign: Some(feed.pool.intern("Test!Special")), // Invalid - contains !
                     ..Default::default()
                 },
             ],
