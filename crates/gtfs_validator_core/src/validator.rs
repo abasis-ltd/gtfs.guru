@@ -501,7 +501,9 @@ mod tests {
             "table_name,field_name,language,translation,record_id,record_sub_id,field_value\n\
              stop_times,stop_headsign,de,Y,T1,1,\n\
              stop_times,stop_headsign,fr,Y,,,X\n\
-             stop_times,trip_id,fr,Y,,,T1\n",
+             stop_times,trip_id,fr,Y,,,T1\n\
+             shapes,shape_id,de,Y,L,1,\n\
+             shapes,shape_id,fr,Y,,,L\n",
         ),
         (
             "booking_rules.txt",
@@ -535,19 +537,24 @@ mod tests {
         "referential_integrity",
         "shape_to_stop_matching",
         "stop_headsign_format",
-        "trip_shape_distance",
     ];
 
-    /// The rows of stop_times.txt take many times the memory of its patterns.
-    #[test]
-    fn no_rule_writes_out_stop_times() {
-        let dir = std::env::temp_dir().join(format!("gtfs_guru_packed_{}", std::process::id()));
+    /// Loads [`FEED`] from a directory of the test with this name.
+    fn load_feed(test: &str) -> GtfsFeed {
+        let dir = std::env::temp_dir().join(format!("gtfs_guru_{test}_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, text) in FEED {
             std::fs::write(dir.join(name), text).unwrap();
         }
         let feed = GtfsFeed::from_input(&crate::GtfsInput::from_path(&dir).unwrap()).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+        feed
+    }
+
+    /// The rows of stop_times.txt take many times the memory of its patterns.
+    #[test]
+    fn no_rule_writes_out_stop_times() {
+        let feed = load_feed("stop_times");
         assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
         assert_eq!(feed.stop_times.len(), 5);
         // Some rules only ask for stop times when these files are missing.
@@ -570,6 +577,29 @@ mod tests {
             }
         }
         assert_eq!(writing, WRITING_OUT.iter().copied().collect());
+    }
+
+    /// The rows of shapes.txt take several times the memory of its lines.
+    #[test]
+    fn only_shape_matching_writes_out_shapes() {
+        let feed = load_feed("shapes");
+        assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
+
+        let mut writing = std::collections::BTreeSet::new();
+        for (google, thorough) in [(false, false), (false, true), (true, false)] {
+            let _google = crate::set_google_rules_enabled(google);
+            let _thorough = crate::set_thorough_mode_enabled(thorough);
+            for validator in &crate::default_runner().validators {
+                let feed = feed.clone();
+                let shapes = feed.shapes.as_ref().unwrap();
+                assert_eq!((shapes.len(), shapes.is_written_out()), (3, false));
+                validator.validate(&feed, &mut NoticeContainer::new());
+                if shapes.is_written_out() {
+                    writing.insert(validator.name());
+                }
+            }
+        }
+        assert_eq!(writing, ["shape_to_stop_matching"].into());
     }
 
     fn dummy_feed() -> GtfsFeed {

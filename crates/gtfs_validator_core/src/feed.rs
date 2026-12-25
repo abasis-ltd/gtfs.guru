@@ -4,7 +4,7 @@ use gtfs_guru_model::{
     Agency, Area, Attribution, BookingRules, Calendar, CalendarDate, FareAttribute,
     FareLegJoinRule, FareLegRule, FareMedia, FareProduct, FareRule, FareTransferRule, FeedInfo,
     Frequency, Level, License, LocationGroup, LocationGroupStop, Network, Pathway, RiderCategory,
-    Route, RouteNetwork, Shape, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
+    Route, RouteNetwork, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
 };
 use std::collections::HashMap;
 
@@ -26,6 +26,7 @@ const STREAMING_THRESHOLD_BYTES: u64 = if cfg!(gtfs_small_blocks) {
 use crate::geojson::{GeoJsonFeatureCollection, LocationsGeoJson};
 use crate::input::GtfsBytesReader;
 use crate::progress::ProgressHandler;
+use crate::shape_lines::Shapes;
 use crate::trip_patterns::StopTimes;
 use crate::{
     CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, KeyedTable, NoticeContainer,
@@ -130,7 +131,7 @@ pub struct GtfsFeed {
     pub stop_areas: Option<CsvTable<StopArea>>,
     pub timeframes: Option<CsvTable<Timeframe>>,
     pub rider_categories: Option<CsvTable<RiderCategory>>,
-    pub shapes: Option<CsvTable<Shape>>,
+    pub shapes: Option<Shapes>,
     pub frequencies: Option<CsvTable<Frequency>>,
     pub transfers: Option<CsvTable<Transfer>>,
     pub location_groups: Option<CsvTable<LocationGroup>>,
@@ -392,7 +393,7 @@ impl GtfsFeed {
         let stop_areas = load_file!(STOP_AREAS_FILE)?;
         let timeframes = load_file!(TIMEFRAMES_FILE)?;
         let rider_categories = load_file!(RIDER_CATEGORIES_FILE)?;
-        let shapes = load_file!(SHAPES_FILE)?;
+        let shapes = load_file!(SHAPES_FILE)?.map(Shapes::pack);
         let frequencies = load_file!(FREQUENCIES_FILE)?;
         let transfers = load_file!(TRANSFERS_FILE)?;
         let location_groups = load_file!(LOCATION_GROUPS_FILE)?;
@@ -657,7 +658,10 @@ impl GtfsFeed {
             },
             || {
                 rayon::join(
-                    || loader.load(SHAPES_FILE),
+                    || {
+                        let (res, notices, status) = loader.load(SHAPES_FILE);
+                        (res.map(|table| table.map(Shapes::pack)), notices, status)
+                    },
                     || {
                         rayon::join(
                             || {
@@ -1285,7 +1289,7 @@ impl GtfsFeed {
         let stop_areas = load_file!(STOP_AREAS_FILE)?;
         let timeframes = load_file!(TIMEFRAMES_FILE)?;
         let rider_categories = load_file!(RIDER_CATEGORIES_FILE)?;
-        let shapes = load_file!(SHAPES_FILE)?;
+        let shapes = load_file!(SHAPES_FILE)?.map(Shapes::pack);
         let frequencies = load_file!(FREQUENCIES_FILE)?;
         let transfers = load_file!(TRANSFERS_FILE)?;
         let location_groups = load_file!(LOCATION_GROUPS_FILE)?;

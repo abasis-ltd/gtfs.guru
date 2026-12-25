@@ -201,12 +201,9 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
             return;
         };
         let mut shape_completeness: FxHashMap<_, (usize, usize)> = FxHashMap::default();
-        for shape in &shapes.rows {
-            let entry = shape_completeness.entry(shape.shape_id).or_default();
-            entry.0 += 1;
-            if shape.shape_dist_traveled.is_some() {
-                entry.1 += 1;
-            }
+        for line in shapes.packed().lines() {
+            let with_distance = (0..line.len()).filter(|&at| line.distance(at).is_some());
+            shape_completeness.insert(line.shape_id(), (line.len(), with_distance.count()));
         }
         // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id;
         // the first stop time with a distance is taken in stop_sequence order.
@@ -251,6 +248,7 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
 mod tests {
     use super::*;
     use crate::{CsvTable, TableStatus};
+    use crate::shape_lines::Shapes;
     use gtfs_guru_model::{Calendar, GtfsDate, Shape, Stop, StopTime, Trip};
 
     #[test]
@@ -607,7 +605,7 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id,
@@ -616,7 +614,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         TripHeadsignMatchesIntermediateStopValidator.validate(&feed, &mut notices);

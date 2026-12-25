@@ -1,6 +1,5 @@
 use super::in_order::check_in_order;
-use rustc_hash::FxHashMap;
-
+use crate::shape_lines::ShapeLines;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_TRIP_DISTANCE_EXCEEDS_SHAPE_DISTANCE: &str = "trip_distance_exceeds_shape_distance";
@@ -17,40 +16,30 @@ impl Validator for TripAndShapeDistanceValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let shapes = match &feed.shapes {
-            Some(shapes) => shapes,
-            None => return,
+        let Some(shapes) = &feed.shapes else {
+            return;
         };
+        let shapes = shapes.packed();
 
-        // Pre-build index: shape_id -> (max_dist, lat, lon) - O(shapes) instead of O(trips × shapes)
-        let mut shape_max_dist: FxHashMap<gtfs_guru_model::StringId, (f64, f64, f64)> =
-            FxHashMap::default();
-        for shape in &shapes.rows {
-            let shape_id = shape.shape_id;
-            if shape_id.0 == 0 {
+        let mut shape_max_dist = vec![(0.0, 0.0, 0.0); shapes.lines().len()];
+        for run in shapes.runs().filter(|run| run.has_distances()) {
+            let Some(position) = shapes.position(run.shape_id()) else {
                 continue;
+            };
+            let max = &mut shape_max_dist[position];
+            for at in 0..run.len() {
+                let dist = run.distance(at).unwrap_or(0.0);
+                if dist > max.0 {
+                    let (lat, lon) = run.point(at);
+                    *max = (dist, lat, lon);
+                }
             }
-            let dist = shape.shape_dist_traveled.unwrap_or(0.0);
-            let entry = shape_max_dist.entry(shape_id).or_insert((0.0, 0.0, 0.0));
-            if dist > entry.0 {
-                *entry = (dist, shape.shape_pt_lat, shape.shape_pt_lon);
-            }
-        }
-
-        let mut stops_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            FxHashMap::default();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
         }
 
         // Create a thread-safe context
         let context = ValidationContext {
+            shapes,
             shape_max_dist,
-            stops_by_id,
         };
 
         check_in_order(&feed.trips.rows, notices, |trip_index, trip, notices| {
@@ -60,8 +49,10 @@ impl Validator for TripAndShapeDistanceValidator {
 }
 
 struct ValidationContext<'a> {
-    shape_max_dist: FxHashMap<gtfs_guru_model::StringId, (f64, f64, f64)>,
-    stops_by_id: FxHashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
+    shapes: &'a ShapeLines,
+    /// By the position of the shape, its greatest distance with the latitude
+    /// and longitude of the first point in the file that has it.
+    shape_max_dist: Vec<(f64, f64, f64)>,
 }
 
 fn check_trip(
@@ -72,44 +63,34 @@ fn check_trip(
     notices: &mut NoticeContainer,
 ) {
     let trip_id = trip.trip_id;
-    if trip_id.0 == 0 {
+    let Some(shape_id) = trip.shape_id else {
+        return;
+    };
+    let Some(position) = context.shapes.position(shape_id) else {
+        return;
+    };
+    let (max_shape_dist, shape_lat, shape_lon) = context.shape_max_dist[position];
+    if max_shape_dist <= 0.0 {
         return;
     }
-    let Some(shape_id) = trip.shape_id.filter(|id| id.0 != 0) else {
+
+    let patterns = feed.stop_times.patterns();
+    let Some(stop_times) = patterns.trip(trip_id) else {
         return;
     };
-
-    // Use the pre-calculated index from feed
-    let stop_time_indices = match feed.stop_times_by_trip.get(&trip_id) {
-        Some(indices) if !indices.is_empty() => indices,
-        _ => return,
-    };
-
-    // We need the last stop time. Indices are sorted by stop_sequence in feed.rs
-    let last_index = stop_time_indices[stop_time_indices.len() - 1];
-    let last_stop_time = &feed.stop_times.rows[last_index];
-
-    if last_stop_time.stop_id.0 == 0 {
+    // The rows of a trip are in stop_sequence order.
+    let last_stop_time = patterns.row(stop_times, patterns.len_of(stop_times) - 1);
+    let Some(stop_index) = feed.stops.last_position(last_stop_time.stop_id) else {
         return;
-    }
-    let stop = match context.stops_by_id.get(&last_stop_time.stop_id) {
-        Some(stop) => *stop,
-        None => return,
     };
+    let stop = &feed.stops.rows[stop_index];
     let (Some(stop_lat), Some(stop_lon)) = (stop.stop_lat, stop.stop_lon) else {
         return;
     };
 
     let max_stop_time_dist = last_stop_time.shape_dist_traveled.unwrap_or(0.0);
-
-    let (max_shape_dist, shape_lat, shape_lon) = match context.shape_max_dist.get(&shape_id) {
-        Some(&data) if data.0 > 0.0 => data,
-        _ => return,
-    };
-
-    let distance_meters = haversine_meters(shape_lat, shape_lon, stop_lat, stop_lon);
-
     if max_stop_time_dist > max_shape_dist {
+        let distance_meters = haversine_meters(shape_lat, shape_lon, stop_lat, stop_lon);
         let (code, severity, message) = if distance_meters > DISTANCE_THRESHOLD_METERS {
             (
                 CODE_TRIP_DISTANCE_EXCEEDS_SHAPE_DISTANCE,
@@ -155,6 +136,7 @@ fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Shape, Stop, StopTime, Trip};
 
@@ -171,7 +153,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -181,7 +163,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {
@@ -212,7 +194,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         TripAndShapeDistanceValidator.validate(&feed, &mut notices);
 
         let notice = notices
@@ -239,7 +220,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -249,7 +230,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {
@@ -280,12 +261,79 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         TripAndShapeDistanceValidator.validate(&feed, &mut notices);
 
         assert!(notices
             .iter()
             .any(|n| n.code == CODE_TRIP_DISTANCE_EXCEEDS_SHAPE_DISTANCE_BELOW_THRESHOLD));
+    }
+
+    #[test]
+    fn compares_the_last_stop_with_the_first_of_the_farthest_points() {
+        let mut feed = GtfsFeed::default();
+        let point = |shape_pt_sequence, shape_pt_lat, shape_dist_traveled| Shape {
+            shape_id: feed.pool.intern("SH1"),
+            shape_pt_sequence,
+            shape_pt_lat,
+            shape_dist_traveled,
+            ..Default::default()
+        };
+        feed.shapes = Some(Shapes::from(CsvTable {
+            rows: vec![
+                point(3, 1.0, Some(10.0)),
+                point(1, 2.0, Some(10.0)),
+                point(2, 3.0, Some(5.0)),
+                point(4, 4.0, None),
+            ],
+            ..Default::default()
+        }));
+        let stop = |stop_id, stop_lat| Stop {
+            stop_id: feed.pool.intern(stop_id),
+            stop_lat: Some(stop_lat),
+            stop_lon: Some(0.0),
+            ..Default::default()
+        };
+        // The last row of a repeated stop_id counts.
+        feed.stops = CsvTable {
+            rows: vec![stop("S1", 5.0), stop("S2", 6.0), stop("S1", 1.0)],
+            ..Default::default()
+        }
+        .into();
+        let stop_time = |stop_id, stop_sequence, distance| StopTime {
+            trip_id: feed.pool.intern("T1"),
+            stop_id: feed.pool.intern(stop_id),
+            stop_sequence,
+            shape_dist_traveled: Some(distance),
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            rows: vec![stop_time("S1", 9, 20.0), stop_time("S2", 1, 30.0)],
+            ..Default::default()
+        }
+        .into();
+        let trip = |trip_id| Trip {
+            trip_id: feed.pool.intern(trip_id),
+            shape_id: Some(feed.pool.intern("SH1")),
+            ..Default::default()
+        };
+        feed.trips = CsvTable {
+            headers: Vec::new(),
+            rows: ["T2", "T1", "", "T1"].map(trip).into(),
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TripAndShapeDistanceValidator.validate(&feed, &mut notices);
+
+        let field = |name: &str| -> Vec<_> {
+            let notices = notices.iter();
+            notices.map(|notice| notice.context[name].clone()).collect()
+        };
+        assert_eq!(field("csvRowNumber"), [3, 5]);
+        assert_eq!(field("maxTripDistanceTraveled"), [20.0, 20.0]);
+        assert_eq!(field("maxShapeDistanceTraveled"), [10.0, 10.0]);
+        assert_eq!(field("geoDistanceToShape"), [0.0, 0.0]);
     }
 
     #[test]
@@ -301,7 +349,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -309,7 +357,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {
@@ -340,7 +388,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         TripAndShapeDistanceValidator.validate(&feed, &mut notices);
 
         assert!(notices.is_empty());

@@ -774,7 +774,7 @@ fn build_counts(feed: &GtfsFeed) -> ReportCounts {
     let shapes = feed
         .shapes
         .as_ref()
-        .map(|table| unique_id_count(table.rows.iter(), |row| Some(row.shape_id)))
+        .map(|table| table.packed().lines().len())
         .unwrap_or(0);
     let stops = unique_id_count(feed.stops.rows.iter(), |row| Some(row.stop_id));
     let routes = unique_id_count(feed.routes.rows.iter(), |row| Some(row.route_id));
@@ -950,7 +950,14 @@ fn build_gtfs_features(feed: &GtfsFeed) -> Vec<String> {
         &mut ordered,
         &mut index,
     );
-    add("Shapes", has_rows(&feed.shapes), &mut ordered, &mut index);
+    add(
+        "Shapes",
+        feed.shapes
+            .as_ref()
+            .is_some_and(|shapes| !shapes.is_empty()),
+        &mut ordered,
+        &mut index,
+    );
     add(
         "Frequencies",
         has_rows(&feed.frequencies),
@@ -1741,6 +1748,27 @@ mod tests {
         };
         assert_eq!(features(&[&of_trip(5), &stop]), [zone]);
         assert!(features(&[&of_trip(0), &stop]).is_empty());
+    }
+
+    #[test]
+    fn shapes_are_counted_in_the_packed_table() {
+        use gtfs_guru_core::{shape_lines::Shapes, CsvTable};
+        use gtfs_guru_model::Shape;
+
+        let point = |shape_id| Shape {
+            shape_id: StringId(shape_id),
+            ..Default::default()
+        };
+        let feed = GtfsFeed {
+            shapes: Some(Shapes::pack(CsvTable {
+                rows: [1, 1, 0, 2, 1].map(point).into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        assert_eq!(build_counts(&feed).shapes, 2);
+        assert_eq!(build_gtfs_features(&feed), ["Shapes"]);
+        assert!(feed.shapes.is_some_and(|shapes| !shapes.is_written_out()));
     }
 
     fn calendar_all_week(
