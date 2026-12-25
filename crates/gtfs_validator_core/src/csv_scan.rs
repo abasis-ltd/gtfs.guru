@@ -669,17 +669,36 @@ impl ScanReport {
         table: &mut CsvTable<T>,
         notices: &mut NoticeContainer,
     ) {
+        let rejected = self.parse_failed() && !self.reaches_failure(file_name);
+        self.apply_with_header(file_name, table, notices, rejected);
+    }
+
+    /// Loaders already checked the actual parsed header. Use that result:
+    /// a second BOM before a quoted name can change how the byte scanner
+    /// sees the first field. Keep raw counters for univocity error offsets.
+    pub(crate) fn apply_with_header<T>(
+        &self,
+        file_name: &str,
+        table: &mut CsvTable<T>,
+        notices: &mut NoticeContainer,
+        has_header_errors: bool,
+    ) {
         if self.parse_failed() {
             table.rows.clear();
             table.row_numbers.clear();
         } else {
             self.blanks.locate_shapes(file_name, &mut table.row_numbers);
         }
-        self.report(file_name, notices);
+        self.report(file_name, notices, has_header_errors);
     }
 
-    pub(crate) fn report(&self, file_name: &str, notices: &mut NoticeContainer) {
-        if self.parse_failed() && self.reaches_failure(file_name) {
+    pub(crate) fn report(
+        &self,
+        file_name: &str,
+        notices: &mut NoticeContainer,
+        has_header_errors: bool,
+    ) {
+        if self.parse_failed() && (self.in_header || !has_header_errors) {
             if let Some(quote) = &self.unescaped_quote {
                 notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
             }

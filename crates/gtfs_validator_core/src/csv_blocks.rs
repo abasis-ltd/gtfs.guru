@@ -1115,7 +1115,7 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
     } else {
         notices.merge(errors);
     }
-    scan.report(file_name, notices);
+    scan.report(file_name, notices, header.has_errors);
     Ok(table.finish(header.names))
 }
 

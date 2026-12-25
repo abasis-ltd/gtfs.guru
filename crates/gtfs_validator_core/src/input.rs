@@ -732,7 +732,7 @@ pub(crate) fn read_table_in_memory<T: DeserializeOwned + Send>(
         }
         notices.push_csv_error(&error);
     }
-    scan.apply(file_name, &mut table, notices);
+    scan.apply_with_header(file_name, &mut table, notices, has_header_errors);
 
     Ok(table)
 }
@@ -792,7 +792,7 @@ fn read_csv_bytes_with_notices<T: DeserializeOwned>(
             notices.push_csv_error(&error);
         }
     }
-    scan.apply(file_name, &mut table, notices);
+    scan.apply_with_header(file_name, &mut table, notices, has_header_errors);
     Ok(table)
 }
 
@@ -1525,7 +1525,7 @@ impl GtfsBytesReader {
                 notices.push_csv_error(&error);
             }
         }
-        scan.apply(file_name, &mut table, notices);
+        scan.apply_with_header(file_name, &mut table, notices, has_header_errors);
         Ok(Some(table))
     }
 
@@ -1650,7 +1650,10 @@ impl GtfsBytesReader {
                 };
 
                 let headers: Vec<String> = headers_record.iter().map(|s| s.to_string()).collect();
-                validate_headers(file_name, &headers, notices);
+                let mut header_notices = NoticeContainer::new();
+                validate_headers(file_name, &headers, &mut header_notices);
+                let has_header_errors = header_notices.severity_counts().0 != 0;
+                notices.merge(header_notices);
                 let validator = RowValidator::new(file_name, headers);
 
                 let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
@@ -1673,7 +1676,7 @@ impl GtfsBytesReader {
                     }
                     notices.push_csv_error(&error);
                 }
-                scan.apply(file_name, &mut table, notices);
+                scan.apply_with_header(file_name, &mut table, notices, has_header_errors);
 
                 Ok(Some(table))
             }
@@ -1857,6 +1860,35 @@ mod tests {
             .expect_err("symlink must fail");
         assert!(matches!(err, GtfsInputError::NotAFile(_)));
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn repeated_mark_before_a_quoted_header_does_not_hide_row_errors() {
+        let dir = temp_path("gtfs_dir_bom_quotes");
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["level_id", "\"level_id\""] {
+            let input = format!("\u{feff}\u{feff}{name},level_index\n1,\"bad\"value\n");
+            fs::write(dir.join("levels.txt"), input).unwrap();
+            let mut notices = NoticeContainer::new();
+            let table = GtfsInput::from_path(&dir)
+                .unwrap()
+                .reader()
+                .read_optional_csv_with_notices::<ExampleRow>(
+                    "levels.txt",
+                    &mut notices,
+                    &crate::StringPool::new(),
+                )
+                .unwrap()
+                .unwrap();
+            assert!(table.rows.is_empty());
+            assert!(
+                notices
+                    .iter()
+                    .any(|n| n.code == crate::notice::NOTICE_CODE_CSV_PARSE_ERROR),
+                "{name}"
+            );
+        }
         fs::remove_dir_all(&dir).ok();
     }
 
