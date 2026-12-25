@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-25
+
+**Breaking changes for Rust library users.** Version 1.4.0 changes public
+types and removes methods for trips, stop times and shapes. See the migration
+notes below before upgrading from 1.3.0.
+
 ### Added
 
 - npm package: callers that do not need the HTML report can leave it out with
@@ -56,6 +62,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
   an index, so feeds with detailed zones load faster. Reports do not change.
 
 ### Fixed
+
+- A feed with `locations.geojson` can omit `stops.txt`. Translations now
+  check whether their target table exists and detect duplicate keys.
+- Transfer, shape and calendar checks follow the canonical validator when
+  dependent tables fail to load or stop references cannot be resolved.
+  The separate missing `fare_attributes.txt` notice requires `--thorough`.
+  Standard mode still checks fare references.
+- CSV diagnostics now match the canonical parser when a header fails to
+  parse or a record exceeds 512 columns. Empty GeoJSON input reports a
+  missing root object.
 
 - `fast_travel_between_consecutive_stops` compares the two stops around a stop
   without times. Such pairs were skipped, so too fast a trip between them went
@@ -633,7 +649,8 @@ now covered by semantic versioning.
 
 - Release metadata and documentation update for 0.9.4.
 
-[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/abasis-ltd/gtfs.guru/compare/v1.2.0...v1.2.1

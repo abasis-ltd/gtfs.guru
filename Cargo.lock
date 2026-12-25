@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-gui"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-mcp"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-model"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "compact_str",
@@ -1808,7 +1808,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-profile"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "gtfs-guru-core",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-python"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "gtfs-guru-core",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-report"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1848,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-rt"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-wasm"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chrono",
  "console_error_panic_hook",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "gtfs-guru-web"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "axum",
