@@ -34,8 +34,13 @@ use crate::validation_context::ValidationContextState;
 use crate::{GtfsInputError, NoticeContainer, NoticeSeverity, StringPool, ValidationNotice};
 
 /// Size of the blocks handed to the pool, large enough to amortise the
-/// per-block setup and small enough to keep every core busy.
-pub(crate) const BLOCK_BYTES: usize = 1 << 20;
+/// per-block setup and small enough to keep every core busy. Test builds with
+/// `gtfs_small_blocks` cut a table every few rows.
+pub(crate) const BLOCK_BYTES: usize = if cfg!(gtfs_small_blocks) {
+    300
+} else {
+    1 << 20
+};
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 

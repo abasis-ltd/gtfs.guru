@@ -14,9 +14,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Files at least this many bytes (uncompressed) use the streaming parallel
 /// reader, which overlaps unzip + boundary scan with the parallel parse. Below
 /// this size the producer-thread/channel overhead isn't worth it, so the
-/// in-memory parallel reader is used instead.
+/// in-memory parallel reader is used instead. Test builds with
+/// `gtfs_small_blocks` stream every table.
 #[cfg(feature = "parallel")]
-const STREAMING_THRESHOLD_BYTES: u64 = 32 * 1024 * 1024;
+const STREAMING_THRESHOLD_BYTES: u64 = if cfg!(gtfs_small_blocks) {
+    1
+} else {
+    32 * 1024 * 1024
+};
 
 use crate::geojson::{GeoJsonFeatureCollection, LocationsGeoJson};
 use crate::input::GtfsBytesReader;
