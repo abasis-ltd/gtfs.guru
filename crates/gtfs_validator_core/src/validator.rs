@@ -553,8 +553,6 @@ mod tests {
         "too_many_consecutive_stop_times_with_same_time",
         "trip_headsign_matches_intermediate_stop",
         "trip_shape_distance",
-        "trip_with_shape_dist_traveled_but_no_shape_distances",
-        "unsorted_stop_times",
     ];
 
     /// The rows of stop_times.txt take many times the memory of its patterns.
