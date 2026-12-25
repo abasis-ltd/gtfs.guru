@@ -21,6 +21,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   third of the memory.
 - Web server: the files of the site are sent as they are embedded in the
   program, without a copy for each request.
+- Web server: a feed that the site fetches through `/cors-proxy` waits in a file
+  until the browser has read it, and no longer in memory. Up to 16 feeds can be
+  on their way at once instead of 4.
 - The web server uses mimalloc as the CLI does, and so do the MCP server and the
   desktop app, except in the glibc builds for Linux. The container image of the
   web server also tells mimalloc to give freed memory back at once. Four large

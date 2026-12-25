@@ -30,7 +30,10 @@
   inflation in the core loader (library defaults 4 GiB / 8 GiB). The 2 GiB
   Compose file lowers these.
 - `GTFS_VALIDATOR_WEB_MAX_PROXY_BYTES` caps CORS-proxy responses (default: 70 MiB).
-- `GTFS_VALIDATOR_WEB_MAX_CONCURRENT_PROXY_REQUESTS` caps concurrent proxy fetches (default: 4).
+- `GTFS_VALIDATOR_WEB_MAX_CONCURRENT_PROXY_REQUESTS` caps the feeds that the
+  proxy fetches or sends at once (default: 16). Each one is an unnamed file in the
+  base directory until the client has read it. A client that stops reading loses its
+  place after the timeouts of an upload.
 - `GTFS_VALIDATOR_WEB_MAX_PROXY_REQUESTS_PER_MINUTE` applies a global proxy rate limit (default: 60).
 
 ## Memory
