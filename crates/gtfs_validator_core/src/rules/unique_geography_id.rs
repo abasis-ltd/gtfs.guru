@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use gtfs_guru_model::StringId;
 
+use crate::java_order::{java_grouping_by, java_string_hash};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_DUPLICATE_GEOGRAPHY_ID: &str = "duplicate_geography_id";
@@ -13,95 +14,72 @@ impl Validator for UniqueGeographyIdValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let mut sources_by_id: HashMap<gtfs_guru_model::StringId, HashSet<GeographySource>> =
-            HashMap::new();
-        let mut stop_rows: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-
-        for (index, stop) in feed.stops.rows.iter().enumerate() {
-            let row_number = feed.stops.row_number(index);
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stop_rows.entry(stop_id).or_insert(row_number);
-            insert_source(&mut sources_by_id, stop_id, GeographySource::Stop);
+        // Only ids of different files are compared, and stops are always there.
+        if feed.locations.is_none() && feed.location_groups.is_none() {
+            return;
         }
 
-        let mut location_group_rows: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        if let Some(location_group_stops) = &feed.location_group_stops {
-            for (index, row) in location_group_stops.rows.iter().enumerate() {
-                let row_number = location_group_stops.row_number(index);
-                let group_id = row.location_group_id;
-                if group_id.0 == 0 {
-                    continue;
-                }
-                location_group_rows.entry(group_id).or_insert(row_number);
-                insert_source(
-                    &mut sources_by_id,
-                    group_id,
-                    GeographySource::LocationGroupStop,
-                );
-            }
-        }
-
-        let mut feature_index_by_id: HashMap<gtfs_guru_model::StringId, usize> = HashMap::new();
+        // The canonical validator collects the ids in this order: features,
+        // stops, location groups.
+        let mut ids: Vec<(StringId, (GeographySource, u64))> = Vec::new();
         if let Some(locations) = &feed.locations {
             if !locations.has_fatal_errors() {
-                if locations.feature_index_by_id.is_empty() {
-                    for location_id in &locations.location_ids {
-                        insert_source(&mut sources_by_id, *location_id, GeographySource::GeoJson);
-                    }
-                } else {
-                    for (location_id, index) in &locations.feature_index_by_id {
-                        insert_source(&mut sources_by_id, *location_id, GeographySource::GeoJson);
-                        feature_index_by_id.insert(*location_id, *index);
-                    }
+                for (location_id, index) in &locations.feature_index_by_id {
+                    ids.push((*location_id, (GeographySource::GeoJson, *index as u64)));
                 }
+                ids.sort_unstable_by_key(|(_, (_, index))| *index);
             }
         }
+        for (index, stop) in feed.stops.rows.iter().enumerate() {
+            let row_number = feed.stops.row_number(index);
+            ids.push((stop.stop_id, (GeographySource::Stop, row_number)));
+        }
+        if let Some(location_groups) = &feed.location_groups {
+            for (index, group) in location_groups.rows.iter().enumerate() {
+                let row_number = location_groups.row_number(index);
+                ids.push((
+                    group.location_group_id,
+                    (GeographySource::LocationGroup, row_number),
+                ));
+            }
+        }
+        ids.retain(|(id, _)| id.0 != 0);
 
-        for (id, sources) in sources_by_id {
-            if sources.len() > 1 {
-                let id_value = feed.pool.resolve(id);
+        // It groups them in a Java hash map and reports in the order of that map.
+        let by_id = java_grouping_by(ids, |id| feed.pool.with_resolved(*id, java_string_hash));
+        for (id, entries) in by_id {
+            let first_row = |wanted| {
+                let entry = entries.iter().find(|(source, _)| *source == wanted);
+                entry.map(|(_, row)| *row)
+            };
+            let stop_row = first_row(GeographySource::Stop);
+            let location_group_row = first_row(GeographySource::LocationGroup);
+            let feature_index = first_row(GeographySource::GeoJson);
+            let files = [stop_row, location_group_row, feature_index];
+            if files.iter().flatten().count() > 1 {
                 notices.push(duplicate_id_notice(
-                    id,
-                    id_value.as_str(),
-                    &sources,
-                    &stop_rows,
-                    &location_group_rows,
-                    &feature_index_by_id,
+                    feed.pool.resolve(id).as_str(),
+                    stop_row,
+                    location_group_row,
+                    feature_index,
                 ));
             }
         }
     }
 }
 
-#[derive(Debug, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GeographySource {
     Stop,
-    LocationGroupStop,
+    LocationGroup,
     GeoJson,
 }
 
-fn insert_source(
-    sources_by_id: &mut HashMap<gtfs_guru_model::StringId, HashSet<GeographySource>>,
-    id: gtfs_guru_model::StringId,
-    source: GeographySource,
-) {
-    if id.0 == 0 {
-        return;
-    }
-
-    sources_by_id.entry(id).or_default().insert(source);
-}
-
 fn duplicate_id_notice(
-    id: gtfs_guru_model::StringId,
     id_value: &str,
-    sources: &HashSet<GeographySource>,
-    stop_rows: &HashMap<gtfs_guru_model::StringId, u64>,
-    location_group_rows: &HashMap<gtfs_guru_model::StringId, u64>,
-    feature_index_by_id: &HashMap<gtfs_guru_model::StringId, usize>,
+    stop_row: Option<u64>,
+    location_group_row: Option<u64>,
+    feature_index: Option<u64>,
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
         CODE_DUPLICATE_GEOGRAPHY_ID,
@@ -111,20 +89,14 @@ fn duplicate_id_notice(
             id_value
         ),
     );
-    if sources.contains(&GeographySource::Stop) {
-        if let Some(row_number) = stop_rows.get(&id).copied() {
-            notice.insert_context_field("csvRowNumberA", row_number);
-        }
+    if let Some(row_number) = stop_row {
+        notice.insert_context_field("csvRowNumberA", row_number);
     }
-    if sources.contains(&GeographySource::LocationGroupStop) {
-        if let Some(row_number) = location_group_rows.get(&id).copied() {
-            notice.insert_context_field("csvRowNumberB", row_number);
-        }
+    if let Some(row_number) = location_group_row {
+        notice.insert_context_field("csvRowNumberB", row_number);
     }
-    if sources.contains(&GeographySource::GeoJson) {
-        if let Some(index) = feature_index_by_id.get(&id) {
-            notice.insert_context_field("featureIndex", *index as u64);
-        }
+    if let Some(index) = feature_index {
+        notice.insert_context_field("featureIndex", index);
     }
     notice.insert_context_field("geographyId", id_value);
     notice.field_order = vec![
@@ -138,22 +110,97 @@ fn duplicate_id_notice(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::CsvTable;
-    use gtfs_guru_model::{LocationGroupStop, Stop};
+    use std::collections::HashMap;
 
-    #[test]
-    fn detects_duplicate_id_between_stops_and_location_groups() {
+    use super::*;
+    use crate::geojson::LocationsGeoJson;
+    use crate::CsvTable;
+    use gtfs_guru_model::{LocationGroup, LocationGroupStop, Stop};
+
+    fn feed_with(stop_ids: &[&str], location_group_ids: &[&str]) -> GtfsFeed {
         let mut feed = GtfsFeed::default();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into()],
-            rows: vec![Stop {
-                stop_id: feed.pool.intern("ID1"),
-                ..Default::default()
-            }],
-            row_numbers: vec![2],
+            rows: stop_ids
+                .iter()
+                .map(|id| Stop {
+                    stop_id: feed.pool.intern(id),
+                    ..Default::default()
+                })
+                .collect(),
+            row_numbers: (2..stop_ids.len() as u64 + 2).collect(),
         }
         .into();
+        feed.location_groups = Some(CsvTable {
+            headers: vec!["location_group_id".into()],
+            rows: location_group_ids
+                .iter()
+                .map(|id| LocationGroup {
+                    location_group_id: feed.pool.intern(id),
+                    location_group_name: None,
+                    location_group_desc: None,
+                })
+                .collect(),
+            row_numbers: (2..location_group_ids.len() as u64 + 2).collect(),
+        });
+        feed
+    }
+
+    /// The notices as (id, row in stops.txt, row in location_groups.txt, index
+    /// of the feature).
+    fn duplicates(feed: &GtfsFeed) -> Vec<(String, Option<u64>, Option<u64>, Option<u64>)> {
+        let mut notices = NoticeContainer::new();
+        UniqueGeographyIdValidator.validate(feed, &mut notices);
+        let number = |notice: &ValidationNotice, field: &str| {
+            notice.context.get(field).and_then(|value| value.as_u64())
+        };
+        notices
+            .iter()
+            .map(|notice| {
+                (
+                    notice.context["geographyId"].as_str().unwrap().to_string(),
+                    number(notice, "csvRowNumberA"),
+                    number(notice, "csvRowNumberB"),
+                    number(notice, "featureIndex"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn detects_duplicate_id_between_stops_and_location_groups() {
+        let feed = feed_with(&["ID1"], &["ID1"]);
+        assert_eq!(
+            duplicates(&feed),
+            [("ID1".to_string(), Some(2), Some(2), None)]
+        );
+    }
+
+    #[test]
+    fn compares_all_three_files_in_the_canonical_order() {
+        let mut feed = feed_with(&["b", "a", "q"], &["a", "x", "q"]);
+        let feature_ids = ["b", "x", "alone", "q"].map(|id| feed.pool.intern(id));
+        feed.locations = Some(LocationsGeoJson {
+            location_ids: feature_ids.into(),
+            bounds_by_id: HashMap::new(),
+            feature_index_by_id: feature_ids.into_iter().zip(0..).collect(),
+            notices: Vec::new(),
+        });
+
+        assert_eq!(
+            duplicates(&feed),
+            [
+                ("a".to_string(), Some(3), Some(2), None),
+                ("q".to_string(), Some(4), Some(4), Some(3)),
+                ("b".to_string(), Some(2), None, Some(0)),
+                ("x".to_string(), None, Some(3), Some(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn ids_of_location_group_stops_are_only_references() {
+        let mut feed = feed_with(&["ID1"], &["LG1"]);
         feed.location_group_stops = Some(CsvTable {
             headers: vec!["location_group_id".into()],
             rows: vec![LocationGroupStop {
@@ -162,39 +209,11 @@ mod tests {
             }],
             row_numbers: vec![2],
         });
-
-        let mut notices = NoticeContainer::new();
-        UniqueGeographyIdValidator.validate(&feed, &mut notices);
-
-        assert!(notices
-            .iter()
-            .any(|n| n.code == CODE_DUPLICATE_GEOGRAPHY_ID));
+        assert!(duplicates(&feed).is_empty());
     }
 
     #[test]
     fn passes_unique_ids() {
-        let mut feed = GtfsFeed::default();
-        feed.stops = CsvTable {
-            headers: vec!["stop_id".into()],
-            rows: vec![Stop {
-                stop_id: feed.pool.intern("S1"),
-                ..Default::default()
-            }],
-            row_numbers: vec![2],
-        }
-        .into();
-        feed.location_group_stops = Some(CsvTable {
-            headers: vec!["location_group_id".into()],
-            rows: vec![LocationGroupStop {
-                location_group_id: feed.pool.intern("LG1"),
-                ..Default::default()
-            }],
-            row_numbers: vec![2],
-        });
-
-        let mut notices = NoticeContainer::new();
-        UniqueGeographyIdValidator.validate(&feed, &mut notices);
-
-        assert!(notices.is_empty());
+        assert!(duplicates(&feed_with(&["S1", "S1"], &["LG1"])).is_empty());
     }
 }

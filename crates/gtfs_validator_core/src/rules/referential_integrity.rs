@@ -29,8 +29,10 @@ impl Validator for ReferentialIntegrityValidator {
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let agency_ok = !feed.table_has_errors(AGENCY_FILE);
-        let stops_ok = !feed.table_has_errors(STOPS_FILE);
-        let stops_missing = feed.table_status(STOPS_FILE) == TableStatus::MissingFile;
+        // A feed with locations.geojson needs no stops.txt. As with every file
+        // that may be absent, all references to it dangle then.
+        let stops_ok = !feed.table_has_errors(STOPS_FILE)
+            || feed.table_status(STOPS_FILE) == TableStatus::MissingFile;
         let routes_ok = !feed.table_has_errors(ROUTES_FILE);
         let trips_ok = !feed.table_has_errors(TRIPS_FILE);
         let stop_times_ok = !feed.table_has_errors(STOP_TIMES_FILE);
@@ -245,7 +247,6 @@ impl Validator for ReferentialIntegrityValidator {
         } else {
             FxHashSet::default()
         };
-        let has_levels = levels_ok && feed.levels.is_some();
 
         if stop_times_ok {
             let patterns = feed.stop_times.patterns();
@@ -261,9 +262,8 @@ impl Validator for ReferentialIntegrityValidator {
                     id.0 != 0 && booking_rules_ok && !booking_rule_ids.contains(id)
                 };
                 [
-                    (stop.0 != 0
-                        && (stops_missing || (stops_ok && feed.stops.position(stop).is_none())))
-                    .then_some((stop, "stop_id", STOPS_FILE, "stop_id")),
+                    (stop.0 != 0 && stops_ok && feed.stops.position(stop).is_none())
+                        .then_some((stop, "stop_id", STOPS_FILE, "stop_id")),
                     group.map(|id| {
                         (
                             id,
@@ -404,7 +404,7 @@ impl Validator for ReferentialIntegrityValidator {
                     }
                 }
                 // stops.txt → level_id
-                if has_levels {
+                if levels_ok {
                     if let Some(level_id) = stop.level_id.filter(|id| id.0 != 0) {
                         if !level_ids.contains(&level_id) {
                             let val = feed.pool.resolve(level_id);
@@ -1157,7 +1157,7 @@ fn missing_ref_notice(
 mod tests {
     use super::*;
     use crate::CsvTable;
-    use gtfs_guru_model::{Route, RouteType, Shape, Stop, StopTime, Trip};
+    use gtfs_guru_model::{Pathway, Route, RouteType, Shape, Stop, StopTime, Transfer, Trip};
 
     #[test]
     fn detects_missing_trip_id_in_stop_times() {
@@ -1474,6 +1474,86 @@ mod tests {
                 (2, "drop_off_booking_rule_id".into(), "BR2".into()),
                 (2, "pickup_booking_rule_id".into(), "BR1".into()),
                 (3, "pickup_booking_rule_id".into(), "BR1".into()),
+            ]
+        );
+    }
+
+    /// The violations as (child file, child field, value).
+    fn dangling_references(feed: &GtfsFeed) -> Vec<(String, String, String)> {
+        let mut notices = NoticeContainer::new();
+        ReferentialIntegrityValidator.validate(feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_FOREIGN_KEY_VIOLATION);
+                let field = |key: &str| notice.context[key].as_str().unwrap().to_string();
+                (
+                    field("childFilename"),
+                    field("childFieldName"),
+                    field("fieldValue"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn level_references_dangle_when_levels_file_is_absent() {
+        let mut feed = GtfsFeed::default();
+        feed.stops = CsvTable {
+            headers: vec!["stop_id".into(), "level_id".into()],
+            rows: vec![
+                Stop {
+                    stop_id: feed.pool.intern("S1"),
+                    level_id: Some(feed.pool.intern("L1")),
+                    ..Default::default()
+                },
+                Stop {
+                    stop_id: feed.pool.intern("S2"),
+                    ..Default::default()
+                },
+            ],
+            row_numbers: vec![2, 3],
+        }
+        .into();
+        feed.table_statuses
+            .insert(LEVELS_FILE, TableStatus::MissingFile);
+
+        assert_eq!(
+            dangling_references(&feed),
+            [(STOPS_FILE.into(), "level_id".into(), "L1".into())]
+        );
+    }
+
+    #[test]
+    fn stop_references_dangle_when_stops_file_is_absent() {
+        let mut feed = GtfsFeed::default();
+        feed.table_statuses
+            .insert(STOPS_FILE, TableStatus::MissingFile);
+        feed.transfers = Some(CsvTable {
+            headers: vec!["from_stop_id".into(), "to_stop_id".into()],
+            rows: vec![Transfer {
+                from_stop_id: Some(feed.pool.intern("S1")),
+                to_stop_id: Some(feed.pool.intern("S2")),
+                ..Default::default()
+            }],
+            row_numbers: vec![2],
+        });
+        feed.pathways = Some(CsvTable {
+            headers: vec!["pathway_id".into(), "from_stop_id".into()],
+            rows: vec![Pathway {
+                pathway_id: feed.pool.intern("P1"),
+                from_stop_id: feed.pool.intern("S1"),
+                ..Default::default()
+            }],
+            row_numbers: vec![2],
+        });
+
+        assert_eq!(
+            dangling_references(&feed),
+            [
+                (TRANSFERS_FILE.into(), "from_stop_id".into(), "S1".into()),
+                (TRANSFERS_FILE.into(), "to_stop_id".into(), "S2".into()),
+                (PATHWAYS_FILE.into(), "from_stop_id".into(), "S1".into()),
             ]
         );
     }

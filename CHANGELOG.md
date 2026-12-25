@@ -79,6 +79,29 @@ and this project follows [Semantic Versioning](https://semver.org/).
   straight piece of a shape, are no longer reported as too far from it.
 - A coordinate written as `NaN` in `stops.txt` or `shapes.txt` no longer stops
   the check of stops against shapes with `runtime_exception_in_validator_error`.
+- `timeframe_overlap` reports every overlap between neighbouring rows of a
+  timeframe group, where it used to stop at the first one. A blank time counts
+  as midnight, and the notices have the order of the canonical validator.
+- `inconsistent_route_type_for_block_id` and
+  `inconsistent_route_type_for_in_seat_transfer` no longer leave out routes
+  with an extended type. As in the canonical validator, all extended types
+  count as one type, `UNRECOGNIZED`, which differs from every basic one. Both
+  notices name the types, such as `BUS, FERRY`, instead of giving numbers, and
+  blocks come in the canonical order.
+- `duplicate_geography_id` compares the ids of `location_groups.txt`, where
+  location groups are defined, with those of stops and locations. It used to
+  read `location_group_stops.txt`, which only refers to them. The notices come
+  in the canonical order.
+- `foreign_key_violation` is reported for `stops.level_id` when `levels.txt` is
+  absent, and for all references to stops, such as those of transfers and
+  pathways, when `stops.txt` is absent. A feed that names levels without
+  having the file gets errors it did not get before, as from the canonical
+  validator.
+- A row of `fare_rules.txt` that names an unknown fare or route gets one
+  `foreign_key_violation` for it, not two.
+- `csv_parsing_failed` is no longer added for a broken row in a file whose
+  header has an error, such as a missing required column. The canonical
+  validator reports the header and does not read the rows.
 
 ## [1.3.0] - 2026-12-22
 
