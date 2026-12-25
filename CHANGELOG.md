@@ -31,11 +31,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
   are now `Option<StringId>`, interned in the feed's string pool like the ids.
   Read them with `feed.pool.resolve(id)`.
-- The first validation in the browser needs about 150 MB less memory and up to
-  40% less processor time. The download is about 5% smaller.
-- The browser validator keeps the uploaded ZIP file in memory once, not twice,
-  and no longer reserves room for up to twice the rows of a table. Larger feeds
-  usually need 40 to 60% less memory.
+- The browser validator keeps a single copy of the uploaded ZIP, limits
+  speculative table allocations, and skips HTML generation when requested.
+  Its threaded build uses SIMD. Both browser packages limit function inlining
+  to reduce compilation work during the first validation.
 - The command line downloads for Linux and macOS, which the GitHub Action uses
   too, validate feeds faster: they are now optimized with a profile of the tool
   at work on twelve real feeds. Reports stay the same. The Windows download and

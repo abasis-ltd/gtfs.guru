@@ -34,7 +34,7 @@ export class ValidationResult {
    */
   readonly warning_count: number;
   /**
-   * Get the full validation report as HTML
+   * Get the full validation report as HTML, empty if it was not asked for
    */
   readonly html: string;
   /**
@@ -69,6 +69,7 @@ export function init(): void;
  * * `zip_bytes` - The raw bytes of a GTFS ZIP file
  * * `country_code` - Optional ISO 3166-1 alpha-2 country code for country-specific validation
  * * `date` - Optional validation date in YYYY-MM-DD format
+ * * `include_html` - Whether to build the HTML report as well, true if omitted
  *
  * # Returns
  * A ValidationResult containing the JSON report and summary counts
@@ -77,7 +78,7 @@ export function init(): void;
  * Throws a JavaScript error if the feed exceeds the browser size limits
  * (150 MB zipped / 700 MB uncompressed)
  */
-export function validate_gtfs(zip_bytes: Uint8Array, country_code?: string | null, date?: string | null): ValidationResult;
+export function validate_gtfs(zip_bytes: Uint8Array, country_code?: string | null, date?: string | null, include_html?: boolean | null): ValidationResult;
 
 /**
  * Validate GTFS and return only the JSON report (simpler API)
@@ -95,7 +96,7 @@ export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly __wbg_validationresult_free: (a: number, b: number) => void;
   readonly diff_gtfs: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-  readonly validate_gtfs: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+  readonly validate_gtfs: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
   readonly validate_gtfs_json: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
   readonly validationresult_error_count: (a: number) => number;
   readonly validationresult_html: (a: number, b: number) => void;
