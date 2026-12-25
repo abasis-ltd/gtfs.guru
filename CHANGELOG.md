@@ -31,6 +31,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
   location groups are defined, with those of stops and locations. It used to
   read `location_group_stops.txt`, which only refers to them. The notices come
   in the canonical order.
+- `foreign_key_violation` is reported for `stops.level_id` when `levels.txt` is
+  absent, and for all references to stops, such as those of transfers and
+  pathways, when `stops.txt` is absent. A feed that names levels without
+  having the file gets errors it did not get before, as from the canonical
+  validator.
 
 ## [1.3.0] - 2026-12-22
 
