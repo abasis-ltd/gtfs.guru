@@ -70,6 +70,7 @@ pub mod shape_to_stop_matching;
 mod shape_usage;
 mod shapes;
 mod single_shape_point;
+mod sphere;
 mod stop_station_distance;
 mod stop_time_increasing_distance;
 mod stop_time_travel_speed;

@@ -1,6 +1,10 @@
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
+use super::sphere::{
+    approx_equals, distance_meters_vec, haversine_meters, lat_lng_distance_meters,
+    lat_lng_on_segment, lat_lng_to_vec, slerp_lat_lng, LatLng, NearSegment, Polyline,
+};
 use crate::validation_context::thorough_mode_enabled;
 use crate::{
     CsvTable, GtfsFeed, NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity,
@@ -8,8 +12,9 @@ use crate::{
 };
 use gtfs_guru_model::RouteType;
 use gtfs_guru_model::{StopTime, StringId};
-use rstar::{RTree, RTreeObject, AABB};
 use rustc_hash::{FxHashMap, FxHashSet};
+
+pub use super::sphere::{distance_to_segment_meters, nearest_point_on_segment};
 
 const CODE_STOP_TOO_FAR_FROM_SHAPE: &str = "stop_too_far_from_shape";
 const CODE_STOP_TOO_FAR_FROM_SHAPE_USER_DISTANCE: &str =
@@ -845,7 +850,9 @@ impl StopToShapeMatcher {
             shape_points.matches_from_location(stop_point.location, max_distance);
         if matches_for_stop.is_empty() {
             let match_result = shape_points.match_from_location(stop_point.location);
-            if match_result.geo_distance_to_shape > max_distance {
+            // There is no match if a coordinate is not a number and nothing
+            // could be measured.
+            if match_result.has_best_match() && match_result.geo_distance_to_shape > max_distance {
                 problems.push(Problem::stop_too_far_from_shape(
                     stop_point.stop_time,
                     match_result,
@@ -999,59 +1006,13 @@ impl StopPoint<'_> {
 #[derive(Debug, Clone)]
 struct ShapePoints {
     points: Vec<ShapePoint>,
-    rtree: RTree<ShapeSegment>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ShapeSegment {
-    index: usize,
-    p1: LatLng,
-    p1_vec: Vec3,
-    p2: LatLng,
-    p2_vec: Vec3,
-}
-
-impl RTreeObject for ShapeSegment {
-    type Envelope = AABB<[f64; 2]>;
-
-    fn envelope(&self) -> Self::Envelope {
-        let min_lat = self.p1.lat.min(self.p2.lat);
-        let max_lat = self.p1.lat.max(self.p2.lat);
-        let min_lon = self.p1.lon.min(self.p2.lon);
-        let max_lon = self.p1.lon.max(self.p2.lon);
-        AABB::from_corners([min_lat, min_lon], [max_lat, max_lon])
-    }
-}
-
-impl rstar::PointDistance for ShapeSegment {
-    fn distance_2(&self, point: &[f64; 2]) -> f64 {
-        let p_lat = point[0];
-        let p_lon = point[1];
-        let p1_lat = self.p1.lat;
-        let p1_lon = self.p1.lon;
-        let p2_lat = self.p2.lat;
-        let p2_lon = self.p2.lon;
-
-        let l2 = (p1_lat - p2_lat).powi(2) + (p1_lon - p2_lon).powi(2);
-        if l2 == 0.0 {
-            return (p_lat - p1_lat).powi(2) + (p_lon - p1_lon).powi(2);
-        }
-
-        let t = ((p_lat - p1_lat) * (p2_lat - p1_lat) + (p_lon - p1_lon) * (p2_lon - p1_lon)) / l2;
-        let t = t.max(0.0).min(1.0);
-
-        let proj_lat = p1_lat + t * (p2_lat - p1_lat);
-        let proj_lon = p1_lon + t * (p2_lon - p1_lon);
-
-        (p_lat - proj_lat).powi(2) + (p_lon - proj_lon).powi(2)
-    }
+    line: Polyline,
 }
 
 impl ShapePoints {
     fn from_shapes(mut shapes: Vec<&gtfs_guru_model::Shape>) -> Self {
         shapes.sort_by_key(|shape| shape.shape_pt_sequence);
         let mut points = Vec::with_capacity(shapes.len());
-        let mut segments = Vec::with_capacity(shapes.len().saturating_sub(1));
         let mut geo_distance = 0.0_f64;
         let mut user_distance = 0.0_f64;
         for (idx, shape) in shapes.iter().enumerate() {
@@ -1059,31 +1020,23 @@ impl ShapePoints {
                 let prev = shapes[idx - 1];
                 let prev_loc = lat_lng(prev);
                 let curr_loc = lat_lng(shape);
-                let prev_vec = lat_lng_to_vec(prev_loc);
-                let curr_vec = lat_lng_to_vec(curr_loc);
                 geo_distance += lat_lng_distance_meters(prev_loc, curr_loc).max(0.0);
-
-                segments.push(ShapeSegment {
-                    index: idx - 1,
-                    p1: prev_loc,
-                    p1_vec: prev_vec,
-                    p2: curr_loc,
-                    p2_vec: curr_vec,
-                });
             }
             user_distance = user_distance.max(shape.shape_dist_traveled.unwrap_or(0.0));
-            let loc = lat_lng(shape);
             points.push(ShapePoint {
                 geo_distance,
                 user_distance,
-                location: loc,
-                location_vec: lat_lng_to_vec(loc),
+                location: lat_lng(shape),
             });
         }
+        let line = Polyline::new(
+            points
+                .iter()
+                .map(|point| lat_lng_to_vec(point.location))
+                .collect(),
+        );
 
-        let rtree = RTree::bulk_load(segments);
-
-        Self { points, rtree }
+        Self { points, line }
     }
 
     fn has_user_distance(&self) -> bool {
@@ -1111,40 +1064,16 @@ impl ShapePoints {
             return best_match;
         }
 
-        // Use RTree nearest neighbor to find the closest segment quickly
-        // Note: The distance_2 impl uses Euclidean degrees, so it's an approximation.
-        // We might want to check a few neighbors or verify, but usually it's good enough for "closest".
-        // however, to be strictly correct with haversine, nearest neighbor in lat/lon space
-        // is very likely the nearest in haversine unless distortion is extreme.
-        let closest_segment = self.rtree.nearest_neighbor(&[location.lat, location.lon]);
-        let location_vec = lat_lng_to_vec(location);
-
-        if let Some(segment) = closest_segment {
-            let mut best_match = StopToShapeMatch::new();
-            let (closest, _closest_vec, distance) = closest_point_on_segment_vec(
-                location,
-                location_vec,
-                segment.p1,
-                segment.p1_vec,
-                segment.p2,
-                segment.p2_vec,
+        let mut best_match = StopToShapeMatch::new();
+        if let Some(segment) = self.line.nearest_segment(lat_lng_to_vec(location)) {
+            best_match.keep_best_match(
+                self.nearest_location(&segment),
+                segment.distance,
+                segment.index,
             );
-            best_match.keep_best_match(closest, distance, segment.index);
-
-            // Check neighbors in RTree just in case (optional, but safer)
-            // Or simply iterate a few candidates if we wanted to be perfectly sure.
-            // For now, let's rely on the nearest provided by RTree as a good candidate
-            // but strictly we should probably query nearest N if we want to be 100% sure about projection.
-            // Given the context of "stop matching", strict nearest is good.
-
-            if best_match.has_best_match() {
-                self.fill_location_match(&mut best_match);
-            }
-            return best_match;
+            self.fill_location_match(&mut best_match);
         }
-
-        // Fallback (shouldn't happen if not empty)
-        StopToShapeMatch::new()
+        best_match
     }
 
     fn match_from_user_dist(
@@ -1169,101 +1098,33 @@ impl ShapePoints {
         let mut distance_to_end_previous_segment = f64::INFINITY;
         let mut previous_segment_getting_further_away = false;
 
-        // Calculate search envelope in degrees
-        // 1 degree ~ 111,111 meters
-        const METERS_PER_DEGREE: f64 = 111_111.0;
-        let lat_delta = max_distance_from_shape / METERS_PER_DEGREE;
-        // Adjust lon delta based on latitude (cos(lat))
-        // Clamp cos_lat to avoid division by zero near poles, though unlikely for transit
-        let cos_lat = location.lat.to_radians().cos().abs().max(0.01);
-        let lon_delta = lat_delta / cos_lat;
-
-        // Add a safety margin (e.g. 50%) to account for Haversine vs Euclidean difference
-        let safety_factor = 1.5;
-        let search_lat_delta = lat_delta * safety_factor;
-        let search_lon_delta = lon_delta * safety_factor;
-
-        let envelope = AABB::from_corners(
-            [
-                location.lat - search_lat_delta,
-                location.lon - search_lon_delta,
-            ],
-            [
-                location.lat + search_lat_delta,
-                location.lon + search_lon_delta,
-            ],
-        );
-
         let location_vec = lat_lng_to_vec(location);
-
-        // Query RTree for candidate segments
-        let candidates = self.rtree.locate_in_envelope_intersecting(&envelope);
-
-        // Process ONLY candidate segments, but we must sort them by index to maintain logic
-        // "previous_segment_getting_further_away" relies on sequential processing.
-        // So we collect candidates and sort by index.
-        let mut sorted_candidates: Vec<&ShapeSegment> = candidates.collect();
-        sorted_candidates.sort_by_key(|s| s.index);
-
-        // Optimization: If candidates list is sparse/discontinuous, the logic
-        // "distance_to_end_previous_segment" is tricky because it assumes continuity.
-        // However, the original algorithm iterates ALL segments to detect local minima.
-        // If we skip segments that are too far away, we just effectively ignore them.
-        // But we need to be careful about "distance_to_end_previous_segment" logic.
-        //
-        // If we are skipping segments, we treat them as "infinite distance".
-        // The logic relies on `previous_segment_getting_further_away` to group matches.
-
-        let mut last_index = usize::MAX;
-
-        for segment in sorted_candidates {
-            // Skip duplicates if any
-            if last_index != usize::MAX && segment.index == last_index {
-                continue;
-            }
-
-            // Handle gap between segments (reset state if non-consecutive)
-            if last_index != usize::MAX && segment.index > last_index + 1 {
-                // Gap detected, reset local match state as if we started fresh or finished a group
-                if local_match.has_best_match() {
-                    matches.push(local_match.clone());
-                    local_match.clear_best_match();
-                }
-                distance_to_end_previous_segment = f64::INFINITY;
-                previous_segment_getting_further_away = false;
-            }
-            last_index = segment.index;
-
-            let left = segment.p1;
-            let left_vec = segment.p1_vec;
-            let right = segment.p2;
-            let right_vec = segment.p2_vec;
-            let (closest, _closest_vec, geo_distance_to_shape) = closest_point_on_segment_vec(
-                location,
-                location_vec,
-                left,
-                left_vec,
-                right,
-                right_vec,
-            );
-
-            if geo_distance_to_shape <= max_distance_from_shape {
-                if local_match.has_best_match()
-                    && previous_segment_getting_further_away
-                    && geo_distance_to_shape < distance_to_end_previous_segment
-                {
-                    matches.push(local_match.clone());
-                    local_match.clear_best_match();
-                }
-                local_match.keep_best_match(closest, geo_distance_to_shape, segment.index);
-            } else if local_match.has_best_match() {
+        let mut next_index = 0;
+        for segment in self
+            .line
+            .segments_within(location_vec, max_distance_from_shape)
+        {
+            // Segments missing in between are too far away and end the match.
+            let after_gap = segment.index != next_index;
+            if local_match.has_best_match()
+                && (after_gap
+                    || (previous_segment_getting_further_away
+                        && segment.distance < distance_to_end_previous_segment))
+            {
                 matches.push(local_match.clone());
                 local_match.clear_best_match();
             }
+            local_match.keep_best_match(
+                self.nearest_location(&segment),
+                segment.distance,
+                segment.index,
+            );
 
-            distance_to_end_previous_segment = distance_meters_vec(location_vec, right_vec);
+            next_index = segment.index + 1;
+            distance_to_end_previous_segment =
+                distance_meters_vec(location_vec, self.line.vertex(next_index));
             previous_segment_getting_further_away =
-                distance_to_end_previous_segment > geo_distance_to_shape;
+                distance_to_end_previous_segment > segment.distance;
         }
 
         if local_match.has_best_match() {
@@ -1328,6 +1189,12 @@ impl ShapePoints {
         )
     }
 
+    /// Coordinates of the point where a segment comes nearest to the stop.
+    fn nearest_location(&self, segment: &NearSegment) -> LatLng {
+        let end = |index: usize| (self.points[index].location, self.line.vertex(index));
+        lat_lng_on_segment(segment.nearest, end(segment.index), end(segment.index + 1))
+    }
+
     fn fill_location_match(&self, match_result: &mut StopToShapeMatch) {
         let shape_point = self.points[match_result.index];
         match_result.geo_distance = shape_point.geo_distance
@@ -1341,8 +1208,6 @@ struct ShapePoint {
     geo_distance: f64,
     user_distance: f64,
     location: LatLng,
-    #[allow(dead_code)]
-    location_vec: Vec3,
 }
 
 impl ShapePoint {
@@ -1594,67 +1459,6 @@ impl Assignment {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct LatLng {
-    lat: f64,
-    lon: f64,
-}
-
-const EARTH_RADIUS_METERS: f64 = 6_371_010.0;
-
-#[derive(Debug, Clone, Copy)]
-struct Vec3 {
-    x: f64,
-    y: f64,
-    z: f64,
-}
-
-impl Vec3 {
-    fn dot(self, other: Self) -> f64 {
-        self.x * other.x + self.y * other.y + self.z * other.z
-    }
-
-    fn cross(self, other: Self) -> Self {
-        Self {
-            x: self.y * other.z - self.z * other.y,
-            y: self.z * other.x - self.x * other.z,
-            z: self.x * other.y - self.y * other.x,
-        }
-    }
-
-    fn norm(self) -> f64 {
-        self.dot(self).sqrt()
-    }
-
-    fn scale(self, factor: f64) -> Self {
-        Self {
-            x: self.x * factor,
-            y: self.y * factor,
-            z: self.z * factor,
-        }
-    }
-
-    fn add(self, other: Self) -> Self {
-        Self {
-            x: self.x + other.x,
-            y: self.y + other.y,
-            z: self.z + other.z,
-        }
-    }
-
-    fn sub(self, other: Self) -> Self {
-        Self {
-            x: self.x - other.x,
-            y: self.y - other.y,
-            z: self.z - other.z,
-        }
-    }
-
-    fn norm2(self) -> f64 {
-        self.dot(self)
-    }
-}
-
 fn cmp_f64(a: f64, b: f64) -> Ordering {
     match (a.is_nan(), b.is_nan()) {
         (false, false) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
@@ -1692,221 +1496,6 @@ fn lat_lng(shape: &gtfs_guru_model::Shape) -> LatLng {
     }
 }
 
-fn approx_equals(a: LatLng, b: LatLng) -> bool {
-    (a.lat - b.lat).abs() < 1e-9 && (a.lon - b.lon).abs() < 1e-9
-}
-
-fn lat_lng_to_vec(point: LatLng) -> Vec3 {
-    let lat = point.lat.to_radians();
-    let lon = point.lon.to_radians();
-    let cos_lat = lat.cos();
-    Vec3 {
-        x: cos_lat * lon.cos(),
-        y: cos_lat * lon.sin(),
-        z: lat.sin(),
-    }
-}
-
-/// `new S2LatLng(S2Point)`: `atan2(z, sqrt(x² + y²))` and `atan2(y, x)` on
-/// the point as given, so reported match coordinates round the same way.
-fn vec_to_lat_lng(point: Vec3) -> LatLng {
-    let lat = point
-        .z
-        .atan2((point.x * point.x + point.y * point.y).sqrt());
-    let lon = point.y.atan2(point.x);
-    LatLng {
-        lat: lat.to_degrees(),
-        lon: lon.to_degrees(),
-    }
-}
-
-/// `S2LatLng.getDistance` (haversine on lat/lng) times the Earth radius, which
-/// is what `ShapePoints.fromGtfsShape` accumulates along the shape; every
-/// other distance in the matcher goes through the S2Point angle.
-fn lat_lng_distance_meters(a: LatLng, b: LatLng) -> f64 {
-    let lat1 = a.lat.to_radians();
-    let lat2 = b.lat.to_radians();
-    let lng1 = a.lon.to_radians();
-    let lng2 = b.lon.to_radians();
-    let dlat = (0.5 * (lat2 - lat1)).sin();
-    let dlng = (0.5 * (lng2 - lng1)).sin();
-    let x = dlat * dlat + dlng * dlng * lat1.cos() * lat2.cos();
-    2.0 * x.min(1.0).sqrt().asin() * EARTH_RADIUS_METERS
-}
-
-fn angular_distance(a: Vec3, b: Vec3) -> f64 {
-    let cross = a.cross(b);
-    let sin = cross.norm();
-    let cos = a.dot(b);
-    sin.atan2(cos)
-}
-
-fn distance_meters_vec(a: Vec3, b: Vec3) -> f64 {
-    angular_distance(a, b) * EARTH_RADIUS_METERS
-}
-
-/// Distance from a point to the shorter great-circle arc between two endpoints.
-/// Coordinates are (latitude, longitude) in degrees.
-pub fn distance_to_segment_meters(point: (f64, f64), left: (f64, f64), right: (f64, f64)) -> f64 {
-    nearest_point_on_segment(point, left, right).1
-}
-
-/// Closest (latitude, longitude) in degrees on the shorter great-circle arc,
-/// together with its distance from the input point in meters.
-pub fn nearest_point_on_segment(
-    (lat, lon): (f64, f64),
-    (left_lat, left_lon): (f64, f64),
-    (right_lat, right_lon): (f64, f64),
-) -> ((f64, f64), f64) {
-    let (nearest, distance) = closest_point_on_segment(
-        LatLng { lat, lon },
-        LatLng {
-            lat: left_lat,
-            lon: left_lon,
-        },
-        LatLng {
-            lat: right_lat,
-            lon: right_lon,
-        },
-    );
-    ((nearest.lat, nearest.lon), distance)
-}
-
-fn closest_point_on_segment(point: LatLng, left: LatLng, right: LatLng) -> (LatLng, f64) {
-    let p = lat_lng_to_vec(point);
-    let a = lat_lng_to_vec(left);
-    let b = lat_lng_to_vec(right);
-    let (res_latlng, _res_vec, dist) = closest_point_on_segment_vec(point, p, left, a, right, b);
-    (res_latlng, dist)
-}
-
-/// `S2EdgeUtil.getClosestPoint(x, a, b)` from s2-geometry 2.0.0, operation
-/// for operation, so near-ties on degenerate shapes (a polyline jittering
-/// between two points centimetres apart) resolve the same way the canonical
-/// validator resolves them. The projection uses `robustCrossProd`, the
-/// on-edge test is two scalar triple products, and the endpoint fallback
-/// compares squared chord distances.
-fn closest_point_on_segment_vec(
-    _point: LatLng,
-    p: Vec3,
-    left: LatLng,
-    a: Vec3,
-    right: LatLng,
-    b: Vec3,
-) -> (LatLng, Vec3, f64) {
-    let a_cross_b = s2_robust_cross_prod(a, b);
-    let projected = p.sub(a_cross_b.scale(p.dot(a_cross_b) / a_cross_b.norm2()));
-    let closest = if s2_ccw(a_cross_b, a, projected) && s2_ccw(projected, b, a_cross_b) {
-        s2_normalize(projected)
-    } else if s2_distance2(p, a) > s2_distance2(p, b) {
-        b
-    } else {
-        a
-    };
-
-    let matched = if closest.x == a.x && closest.y == a.y && closest.z == a.z {
-        left
-    } else if closest.x == b.x && closest.y == b.y && closest.z == b.z {
-        right
-    } else {
-        vec_to_lat_lng(closest)
-    };
-    let distance = distance_meters_vec(p, closest);
-    (matched, closest, distance)
-}
-
-/// `S2.robustCrossProd`: `(b + a) x (b - a)`, or `ortho(a)` when that is zero.
-fn s2_robust_cross_prod(a: Vec3, b: Vec3) -> Vec3 {
-    let x = b.add(a).cross(b.sub(a));
-    if x.x == 0.0 && x.y == 0.0 && x.z == 0.0 {
-        s2_ortho(a)
-    } else {
-        x
-    }
-}
-
-/// `S2.ortho`: a unit vector orthogonal to `a`, chosen from a fixed basis by
-/// the largest component of `a`.
-fn s2_ortho(a: Vec3) -> Vec3 {
-    let (ax, ay, az) = (a.x.abs(), a.y.abs(), a.z.abs());
-    let largest = if ax > ay {
-        if ax > az {
-            0
-        } else {
-            2
-        }
-    } else if ay > az {
-        1
-    } else {
-        2
-    };
-    let k = if largest == 0 { 2 } else { largest - 1 };
-    const BASES: [Vec3; 3] = [
-        Vec3 {
-            x: 1.0,
-            y: 0.0053,
-            z: 0.00457,
-        },
-        Vec3 {
-            x: 0.012,
-            y: 1.0,
-            z: 0.00457,
-        },
-        Vec3 {
-            x: 0.012,
-            y: 0.0053,
-            z: 1.0,
-        },
-    ];
-    s2_normalize(a.cross(BASES[k]))
-}
-
-/// `S2EdgeUtil.ccw(a, b, c)` = `scalarTripleProduct(b, c, a) > 0`, that is
-/// `(c x a) . b > 0`, in the same evaluation order.
-fn s2_ccw(a: Vec3, b: Vec3, c: Vec3) -> bool {
-    let (p, u, v) = (b, c, a);
-    (u.y * v.z - u.z * v.y) * p.x + (u.z * v.x - u.x * v.z) * p.y + (u.x * v.y - u.y * v.x) * p.z
-        > 0.0
-}
-
-/// `S2Point.normalize`: multiply by the reciprocal of the norm, not divide.
-fn s2_normalize(p: Vec3) -> Vec3 {
-    let norm = p.norm();
-    let factor = if norm != 0.0 { 1.0 / norm } else { norm };
-    p.scale(factor)
-}
-
-/// `S2Point.getDistance2`: squared chord length.
-fn s2_distance2(x: Vec3, a: Vec3) -> f64 {
-    let dx = x.x - a.x;
-    let dy = x.y - a.y;
-    let dz = x.z - a.z;
-    dx * dx + dy * dy + dz * dz
-}
-
-fn haversine_meters(a: LatLng, b: LatLng) -> f64 {
-    distance_meters_vec(lat_lng_to_vec(a), lat_lng_to_vec(b))
-}
-
-fn slerp_lat_lng(a: LatLng, b: LatLng, fraction: f64) -> LatLng {
-    let a_vec = lat_lng_to_vec(a);
-    let b_vec = lat_lng_to_vec(b);
-    let mut dot = a_vec.dot(b_vec);
-    if dot > 1.0 {
-        dot = 1.0;
-    } else if dot < -1.0 {
-        dot = -1.0;
-    }
-    let theta = dot.acos();
-    if theta.abs() < 1e-12 {
-        return a;
-    }
-    let sin_theta = theta.sin();
-    let w1 = ((1.0 - fraction) * theta).sin() / sin_theta;
-    let w2 = (fraction * theta).sin() / sin_theta;
-    vec_to_lat_lng(a_vec.scale(w1).add(b_vec.scale(w2)))
-}
-
 fn near_by_fraction_or_margin(x: f64, y: f64) -> bool {
     if x.is_infinite() || y.is_infinite() {
         return false;
@@ -1922,102 +1511,6 @@ mod tests {
     use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Route, Shape, Stop, StopTime, Trip};
-
-    fn ll(lat: f64, lon: f64) -> LatLng {
-        LatLng { lat, lon }
-    }
-
-    fn closest(stop: LatLng, a: LatLng, b: LatLng) -> (LatLng, f64) {
-        let (matched, _, distance) = closest_point_on_segment_vec(
-            stop,
-            lat_lng_to_vec(stop),
-            a,
-            lat_lng_to_vec(a),
-            b,
-            lat_lng_to_vec(b),
-        );
-        (matched, distance)
-    }
-
-    #[test]
-    fn closest_point_projects_onto_the_edge_interior() {
-        let (matched, distance) = closest(
-            ll(13.7455, 100.5010),
-            ll(13.7450, 100.5000),
-            ll(13.7450, 100.5020),
-        );
-        assert!((matched.lat - 13.7450).abs() < 1e-6, "{matched:?}");
-        assert!((matched.lon - 100.5010).abs() < 1e-6, "{matched:?}");
-        assert!((distance - 55.3).abs() < 1.0, "{distance}");
-    }
-
-    #[test]
-    fn closest_point_falls_back_to_the_nearer_endpoint() {
-        let a = ll(13.7450, 100.5000);
-        let b = ll(13.7450, 100.5020);
-        let (matched, _) = closest(ll(13.7455, 100.4990), a, b);
-        assert_eq!((matched.lat, matched.lon), (a.lat, a.lon));
-        let (matched, _) = closest(ll(13.7455, 100.5030), a, b);
-        assert_eq!((matched.lat, matched.lon), (b.lat, b.lon));
-    }
-
-    /// S2's degenerate case: for a zero-length edge `robustCrossProd` picks an
-    /// arbitrary orthogonal plane and the projection lands on it, so the
-    /// distance is *not* simply the distance to the point. The Thailand
-    /// feed (mdb-1831) has shapes made of repeated points, and match counts
-    /// only agree with the canonical validator when this is reproduced.
-    #[test]
-    fn zero_length_edge_uses_s2_ortho_plane() {
-        let a = ll(13.74509, 100.406097);
-        let stop = ll(13.745090975401045, 100.4061958193779);
-        let (_, distance) = closest(stop, a, a);
-        let to_point = distance_meters_vec(lat_lng_to_vec(stop), lat_lng_to_vec(a));
-        assert!(distance <= to_point, "{distance} vs {to_point}");
-        assert!(distance > 0.0);
-    }
-
-    #[test]
-    fn s2_ortho_is_a_unit_vector_orthogonal_to_its_input() {
-        for v in [
-            Vec3 {
-                x: 1.0,
-                y: 0.1,
-                z: 0.1,
-            },
-            Vec3 {
-                x: 0.1,
-                y: 1.0,
-                z: 0.1,
-            },
-            Vec3 {
-                x: 0.1,
-                y: 0.1,
-                z: 1.0,
-            },
-        ] {
-            let o = s2_ortho(v);
-            assert!(o.dot(v).abs() < 1e-12);
-            assert!((o.norm() - 1.0).abs() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn lat_lng_round_trip_matches_s2latlng() {
-        let p = ll(13.758416000000002, 100.616676);
-        let back = vec_to_lat_lng(lat_lng_to_vec(p));
-        assert!((back.lat - p.lat).abs() < 1e-12);
-        assert!((back.lon - p.lon).abs() < 1e-12);
-    }
-
-    #[test]
-    fn haversine_and_angle_distances_agree_to_the_millimetre() {
-        let a = ll(13.748504971, 100.406097016);
-        let b = ll(13.743773392, 100.406112995);
-        let h = lat_lng_distance_meters(a, b);
-        let g = distance_meters_vec(lat_lng_to_vec(a), lat_lng_to_vec(b));
-        assert!((h - g).abs() < 1e-3, "{h} vs {g}");
-        assert!((h - 526.1).abs() < 1.0, "{h}");
-    }
 
     #[test]
     fn detects_stop_too_far_from_shape() {
@@ -2372,5 +1865,193 @@ mod tests {
             notice.is_some(),
             "Expected stops_match_shape_out_of_order notice"
         );
+    }
+
+    fn shape_rows(shape_id: StringId, points: &[(f64, f64)]) -> Vec<Shape> {
+        points
+            .iter()
+            .zip(1..)
+            .map(|(&(lat, lon), sequence)| Shape {
+                shape_id,
+                shape_pt_lat: lat,
+                shape_pt_lon: lon,
+                shape_pt_sequence: sequence,
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    /// What the validator reports for a bus trip along `shape` that calls at
+    /// `stops`: the name of the stop, S1 for the first, and its distance.
+    fn stops_too_far(shape: &[(f64, f64)], stops: &[(f64, f64)]) -> Vec<(String, f64)> {
+        let mut feed = GtfsFeed::default();
+        let route_id = feed.pool.intern("R1");
+        let trip_id = feed.pool.intern("T1");
+        let shape_id = feed.pool.intern("SH1");
+        feed.routes.rows = vec![Route {
+            route_id,
+            route_type: RouteType::Bus,
+            ..Default::default()
+        }];
+        feed.trips.rows = vec![Trip {
+            route_id,
+            trip_id,
+            shape_id: Some(shape_id),
+            ..Default::default()
+        }];
+        feed.shapes = Some(CsvTable {
+            rows: shape_rows(shape_id, shape),
+            ..Default::default()
+        });
+        for (&(lat, lon), stop_sequence) in stops.iter().zip(1..) {
+            let stop_id = feed.pool.intern(&format!("S{stop_sequence}"));
+            feed.stops.rows.push(Stop {
+                stop_id,
+                stop_lat: Some(lat),
+                stop_lon: Some(lon),
+                ..Default::default()
+            });
+            feed.stop_times.rows.push(StopTime {
+                trip_id,
+                stop_id,
+                stop_sequence,
+                ..Default::default()
+            });
+        }
+        feed.rebuild_stop_times_index();
+
+        let mut notices = NoticeContainer::new();
+        ShapeToStopMatchingValidator.validate(&feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_STOP_TOO_FAR_FROM_SHAPE);
+                let stop_id = notice.context["stopId"].as_str().unwrap().to_string();
+                let distance = notice.context["geoDistanceToShape"].as_f64().unwrap();
+                (stop_id, distance)
+            })
+            .collect()
+    }
+
+    /// Checks that only the second stop is too far, by the distance that the
+    /// canonical validator 9.0.1 reports.
+    fn assert_only_second_stop_too_far(
+        shape: &[(f64, f64)],
+        stops: [(f64, f64); 2],
+        canonical_distance: f64,
+    ) {
+        let too_far = stops_too_far(shape, &stops);
+        assert_eq!(too_far.len(), 1, "{too_far:?}");
+        let (stop_id, distance) = &too_far[0];
+        assert_eq!(stop_id, "S2");
+        assert!(
+            (distance - canonical_distance).abs() < 1e-9 * canonical_distance,
+            "{distance} instead of {canonical_distance}"
+        );
+    }
+
+    /// Both stops are as many degrees from one leg of the corner as from the
+    /// other. At 60 degrees north that is half the way to the leg which runs
+    /// north: 78 m instead of 156 m for the first stop, 222 m instead of 445 m
+    /// for the second.
+    #[test]
+    fn measures_to_the_leg_of_a_corner_that_is_nearer_on_the_ground() {
+        assert_only_second_stop_too_far(
+            &[(60.01, 25.0), (60.0, 25.0), (60.0, 25.02)],
+            [(60.0014, 25.0014), (60.004, 25.004)],
+            222.363310263661,
+        );
+    }
+
+    #[test]
+    fn measures_across_longitude_180() {
+        assert_only_second_stop_too_far(
+            &[(-16.8, 179.99), (-16.8, 179.995), (-16.8, 179.9998)],
+            [(-16.8, -179.9998), (-16.8, -179.99)],
+            1085.7822314318792,
+        );
+    }
+
+    /// The great circle between two points on the 60th parallel, 111 km apart,
+    /// runs up to 420 m north of it and passes the first stop at 58 m. In
+    /// degrees the end of the way back looks nearer, which is 311 m away.
+    #[test]
+    fn measures_to_the_arc_of_a_long_segment() {
+        assert_only_second_stop_too_far(
+            &[(60.0, 25.0), (60.0, 27.0), (60.0015, 26.0)],
+            [(60.0043, 26.0), (60.02, 26.0)],
+            1803.7183498920213,
+        );
+    }
+
+    #[test]
+    fn measures_to_the_only_point_of_a_shape() {
+        assert_only_second_stop_too_far(
+            &[(52.4, 13.1)],
+            [(52.4005, 13.1), (52.405, 13.1)],
+            555.9755058880614,
+        );
+    }
+
+    #[test]
+    fn points_that_are_not_numbers_leave_the_rest_of_the_shape() {
+        let mut shape: Vec<(f64, f64)> = (0..40).map(|i| (52.4, 13.1 + 0.002 * i as f64)).collect();
+        let stops = [(52.4005, 13.111), (52.405, 13.111)];
+        let distance = stops_too_far(&shape, &stops)[0].1;
+
+        shape[20].0 = f64::NAN;
+        shape[21].0 = f64::NAN;
+        assert_eq!(
+            stops_too_far(&shape, &stops),
+            [("S2".to_string(), distance)]
+        );
+    }
+
+    #[test]
+    fn stop_is_not_too_far_if_nothing_can_be_measured() {
+        let line = vec![(52.4, 13.1), (52.4, 13.2)];
+        let stops = [(52.405, 13.1), (52.405, 13.2)];
+        let unknown = (f64::NAN, 13.1);
+
+        assert_eq!(stops_too_far(&line, &stops).len(), 2);
+        for shape in [vec![unknown], vec![unknown; 20], vec![unknown, line[0]]] {
+            assert!(stops_too_far(&shape, &stops).is_empty(), "{shape:?}");
+        }
+        assert!(stops_too_far(&line, &[unknown; 2]).is_empty());
+    }
+
+    /// The first shape turns 2.7 km from the stop, the second one 64 m from it
+    /// and so without leaving the search radius. The third one is broken where
+    /// it passes the stop, and segments that cannot be measured end a match
+    /// like those that are too far away.
+    #[test]
+    fn shape_that_comes_back_to_a_stop_matches_it_twice() {
+        let mut far_turn: Vec<(f64, f64)> =
+            (0..=40).map(|i| (52.4, 13.1 + 0.001 * i as f64)).collect();
+        far_turn.extend_from_within(..40);
+        far_turn[41..].reverse();
+        let near_turn = vec![(52.4, 13.1005), (52.4, 13.1013), (52.4, 13.1005)];
+        let broken = vec![
+            (52.4, 13.1),
+            (52.4, 13.1005),
+            (f64::NAN, 13.1005),
+            (52.4, 13.1005),
+            (52.4, 13.101),
+        ];
+
+        for (shape, segments) in [(far_turn, [0, 79]), (near_turn, [0, 1]), (broken, [0, 3])] {
+            let rows = shape_rows(StringId(1), &shape);
+            let shape_points = ShapePoints::from_shapes(rows.iter().collect());
+            let stop = LatLng {
+                lat: 52.4003,
+                lon: 13.1005,
+            };
+            let matches = shape_points.matches_from_location(stop, 100.0);
+            let matched: Vec<usize> = matches.iter().map(|matched| matched.index).collect();
+            assert_eq!(matched, segments);
+            for matched in &matches {
+                assert!((matched.geo_distance_to_shape - 33.36).abs() < 0.01);
+            }
+        }
     }
 }
