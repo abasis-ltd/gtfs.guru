@@ -118,6 +118,9 @@ impl LocationsGeoJson {
 
         let mut first_index_by_id: HashMap<gtfs_guru_model::StringId, usize> = HashMap::new();
         for (index, feature) in collection.features.unwrap().into_iter().enumerate() {
+            if crate::is_cancelled() {
+                break;
+            }
             for key in feature.extra.keys() {
                 notices.push(geojson_unknown_element_notice(key));
             }

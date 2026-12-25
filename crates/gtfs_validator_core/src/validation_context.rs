@@ -161,10 +161,10 @@ pub fn notice_group_limit() -> Option<usize> {
 ///
 /// Clones share one flag. A host (the web server's processing timeout) keeps a
 /// clone and calls [`cancel`](Self::cancel); the run sees it through
-/// [`is_cancelled`] at the points that check it: before each table load,
-/// before each validator, and inside the few rules whose work can grow faster
-/// than the feed. A run that is never cancelled is unaffected, so results of
-/// runs that finish are the same with or without a token.
+/// [`is_cancelled`] at the points that check it: before each table load and in
+/// the loops over its rows, before each validator, and in the long loops of the
+/// rules. A run that is never cancelled is unaffected, so results of runs that
+/// finish are the same with or without a token.
 #[derive(Clone, Debug, Default)]
 pub struct CancellationToken(Arc<AtomicBool>);
 
@@ -268,5 +268,27 @@ impl ValidationContextState {
             set_notice_group_limit(self.notice_group_limit),
             set_cancellation_token(self.cancellation.clone()),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_loop_ends_at_the_next_check() {
+        let token = CancellationToken::new();
+        let _guard = set_cancellation_token(Some(token.clone()));
+        assert_eq!(until_cancelled(0..10_000).count(), 10_000);
+
+        let mut items = 0;
+        for item in until_cancelled(0..) {
+            if item == ITEMS_PER_CANCELLATION_CHECK {
+                token.cancel();
+            }
+            items += 1;
+        }
+        assert_eq!(items, 2 * ITEMS_PER_CANCELLATION_CHECK);
+        assert_eq!(until_cancelled(0..10).count(), 0);
     }
 }

@@ -14,6 +14,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   long its ranges are. Reports do not change.
 - Large zone polygons in `locations.geojson` are checked for crossing edges with
   an index, so feeds with detailed zones load faster. Reports do not change.
+- A validation that reaches the processing timeout of the web server also stops
+  while it reads a table or checks a zone.
 
 ### Fixed
 

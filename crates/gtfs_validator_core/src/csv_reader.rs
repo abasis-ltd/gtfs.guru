@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Read};
 use csv::{ReaderBuilder, StringRecord, Trim};
 use serde::de::DeserializeOwned;
 
+use crate::validation_context::until_cancelled;
 use crate::ValidationNotice;
 
 #[derive(Debug)]
@@ -183,7 +184,7 @@ where
     let mut trimmed_record = csv::StringRecord::new();
     let mut validation_stopped = false;
 
-    for (index, result) in csv_reader.byte_records().enumerate() {
+    for (index, result) in until_cancelled(csv_reader.byte_records().enumerate()) {
         let record = match result {
             Ok(record) => record,
             Err(err) => {
@@ -340,7 +341,7 @@ where
     let mut raw_records: Vec<(u64, csv::ByteRecord)> = Vec::new();
     let mut scan_errors: Vec<CsvParseError> = Vec::new();
 
-    for (index, result) in csv_reader.byte_records().enumerate() {
+    for (index, result) in until_cancelled(csv_reader.byte_records().enumerate()) {
         match result {
             Ok(record) => {
                 let line_number = record
@@ -428,8 +429,7 @@ where
             with_worker_context(pool, ctx, || {
                 // Reused across rows to avoid a per-row allocation.
                 let mut trimmed_record = csv::StringRecord::new();
-                chunk
-                    .into_iter()
+                until_cancelled(chunk)
                     .map(|(line_number, record)| {
                         deserialize_validate_one::<T, V>(
                             record,

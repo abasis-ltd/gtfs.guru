@@ -494,6 +494,9 @@ fn consume<T: DeserializeOwned + Send>(
     let mut bytes_read = 0u64;
 
     while let Ok(first) = rx.recv() {
+        if crate::is_cancelled() {
+            break;
+        }
         let file_bytes = first.file_bytes;
         let mut batch = vec![first];
         while batch.len() < batch_blocks {
@@ -922,6 +925,32 @@ mod tests {
         );
         assert!(matches!(result, Err(GtfsInputError::Io { .. })));
         assert!(notices.is_empty());
+    }
+
+    /// The producer waits for room in the channel, so it has to notice that
+    /// nobody takes the blocks any more.
+    #[test]
+    fn a_cancelled_run_leaves_the_rest_of_a_file_unread() {
+        let token = crate::CancellationToken::new();
+        token.cancel();
+        let _guard = crate::set_cancellation_token(Some(token));
+        let data = [b"trip_id\n".as_slice(), &b"T1\n".repeat(10_000)].concat();
+        let mut unread = data.as_slice();
+        let table = read_table::<Row, _>(
+            FILE,
+            4,
+            &mut NoticeContainer::new(),
+            &StringPool::new(),
+            |_, _| true,
+            |blocks| {
+                blocks.pump(&mut unread, 0).expect("slice read");
+                Ok(true)
+            },
+        )
+        .expect("readable input")
+        .expect("existing file");
+        assert!(table.rows.is_empty());
+        assert!(unread.len() > data.len() / 2);
     }
 
     #[test]
