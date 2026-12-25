@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_TRANSFER_DISTANCE_TOO_LARGE: &str = "transfer_distance_too_large";
@@ -23,16 +21,6 @@ impl Validator for TransferDistanceValidator {
             return;
         }
 
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-        }
-
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let row_number = transfers.row_number(index);
             let from_stop_id = transfer.from_stop_id.filter(|id| id.0 != 0);
@@ -41,11 +29,10 @@ impl Validator for TransferDistanceValidator {
                 continue;
             };
 
-            let Some((from_lat, from_lon)) = stop_or_parent_coords(from_stop_id, &stops_by_id)
-            else {
+            let Some((from_lat, from_lon)) = stop_or_parent_coords(from_stop_id, feed) else {
                 continue;
             };
-            let Some((to_lat, to_lon)) = stop_or_parent_coords(to_stop_id, &stops_by_id) else {
+            let Some((to_lat, to_lon)) = stop_or_parent_coords(to_stop_id, feed) else {
                 continue;
             };
             let distance_meters = haversine_meters(from_lat, from_lon, to_lat, to_lon);
@@ -91,14 +78,11 @@ fn has_transfer_stop_headers(headers: &[String]) -> bool {
 
 fn stop_or_parent_coords(
     stop_id: gtfs_guru_model::StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    feed: &GtfsFeed,
 ) -> Option<(f64, f64)> {
     let mut current = stop_id;
     for _ in 0..3 {
-        let stop = match stops_by_id.get(&current) {
-            Some(stop) => *stop,
-            None => break,
-        };
+        let stop = &feed.stops.rows[feed.stops.last_position(current)?];
         if let (Some(lat), Some(lon)) = (stop.stop_lat, stop.stop_lon) {
             return Some((lat, lon));
         }
@@ -270,5 +254,40 @@ mod tests {
         TransferDistanceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_last_row() {
+        let mut feed = GtfsFeed::default();
+        let rows = [("S1", 45.0), ("S2", 45.0), ("S1", 45.02)];
+        let rows = rows.map(|(id, lat)| Stop {
+            stop_id: feed.pool.intern(id),
+            stop_lat: Some(lat),
+            stop_lon: Some(0.0),
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }
+        .into();
+        feed.transfers = Some(CsvTable {
+            headers: vec!["from_stop_id".into(), "to_stop_id".into()],
+            rows: vec![Transfer {
+                from_stop_id: Some(feed.pool.intern("S1")),
+                to_stop_id: Some(feed.pool.intern("S2")),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        TransferDistanceValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            notices.iter().next().unwrap().code,
+            CODE_TRANSFER_DISTANCE_ABOVE_2_KM
+        );
     }
 }

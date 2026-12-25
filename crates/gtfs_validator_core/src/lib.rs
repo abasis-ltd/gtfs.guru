@@ -39,6 +39,7 @@ pub mod feed;
 pub mod fix;
 mod fix_suggest;
 pub mod geojson;
+mod id_set;
 pub mod input;
 mod java_order;
 mod keyed_table;

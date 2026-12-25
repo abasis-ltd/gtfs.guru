@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use crate::feed::AGENCY_FILE;
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_UNUSED_AGENCY: &str = "unused_agency";
@@ -25,7 +24,7 @@ impl Validator for UnusedAgencyValidator {
             return;
         }
 
-        let mut used_agency_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut used_agency_ids = IdSet::default();
         for route in &feed.routes.rows {
             if let Some(agency_id) = route.agency_id.filter(|id| id.0 != 0) {
                 used_agency_ids.insert(agency_id);
@@ -37,7 +36,7 @@ impl Validator for UnusedAgencyValidator {
 
         for (index, agency) in feed.agency.rows.iter().enumerate() {
             if let Some(agency_id) = agency.agency_id.filter(|id| id.0 != 0) {
-                if !used_agency_ids.contains(&agency_id) {
+                if !used_agency_ids.contains(agency_id) {
                     let agency_id_value = feed.pool.resolve(agency_id);
                     let mut notice = ValidationNotice::new(
                         CODE_UNUSED_AGENCY,

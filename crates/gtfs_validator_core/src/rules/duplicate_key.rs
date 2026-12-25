@@ -1,5 +1,4 @@
-use std::collections::{hash_map::Entry, HashMap};
-use std::{fmt::Display, hash::Hash};
+use std::fmt::Display;
 
 use crate::feed::{
     AGENCY_FILE, AREAS_FILE, BOOKING_RULES_FILE, CALENDAR_FILE, FARE_ATTRIBUTES_FILE,
@@ -7,6 +6,7 @@ use crate::feed::{
     NETWORKS_FILE, PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, SHAPES_FILE, STOPS_FILE,
     TRANSFERS_FILE, TRIPS_FILE,
 };
+use crate::id_set::IdSet;
 use crate::validation_context::thorough_mode_enabled;
 use crate::{
     CsvTable, GtfsFeed, NoticeContainer, NoticeSeverity, StringPool, ValidationNotice, Validator,
@@ -24,423 +24,178 @@ impl Validator for DuplicateKeyValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        // Agency: agency_id (only when multiple agencies exist)
-        if feed.agency.rows.len() > 1 {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in feed.agency.rows.iter().enumerate() {
-                let row_number = feed.agency.row_number(index);
-                if let Some(agency_id) = row.agency_id {
-                    if agency_id.0 != 0 {
-                        if let Some(prev_row) = seen.get(&agency_id) {
-                            let id_value = feed.pool.resolve(agency_id);
-                            notices.push(duplicate_key_notice(
-                                AGENCY_FILE,
-                                row_number,
-                                "agency_id",
-                                id_value.as_str(),
-                                *prev_row,
-                            ));
-                        } else {
-                            seen.insert(agency_id, row_number);
-                        }
-                    }
-                }
-            }
+        let pool = &feed.pool;
+        check_ids(
+            notices,
+            pool,
+            &feed.agency,
+            AGENCY_FILE,
+            "agency_id",
+            |row| row.agency_id.unwrap_or_default(),
+        );
+        if feed.stops.has_repeated_ids() {
+            check_ids(notices, pool, &feed.stops, STOPS_FILE, "stop_id", |row| {
+                row.stop_id
+            });
+        }
+        if feed.routes.has_repeated_ids() {
+            check_ids(
+                notices,
+                pool,
+                &feed.routes,
+                ROUTES_FILE,
+                "route_id",
+                |row| row.route_id,
+            );
+        }
+        if feed.trips.has_repeated_ids() {
+            check_ids(notices, pool, &feed.trips, TRIPS_FILE, "trip_id", |row| {
+                row.trip_id
+            });
+        }
+        if let Some(calendar) = &feed.calendar {
+            check_ids(
+                notices,
+                pool,
+                calendar,
+                CALENDAR_FILE,
+                "service_id",
+                |row| row.service_id,
+            );
+        }
+        if let Some(fares) = &feed.fare_attributes {
+            check_ids(
+                notices,
+                pool,
+                fares,
+                FARE_ATTRIBUTES_FILE,
+                "fare_id",
+                |row| row.fare_id,
+            );
+        }
+        if let Some(media) = &feed.fare_media {
+            check_ids(
+                notices,
+                pool,
+                media,
+                FARE_MEDIA_FILE,
+                "fare_media_id",
+                |row| row.fare_media_id,
+            );
         }
 
-        // Stops: stop_id
-        {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in feed.stops.rows.iter().enumerate() {
-                let row_number = feed.stops.row_number(index);
-                let id = row.stop_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            STOPS_FILE,
-                            row_number,
-                            "stop_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
+        // The specification's primary key for fare_products.txt is the triple
+        // of product, rider category and media, and the canonical validator
+        // keys on the same triple. A product sold to several rider categories,
+        // or on several media, repeats its id on purpose. Thorough mode keeps
+        // the stricter reading of a globally unique fare_product_id.
+        if let Some(products) = &feed.fare_products {
+            let thorough = thorough_mode_enabled();
+            let keys = products.rows.iter().map(|row| {
+                let sold_to = [row.rider_category_id, row.fare_media_id];
+                let sold_to = sold_to.map(Option::unwrap_or_default);
+                (row.fare_product_id, (!thorough).then_some(sold_to))
+            });
+            check_keys(notices, products, FARE_PRODUCTS_FILE, keys, |row| {
+                ("fare_product_id".into(), pool.resolve(row.fare_product_id))
+            });
         }
 
-        // Routes: route_id
-        {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in feed.routes.rows.iter().enumerate() {
-                let row_number = feed.routes.row_number(index);
-                let id = row.route_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            ROUTES_FILE,
-                            row_number,
-                            "route_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
+        if let Some(areas) = &feed.areas {
+            check_ids(notices, pool, areas, AREAS_FILE, "area_id", |row| {
+                row.area_id
+            });
+        }
+        if let Some(levels) = &feed.levels {
+            check_ids(notices, pool, levels, LEVELS_FILE, "level_id", |row| {
+                row.level_id
+            });
+        }
+        if let Some(pathways) = &feed.pathways {
+            check_ids(
+                notices,
+                pool,
+                pathways,
+                PATHWAYS_FILE,
+                "pathway_id",
+                |row| row.pathway_id,
+            );
+        }
+        if let Some(groups) = &feed.location_groups {
+            check_ids(
+                notices,
+                pool,
+                groups,
+                LOCATION_GROUPS_FILE,
+                "location_group_id",
+                |row| row.location_group_id,
+            );
+        }
+        if let Some(rules) = &feed.booking_rules {
+            check_ids(
+                notices,
+                pool,
+                rules,
+                BOOKING_RULES_FILE,
+                "booking_rule_id",
+                |row| row.booking_rule_id,
+            );
+        }
+        if let Some(networks) = &feed.networks {
+            check_ids(
+                notices,
+                pool,
+                networks,
+                NETWORKS_FILE,
+                "network_id",
+                |row| row.network_id,
+            );
+        }
+        if let Some(categories) = &feed.rider_categories {
+            check_ids(
+                notices,
+                pool,
+                categories,
+                RIDER_CATEGORIES_FILE,
+                "rider_category_id",
+                |row| row.rider_category_id,
+            );
         }
 
-        // Trips: trip_id
-        {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in feed.trips.rows.iter().enumerate() {
-                let row_number = feed.trips.row_number(index);
-                let id = row.trip_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            TRIPS_FILE,
-                            row_number,
-                            "trip_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Calendar: service_id
-        if let Some(ref calendar) = feed.calendar {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in calendar.rows.iter().enumerate() {
-                let row_number = calendar.row_number(index);
-                let id = row.service_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            CALENDAR_FILE,
-                            row_number,
-                            "service_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Fare attributes: fare_id
-        if let Some(ref fare_attributes) = feed.fare_attributes {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in fare_attributes.rows.iter().enumerate() {
-                let row_number = fare_attributes.row_number(index);
-                let id = row.fare_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            FARE_ATTRIBUTES_FILE,
-                            row_number,
-                            "fare_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Fare media: fare_media_id
-        if let Some(ref fare_media) = feed.fare_media {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in fare_media.rows.iter().enumerate() {
-                let row_number = fare_media.row_number(index);
-                let id = row.fare_media_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            FARE_MEDIA_FILE,
-                            row_number,
-                            "fare_media_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Fare products: (fare_product_id, rider_category_id, fare_media_id)
-        //
-        // The specification's primary key for fare_products.txt is the triple,
-        // and the canonical validator keys on the same triple. A product sold
-        // to several rider categories, or on several media, repeats its id on
-        // purpose. Thorough mode keeps the stricter reading of a globally
-        // unique fare_product_id.
-        if let Some(ref fare_products) = feed.fare_products {
-            let mut seen: HashMap<(StringId, StringId, StringId), u64> = HashMap::new();
-            for (index, row) in fare_products.rows.iter().enumerate() {
-                let row_number = fare_products.row_number(index);
-                let id = row.fare_product_id;
-                if id.0 != 0 {
-                    let key = if thorough_mode_enabled() {
-                        (id, StringId(0), StringId(0))
-                    } else {
-                        (
-                            id,
-                            row.rider_category_id.unwrap_or(StringId(0)),
-                            row.fare_media_id.unwrap_or(StringId(0)),
-                        )
-                    };
-
-                    if let Some(prev_row) = seen.get(&key) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            FARE_PRODUCTS_FILE,
-                            row_number,
-                            "fare_product_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(key, row_number);
-                    }
-                }
-            }
-        }
-
-        // Areas: area_id
-        if let Some(ref areas) = feed.areas {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in areas.rows.iter().enumerate() {
-                let row_number = areas.row_number(index);
-                let id = row.area_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            AREAS_FILE,
-                            row_number,
-                            "area_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Levels: level_id
-        if let Some(ref levels) = feed.levels {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in levels.rows.iter().enumerate() {
-                let row_number = levels.row_number(index);
-                let id = row.level_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            LEVELS_FILE,
-                            row_number,
-                            "level_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Pathways: pathway_id
-        if let Some(ref pathways) = feed.pathways {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in pathways.rows.iter().enumerate() {
-                let row_number = pathways.row_number(index);
-                let id = row.pathway_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            PATHWAYS_FILE,
-                            row_number,
-                            "pathway_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Location groups: location_group_id
-        if let Some(ref location_groups) = feed.location_groups {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in location_groups.rows.iter().enumerate() {
-                let row_number = location_groups.row_number(index);
-                let id = row.location_group_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            LOCATION_GROUPS_FILE,
-                            row_number,
-                            "location_group_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Booking rules: booking_rule_id
-        if let Some(ref booking_rules) = feed.booking_rules {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in booking_rules.rows.iter().enumerate() {
-                let row_number = booking_rules.row_number(index);
-                let id = row.booking_rule_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            BOOKING_RULES_FILE,
-                            row_number,
-                            "booking_rule_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Networks: network_id
-        if let Some(ref networks) = feed.networks {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in networks.rows.iter().enumerate() {
-                let row_number = networks.row_number(index);
-                let id = row.network_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            NETWORKS_FILE,
-                            row_number,
-                            "network_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Rider categories: rider_category_id
-        if let Some(ref rider_categories) = feed.rider_categories {
-            let mut seen: HashMap<StringId, u64> = HashMap::new();
-            for (index, row) in rider_categories.rows.iter().enumerate() {
-                let row_number = rider_categories.row_number(index);
-                let id = row.rider_category_id;
-                if id.0 != 0 {
-                    if let Some(prev_row) = seen.get(&id) {
-                        let id_value = feed.pool.resolve(id);
-                        notices.push(duplicate_key_notice(
-                            RIDER_CATEGORIES_FILE,
-                            row_number,
-                            "rider_category_id",
-                            id_value.as_str(),
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(id, row_number);
-                    }
-                }
-            }
-        }
-
-        // Transfers: from_stop_id, to_stop_id, from_route_id, to_route_id, from_trip_id, to_trip_id
-        if let Some(ref transfers) = feed.transfers {
-            let mut seen: HashMap<
-                (StringId, StringId, StringId, StringId, StringId, StringId),
-                u64,
-            > = HashMap::new();
-            for (index, row) in transfers.rows.iter().enumerate() {
-                let row_number = transfers.row_number(index);
-                let from_stop_id = row.from_stop_id.unwrap_or(StringId(0));
-                let to_stop_id = row.to_stop_id.unwrap_or(StringId(0));
-                if from_stop_id.0 != 0 && to_stop_id.0 != 0 {
-                    let key = (
-                        from_stop_id,
-                        to_stop_id,
-                        row.from_route_id.unwrap_or(StringId(0)),
-                        row.to_route_id.unwrap_or(StringId(0)),
-                        row.from_trip_id.unwrap_or(StringId(0)),
-                        row.to_trip_id.unwrap_or(StringId(0)),
-                    );
-                    if let Some(prev_row) = seen.get(&key) {
-                        // The key is only as wide as the columns this row
-                        // actually fills, and the reported field names must
-                        // name exactly those columns.
-                        let mut name = String::from("from_stop_id,to_stop_id");
-                        let mut val = format!(
-                            "{},{}",
-                            feed.pool.resolve(from_stop_id),
-                            feed.pool.resolve(to_stop_id)
-                        );
-                        for (column, id) in [
-                            ("from_route_id", row.from_route_id),
-                            ("to_route_id", row.to_route_id),
-                            ("from_trip_id", row.from_trip_id),
-                            ("to_trip_id", row.to_trip_id),
-                        ] {
-                            if let Some(id) = id {
-                                name.push(',');
-                                name.push_str(column);
-                                val.push(',');
-                                val.push_str(feed.pool.resolve(id).as_str());
-                            }
-                        }
-
-                        notices.push(duplicate_key_notice(
-                            TRANSFERS_FILE,
-                            row_number,
-                            &name,
-                            &val,
-                            *prev_row,
-                        ));
-                    } else {
-                        seen.insert(key, row_number);
-                    }
-                }
-            }
+        if let Some(transfers) = &feed.transfers {
+            let keys = transfers.rows.iter().map(|row| {
+                let to_stop_id = row.to_stop_id.unwrap_or_default();
+                // Only transfers between two stops have a key.
+                let from_stop_id = row.from_stop_id.filter(|_| to_stop_id.0 != 0);
+                let rest = [
+                    row.from_route_id,
+                    row.to_route_id,
+                    row.from_trip_id,
+                    row.to_trip_id,
+                ];
+                (
+                    from_stop_id.unwrap_or_default(),
+                    (to_stop_id, rest.map(Option::unwrap_or_default)),
+                )
+            });
+            check_keys(notices, transfers, TRANSFERS_FILE, keys, |row| {
+                // The key is only as wide as the columns this row
+                // actually fills, and the reported field names must
+                // name exactly those columns.
+                let columns = [
+                    ("from_stop_id", row.from_stop_id),
+                    ("to_stop_id", row.to_stop_id),
+                    ("from_route_id", row.from_route_id),
+                    ("to_route_id", row.to_route_id),
+                    ("from_trip_id", row.from_trip_id),
+                    ("to_trip_id", row.to_trip_id),
+                ];
+                let (names, values): (Vec<_>, Vec<_>) = columns
+                    .into_iter()
+                    .filter_map(|(name, id)| Some((name, pool.resolve(id?))))
+                    .unzip();
+                (names.join(","), values.join(","))
+            });
         }
 
         if let Some(shapes) = &feed.shapes {
@@ -460,13 +215,30 @@ impl Validator for DuplicateKeyValidator {
                 frequencies,
                 FREQUENCIES_FILE,
                 "trip_id,start_time",
-                |row| (row.trip_id, row.start_time),
+                |row| (row.trip_id, row.start_time.to_string()),
             );
         }
     }
 }
 
-fn check_duplicate_keys<T, V: Eq + Hash + Display>(
+/// [`check_keys`] for a table whose key is one id.
+fn check_ids<T>(
+    notices: &mut NoticeContainer,
+    pool: &StringPool,
+    table: &CsvTable<T>,
+    filename: &str,
+    field: &str,
+    id_of: impl Fn(&T) -> StringId,
+) {
+    // A list of ids has one type for all tables, which then share the search.
+    let ids: Vec<_> = table.rows.iter().map(|row| (id_of(row), ())).collect();
+    check_keys(notices, table, filename, ids.iter().copied(), |row| {
+        (field.into(), pool.resolve(id_of(row)))
+    });
+}
+
+/// [`check_keys`] for a table whose key is an id and a value.
+fn check_duplicate_keys<T, V: Ord + Display>(
     notices: &mut NoticeContainer,
     pool: &StringPool,
     table: &CsvTable<T>,
@@ -474,28 +246,81 @@ fn check_duplicate_keys<T, V: Eq + Hash + Display>(
     fields: &str,
     key_of: impl Fn(&T) -> (StringId, V),
 ) {
-    let mut first_rows = HashMap::new();
-    for (index, row) in table.rows.iter().enumerate() {
-        let key = key_of(row);
-        if key.0 == StringId(0) {
-            continue;
-        }
-        let row_number = table.row_number(index);
-        match first_rows.entry(key) {
-            Entry::Occupied(first) => {
-                let (id, value) = first.key();
-                notices.push(duplicate_key_notice(
-                    filename,
-                    row_number,
-                    fields,
-                    &format!("{},{}", pool.resolve(*id), value),
-                    *first.get(),
-                ));
+    let keys = table.rows.iter().map(&key_of);
+    check_keys(notices, table, filename, keys, |row| {
+        let (id, value) = key_of(row);
+        (fields.into(), format!("{},{}", pool.resolve(id), value))
+    });
+}
+
+/// Reports every row that has the key of an earlier one. `describe` gives the
+/// names and the values of the columns in the key.
+fn check_keys<T, V: Ord>(
+    notices: &mut NoticeContainer,
+    table: &CsvTable<T>,
+    filename: &str,
+    keys: impl Iterator<Item = (StringId, V)> + Clone,
+    describe: impl Fn(&T) -> (String, String),
+) {
+    for (index, first) in repeated_keys(keys) {
+        notices.push_with(CODE_DUPLICATE_KEY, NoticeSeverity::Error, || {
+            let (names, values) = describe(&table.rows[index]);
+            duplicate_key_notice(
+                filename,
+                table.row_number(index),
+                &names,
+                &values,
+                table.row_number(first),
+            )
+        });
+    }
+}
+
+/// The rows whose key an earlier row has, each with the first row of that key,
+/// in the order of the table. A key is an id and what tells the rows with this
+/// id apart; rows with a blank id have none.
+///
+/// Files keep the rows of an id together, so a row is only compared with its
+/// neighbours of the same id. A map of all keys takes more memory than a table
+/// like calendar_dates.txt itself.
+pub(super) fn repeated_keys<V: Ord>(
+    keys: impl Iterator<Item = (StringId, V)> + Clone,
+) -> Vec<(usize, usize)> {
+    let keys = keys.zip(0..).filter(|((id, _), _)| id.0 != 0);
+    let mut repeated = Vec::new();
+    let mut seen = IdSet::default();
+    let mut current = StringId(0);
+    let mut together = Vec::new();
+    for key in keys.clone() {
+        let (id, _) = key.0;
+        if id != current {
+            add_repeated(&mut together, &mut repeated);
+            together.clear();
+            current = id;
+            if !seen.insert(id) {
+                // The id comes back after others: take the whole table at once.
+                repeated.clear();
+                together.extend(keys);
+                break;
             }
-            Entry::Vacant(slot) => {
-                slot.insert(row_number);
-            }
         }
+        together.push(key);
+    }
+    add_repeated(&mut together, &mut repeated);
+    repeated.sort_unstable();
+    repeated
+}
+
+/// Adds every row of `keys` that has the key of an earlier one, together with
+/// the first row of that key.
+fn add_repeated<V: Ord>(keys: &mut [((StringId, V), u32)], repeated: &mut Vec<(usize, usize)>) {
+    if keys.is_sorted_by(|(a, _), (b, _)| a < b) {
+        return;
+    }
+    keys.sort_unstable();
+    for same in keys.chunk_by(|(a, _), (b, _)| a == b) {
+        let first = same[0].1 as usize;
+        repeated.extend(same[1..].iter().map(|&(_, row)| (row as usize, first)));
     }
 }
 
@@ -848,5 +673,119 @@ mod tests {
         DuplicateKeyValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    /// The same as [`repeated_keys`] with a map of all keys.
+    fn repeated_by_map(keys: &[(StringId, u8)]) -> Vec<(usize, usize)> {
+        let mut first_rows = std::collections::HashMap::new();
+        let mut repeated = Vec::new();
+        for (row, &key) in keys.iter().enumerate().filter(|(_, key)| key.0 .0 != 0) {
+            let first = *first_rows.entry(key).or_insert(row);
+            if first != row {
+                repeated.push((row, first));
+            }
+        }
+        repeated
+    }
+
+    #[test]
+    fn repeated_keys_are_found_in_any_order_of_the_rows() {
+        let mut random = 1_u32;
+        let mut next = |below: u32| {
+            random = random.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (random >> 16) % below
+        };
+        let mut found = [0, 0];
+        for round in 0..2_000 {
+            let mut keys: Vec<_> = (0..next(12))
+                .map(|_| (StringId(next(4)), next(5) as u8))
+                .collect();
+            // Every other table has the rows of an id together.
+            let together = round % 2;
+            if together == 1 {
+                keys.sort_by_key(|key| key.0);
+            }
+            let repeated = repeated_keys(keys.iter().copied());
+            assert_eq!(repeated, repeated_by_map(&keys), "{keys:?}");
+            found[together] += repeated.len();
+        }
+        assert!(found.iter().all(|&found| found > 100), "{found:?}");
+    }
+
+    fn found(feed: &GtfsFeed) -> Vec<(u64, u64, String, String)> {
+        let mut notices = NoticeContainer::new();
+        DuplicateKeyValidator.validate(feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| {
+                let row = |field: &str| notice.context[field].as_u64().unwrap();
+                let value = |field: &str| notice.context[field].as_str().unwrap().to_string();
+                (
+                    row("oldCsvRowNumber"),
+                    row("newCsvRowNumber"),
+                    value("fieldName1"),
+                    value("fieldValue1"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn repeated_transfers_name_the_columns_they_fill() {
+        let mut feed = GtfsFeed::default();
+        let id = |id: &str| (!id.is_empty()).then(|| feed.pool.intern(id));
+        let rows = [
+            ["A", "B", "", ""],
+            ["A", "B", "R1", "T1"],
+            ["B", "A", "", ""],
+            ["A", "", "", ""],
+            ["A", "B", "R1", "T1"],
+            ["A", "B", "", ""],
+            ["A", "", "", ""],
+            ["A", "B", "R1", "T2"],
+        ];
+        let rows =
+            rows.map(
+                |[from_stop, to_stop, from_route, to_trip]| gtfs_guru_model::Transfer {
+                    from_stop_id: id(from_stop),
+                    to_stop_id: id(to_stop),
+                    from_route_id: id(from_route),
+                    to_trip_id: id(to_trip),
+                    ..Default::default()
+                },
+            );
+        feed.transfers = Some(CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        });
+
+        let stops = "from_stop_id,to_stop_id";
+        let all = "from_stop_id,to_stop_id,from_route_id,to_trip_id";
+        assert_eq!(
+            found(&feed),
+            [
+                (3, 6, all.into(), "A,B,R1,T1".into()),
+                (2, 7, stops.into(), "A,B".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn thorough_mode_wants_one_row_for_every_fare_product() {
+        let mut feed = GtfsFeed::default();
+        let rows = ["M1", "M2", "M1"].map(|media| FareProduct {
+            fare_product_id: feed.pool.intern("P"),
+            fare_media_id: Some(feed.pool.intern(media)),
+            ..Default::default()
+        });
+        feed.fare_products = Some(CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        });
+
+        let repeated = |row| (2, row, "fare_product_id".to_string(), "P".to_string());
+        assert_eq!(found(&feed), [repeated(4)]);
+        let _thorough = crate::set_thorough_mode_enabled(true);
+        assert_eq!(found(&feed), [repeated(3), repeated(4)]);
     }
 }

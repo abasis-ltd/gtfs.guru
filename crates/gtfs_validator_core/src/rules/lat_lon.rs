@@ -1,8 +1,9 @@
 use crate::feed::{SHAPES_FILE, STOPS_FILE};
 use crate::{
-    GtfsFeed, NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity,
+    GtfsFeed, NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity, StringPool,
     ValidationNotice, Validator,
 };
+use gtfs_guru_model::StringId;
 
 const CODE_POINT_NEAR_ORIGIN: &str = "point_near_origin";
 const CODE_POINT_NEAR_POLE: &str = "point_near_pole";
@@ -32,7 +33,7 @@ impl Validator for StopLatLonValidator {
                     lat,
                     lon,
                     row_number,
-                    Some(feed.pool.resolve(stop.stop_id).as_str()),
+                    Some((&feed.pool, stop.stop_id)),
                 );
             }
         }
@@ -79,115 +80,123 @@ fn check_point(
     lat: f64,
     lon: f64,
     row_number: u64,
-    entity_id: Option<&str>,
+    entity_id: Option<(&StringPool, StringId)>,
 ) {
     if !(-90.0..=90.0).contains(&lat) {
-        let mut notice = ValidationNotice::new(
-            CODE_NUMBER_OUT_OF_RANGE,
-            NoticeSeverity::Error,
-            "latitude out of range [-90, 90]",
-        );
-        notice.insert_context_field("filename", file);
-        notice.insert_context_field("csvRowNumber", row_number);
-        notice.insert_context_field("fieldName", lat_field);
-        notice.insert_context_field("fieldValue", lat);
-        notice.insert_context_field("fieldType", LATITUDE_FIELD_TYPE);
-        if let Some(entity_id) = entity_id {
-            notice.insert_context_field("entityId", entity_id);
-        }
-        notice.field_order = vec![
-            "csvRowNumber".into(),
-            "entityId".into(),
-            "fieldName".into(),
-            "fieldType".into(),
-            "fieldValue".into(),
-            "filename".into(),
-        ];
-        notices.push(notice);
+        notices.push_with(CODE_NUMBER_OUT_OF_RANGE, NoticeSeverity::Error, || {
+            let mut notice = ValidationNotice::new(
+                CODE_NUMBER_OUT_OF_RANGE,
+                NoticeSeverity::Error,
+                "latitude out of range [-90, 90]",
+            );
+            notice.insert_context_field("filename", file);
+            notice.insert_context_field("csvRowNumber", row_number);
+            notice.insert_context_field("fieldName", lat_field);
+            notice.insert_context_field("fieldValue", lat);
+            notice.insert_context_field("fieldType", LATITUDE_FIELD_TYPE);
+            if let Some((pool, id)) = entity_id {
+                notice.insert_context_field("entityId", pool.resolve(id));
+            }
+            notice.field_order = vec![
+                "csvRowNumber".into(),
+                "entityId".into(),
+                "fieldName".into(),
+                "fieldType".into(),
+                "fieldValue".into(),
+                "filename".into(),
+            ];
+            notice
+        });
     }
 
     if !(-180.0..=180.0).contains(&lon) {
-        let mut notice = ValidationNotice::new(
-            CODE_NUMBER_OUT_OF_RANGE,
-            NoticeSeverity::Error,
-            "longitude out of range [-180, 180]",
-        );
-        notice.insert_context_field("filename", file);
-        notice.insert_context_field("csvRowNumber", row_number);
-        notice.insert_context_field("fieldName", lon_field);
-        notice.insert_context_field("fieldValue", lon);
-        notice.insert_context_field("fieldType", LONGITUDE_FIELD_TYPE);
-        if let Some(entity_id) = entity_id {
-            notice.insert_context_field("entityId", entity_id);
-        }
-        notice.field_order = vec![
-            "csvRowNumber".into(),
-            "entityId".into(),
-            "fieldName".into(),
-            "fieldType".into(),
-            "fieldValue".into(),
-            "filename".into(),
-        ];
-        notices.push(notice);
+        notices.push_with(CODE_NUMBER_OUT_OF_RANGE, NoticeSeverity::Error, || {
+            let mut notice = ValidationNotice::new(
+                CODE_NUMBER_OUT_OF_RANGE,
+                NoticeSeverity::Error,
+                "longitude out of range [-180, 180]",
+            );
+            notice.insert_context_field("filename", file);
+            notice.insert_context_field("csvRowNumber", row_number);
+            notice.insert_context_field("fieldName", lon_field);
+            notice.insert_context_field("fieldValue", lon);
+            notice.insert_context_field("fieldType", LONGITUDE_FIELD_TYPE);
+            if let Some((pool, id)) = entity_id {
+                notice.insert_context_field("entityId", pool.resolve(id));
+            }
+            notice.field_order = vec![
+                "csvRowNumber".into(),
+                "entityId".into(),
+                "fieldName".into(),
+                "fieldType".into(),
+                "fieldValue".into(),
+                "filename".into(),
+            ];
+            notice
+        });
     }
 
     if lat.abs() <= 1.0 && lon.abs() <= 1.0 {
-        let mut notice = ValidationNotice::new(
-            CODE_POINT_NEAR_ORIGIN,
-            NoticeSeverity::Error,
-            "point near origin",
-        );
-        notice.insert_context_field("filename", file);
-        notice.insert_context_field("csvRowNumber", row_number);
-        if let Some(entity_id) = entity_id {
-            notice.insert_context_field("entityId", entity_id);
-        }
-        notice.insert_context_field("latFieldName", lat_field);
-        notice.insert_context_field("latFieldValue", lat);
-        notice.insert_context_field("lonFieldName", lon_field);
-        notice.insert_context_field("lonFieldValue", lon);
-        notice.geometry = Some(NoticeGeometry::Point {
-            point: NoticeGeometryPoint::new(lat, lon),
+        notices.push_with(CODE_POINT_NEAR_ORIGIN, NoticeSeverity::Error, || {
+            let mut notice = ValidationNotice::new(
+                CODE_POINT_NEAR_ORIGIN,
+                NoticeSeverity::Error,
+                "point near origin",
+            );
+            notice.insert_context_field("filename", file);
+            notice.insert_context_field("csvRowNumber", row_number);
+            if let Some((pool, id)) = entity_id {
+                notice.insert_context_field("entityId", pool.resolve(id));
+            }
+            notice.insert_context_field("latFieldName", lat_field);
+            notice.insert_context_field("latFieldValue", lat);
+            notice.insert_context_field("lonFieldName", lon_field);
+            notice.insert_context_field("lonFieldValue", lon);
+            notice.geometry = Some(NoticeGeometry::Point {
+                point: NoticeGeometryPoint::new(lat, lon),
+            });
+            notice.field_order = vec![
+                "csvRowNumber".into(),
+                "entityId".into(),
+                "featureIndex".into(),
+                "filename".into(),
+                "latFieldName".into(),
+                "latFieldValue".into(),
+                "lonFieldName".into(),
+                "lonFieldValue".into(),
+            ];
+            notice
         });
-        notice.field_order = vec![
-            "csvRowNumber".into(),
-            "entityId".into(),
-            "featureIndex".into(),
-            "filename".into(),
-            "latFieldName".into(),
-            "latFieldValue".into(),
-            "lonFieldName".into(),
-            "lonFieldValue".into(),
-        ];
-        notices.push(notice);
     }
 
     if lat.abs() >= 89.0 {
-        let mut notice = ValidationNotice::new(
-            CODE_POINT_NEAR_POLE,
-            NoticeSeverity::Error,
-            "point near pole",
-        );
-        notice.insert_context_field("filename", file);
-        notice.insert_context_field("csvRowNumber", row_number);
-        if let Some(entity_id) = entity_id {
-            notice.insert_context_field("entityId", entity_id);
-        }
-        notice.insert_context_field("latFieldName", lat_field);
-        notice.insert_context_field("latFieldValue", lat);
-        notice.insert_context_field("lonFieldName", lon_field);
-        notice.insert_context_field("lonFieldValue", lon);
-        notice.field_order = vec![
-            "csvRowNumber".into(),
-            "entityId".into(),
-            "featureIndex".into(),
-            "filename".into(),
-            "latFieldName".into(),
-            "latFieldValue".into(),
-            "lonFieldName".into(),
-            "lonFieldValue".into(),
-        ];
-        notices.push(notice);
+        notices.push_with(CODE_POINT_NEAR_POLE, NoticeSeverity::Error, || {
+            let mut notice = ValidationNotice::new(
+                CODE_POINT_NEAR_POLE,
+                NoticeSeverity::Error,
+                "point near pole",
+            );
+            notice.insert_context_field("filename", file);
+            notice.insert_context_field("csvRowNumber", row_number);
+            if let Some((pool, id)) = entity_id {
+                notice.insert_context_field("entityId", pool.resolve(id));
+            }
+            notice.insert_context_field("latFieldName", lat_field);
+            notice.insert_context_field("latFieldValue", lat);
+            notice.insert_context_field("lonFieldName", lon_field);
+            notice.insert_context_field("lonFieldValue", lon);
+            notice.field_order = vec![
+                "csvRowNumber".into(),
+                "entityId".into(),
+                "featureIndex".into(),
+                "filename".into(),
+                "latFieldName".into(),
+                "latFieldValue".into(),
+                "lonFieldName".into(),
+                "lonFieldValue".into(),
+            ];
+            notice
+        });
     }
 }
 

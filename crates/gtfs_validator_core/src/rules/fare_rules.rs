@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use crate::feed::{FARE_ATTRIBUTES_FILE, FARE_RULES_FILE, ROUTES_FILE};
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_FOREIGN_KEY_VIOLATION: &str = "foreign_key_violation";
@@ -24,52 +23,34 @@ impl Validator for FareRulesValidator {
                     .rows
                     .iter()
                     .map(|fare| fare.fare_id)
-                    .filter(|id| id.0 != 0)
-                    .collect::<HashSet<_>>(),
+                    .collect::<IdSet>(),
             ),
             None => None,
         };
-        let route_ids: HashSet<gtfs_guru_model::StringId> = feed
-            .routes
-            .rows
-            .iter()
-            .map(|route| route.route_id)
-            .filter(|id| id.0 != 0)
-            .collect();
 
         if feed.fare_rules.is_some() && fare_attributes.is_none() {
             notices.push_missing_file(FARE_ATTRIBUTES_FILE);
         }
 
         if let Some(fare_rules) = &feed.fare_rules {
+            let mut report_missing = |field, parent_file, id, index| {
+                notices.push_with(CODE_FOREIGN_KEY_VIOLATION, NoticeSeverity::Error, || {
+                    let id = feed.pool.resolve(id);
+                    let row_number = fare_rules.row_number(index);
+                    foreign_key_notice(FARE_RULES_FILE, field, parent_file, field, &id, row_number)
+                });
+            };
             for (index, rule) in fare_rules.rows.iter().enumerate() {
-                let row_number = fare_rules.row_number(index);
                 if let Some(ref fare_ids) = fare_attributes {
                     let fare_id = rule.fare_id;
-                    if fare_id.0 != 0 && !fare_ids.contains(&fare_id) {
-                        let fare_id_value = feed.pool.resolve(fare_id);
-                        notices.push(foreign_key_notice(
-                            FARE_RULES_FILE,
-                            "fare_id",
-                            FARE_ATTRIBUTES_FILE,
-                            "fare_id",
-                            fare_id_value.as_str(),
-                            row_number,
-                        ));
+                    if fare_id.0 != 0 && !fare_ids.contains(fare_id) {
+                        report_missing("fare_id", FARE_ATTRIBUTES_FILE, fare_id, index);
                     }
                 }
 
                 if let Some(route_id) = rule.route_id.filter(|id| id.0 != 0) {
-                    if !route_ids.contains(&route_id) {
-                        let route_id_value = feed.pool.resolve(route_id);
-                        notices.push(foreign_key_notice(
-                            FARE_RULES_FILE,
-                            "route_id",
-                            ROUTES_FILE,
-                            "route_id",
-                            route_id_value.as_str(),
-                            row_number,
-                        ));
+                    if feed.routes.position(route_id).is_none() {
+                        report_missing("route_id", ROUTES_FILE, route_id, index);
                     }
                 }
             }
