@@ -452,40 +452,7 @@ fn is_self_intersecting(ring: &[Value]) -> bool {
         })
         .collect();
 
-    if points.len() < 4 {
-        return false;
-    }
-
-    let n = points.len();
-    for i in 0..n - 1 {
-        for j in i + 2..n - 1 {
-            // Skip adjacent edges
-            if i == 0 && j == n - 2 {
-                continue;
-            }
-            if segments_intersect(points[i], points[i + 1], points[j], points[j + 1]) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Check if two line segments (p1-p2) and (p3-p4) properly intersect
-fn segments_intersect(p1: (f64, f64), p2: (f64, f64), p3: (f64, f64), p4: (f64, f64)) -> bool {
-    let d1 = direction(p3, p4, p1);
-    let d2 = direction(p3, p4, p2);
-    let d3 = direction(p1, p2, p3);
-    let d4 = direction(p1, p2, p4);
-
-    // Check if segments properly cross
-    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
-        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
-}
-
-/// Compute the cross product of vectors (p3-p1) and (p2-p1)
-fn direction(p1: (f64, f64), p2: (f64, f64), p3: (f64, f64)) -> f64 {
-    (p3.0 - p1.0) * (p2.1 - p1.1) - (p2.0 - p1.0) * (p3.1 - p1.1)
+    crate::ring::crosses_itself(&points)
 }
 
 fn geojson_unknown_element_notice(unknown: &str) -> ValidationNotice {

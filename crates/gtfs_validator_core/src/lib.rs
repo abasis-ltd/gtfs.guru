@@ -41,6 +41,7 @@ mod java_order;
 pub mod notice;
 pub mod notice_schema;
 pub mod progress;
+mod ring;
 pub mod rules;
 /// Shared with the report crate; not part of the public interface.
 #[doc(hidden)]
