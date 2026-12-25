@@ -1,9 +1,9 @@
-use super::in_order::check_in_order;
+use super::by_pattern::{check_patterns, Order};
 use crate::{
     validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer, NoticeSeverity,
     ValidationNotice, Validator,
 };
-use gtfs_guru_model::{PickupDropOffType, StopTime};
+use gtfs_guru_model::{PickupDropOffType, StopTime, StringId};
 
 const CODE_OVERLAPPING_ZONE_AND_WINDOW: &str = "overlapping_zone_and_pickup_drop_off_window";
 
@@ -21,26 +21,23 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
         }
         let locations = feed.locations.as_ref();
 
-        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id,
-        // with each trip's stop times in stop_sequence order. A stable order
-        // also keeps the capped notice sample identical across runs.
-        let trip_groups = feed.stop_times_by_trip_java_order();
-        check_in_order(&trip_groups, notices, |_, (_, indices), notices| {
+        check_patterns(feed, Order::Java, notices, |trip, notices| {
             // Only stop times with a complete window can overlap.
-            let stop_times: Vec<&StopTime> = indices
+            let stop_times: Vec<&StopTime> = trip
+                .rows
                 .iter()
-                .map(|&index| &feed.stop_times.rows[index])
                 .filter(|stop_time| {
                     stop_time.start_pickup_drop_off_window.is_some()
                         && stop_time.end_pickup_drop_off_window.is_some()
                 })
                 .collect();
-            validate_trip(&stop_times, locations, feed, notices);
+            validate_trip(trip.trip_id, &stop_times, locations, feed, notices);
         });
     }
 }
 
 fn validate_trip(
+    trip_id: StringId,
     stop_times: &[&StopTime],
     locations: Option<&crate::geojson::LocationsGeoJson>,
     feed: &GtfsFeed,
@@ -113,7 +110,7 @@ fn validate_trip(
                     .as_ref()
                     .map(|value| value.as_str())
                     .unwrap_or("");
-                let trip_id_value = feed.pool.resolve(stop_time_a.trip_id);
+                let trip_id_value = feed.pool.resolve(trip_id);
                 let mut notice = ValidationNotice::new(
                     CODE_OVERLAPPING_ZONE_AND_WINDOW,
                     NoticeSeverity::Error,
@@ -221,7 +218,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -272,9 +268,43 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn compares_rows_of_one_trip_only() {
+        let _guard = crate::validation_context::set_thorough_mode_enabled(true);
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str, stop_sequence| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            stop_sequence,
+            location_id: Some(feed.pool.intern("L1")),
+            start_pickup_drop_off_window: Some(GtfsTime::from_seconds(3600)),
+            end_pickup_drop_off_window: Some(GtfsTime::from_seconds(7200)),
+            ..Default::default()
+        };
+        let rows = vec![
+            row("T1", 1),
+            row("T1", 2),
+            row("T2", 1),
+            row("", 1),
+            row("", 2),
+            row("T3", 1),
+            row("T3", 2),
+        ];
+        feed.stop_times = CsvTable {
+            headers: Vec::new(),
+            row_numbers: (2..2 + rows.len() as u64).collect(),
+            rows,
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
+
+        let trip_ids: Vec<_> = notices.iter().map(|n| &n.context["tripId"]).collect();
+        assert_eq!(trip_ids, ["T1", "T3"]);
     }
 }

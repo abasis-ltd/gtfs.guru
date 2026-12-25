@@ -1,4 +1,5 @@
-use super::in_order::check_in_order;
+use super::by_pattern::{check_patterns, Order};
+use crate::trip_patterns::TripRows;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_DECREASING_OR_EQUAL_STOP_TIME_DISTANCE: &str = "decreasing_or_equal_stop_time_distance";
@@ -12,7 +13,7 @@ impl Validator for StopTimeIncreasingDistanceValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let headers = &feed.stop_times.headers;
+        let headers = feed.stop_times.headers();
         if !headers
             .iter()
             .any(|header| header.eq_ignore_ascii_case("stop_id"))
@@ -23,26 +24,18 @@ impl Validator for StopTimeIncreasingDistanceValidator {
             return;
         }
 
-        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
-        let trip_groups = feed.stop_times_by_trip_java_order();
-        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
-            check_trip(*trip_id, indices, feed, notices);
+        check_patterns(feed, Order::Java, notices, |trip, notices| {
+            check_trip(trip, feed, notices);
         });
     }
 }
 
-fn check_trip(
-    trip_id: gtfs_guru_model::StringId,
-    indices: &[usize],
-    feed: &GtfsFeed,
-    notices: &mut NoticeContainer,
-) {
+fn check_trip(trip: &TripRows, feed: &GtfsFeed, notices: &mut NoticeContainer) {
     let mut prev: Option<(u64, &gtfs_guru_model::StopTime)> = None;
 
-    // Indicies are sorted by stop_sequence
-    for &index in indices {
-        let curr = &feed.stop_times.rows[index];
-        let row_number = feed.stop_times.row_number(index);
+    // The rows are sorted by stop_sequence.
+    for (index, curr) in trip.rows.iter().enumerate() {
+        let row_number = trip.row_number(index);
 
         if !has_stop_id(curr, feed)
             || curr.location_group_id.is_some()
@@ -68,7 +61,7 @@ fn check_trip(
                     notice.insert_context_field("shapeDistTraveled", curr_dist);
                     notice.insert_context_field("stopId", feed.pool.resolve(curr.stop_id).as_str());
                     notice.insert_context_field("stopSequence", curr.stop_sequence);
-                    notice.insert_context_field("tripId", feed.pool.resolve(trip_id).as_str());
+                    notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
                     notice.field_order = vec![
                         "csvRowNumber".into(),
                         "prevCsvRowNumber".into(),
@@ -129,7 +122,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         StopTimeIncreasingDistanceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -170,7 +162,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         StopTimeIncreasingDistanceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -211,7 +202,6 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         StopTimeIncreasingDistanceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
@@ -243,9 +233,36 @@ mod tests {
         .into();
 
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         StopTimeIncreasingDistanceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn puts_a_trip_together_from_its_parts() {
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str, stop_sequence, distance| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            stop_id: feed.pool.intern("S1"),
+            stop_sequence,
+            shape_dist_traveled: Some(distance),
+            ..Default::default()
+        };
+        // The distances of T1 grow in the file, but shrink by stop_sequence.
+        feed.stop_times = CsvTable {
+            headers: vec!["stop_id".into(), "shape_dist_traveled".into()],
+            rows: vec![row("T1", 2, 5.0), row("T2", 1, 7.0), row("T1", 1, 10.0)],
+            row_numbers: vec![2, 3, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        StopTimeIncreasingDistanceValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        let context = &notices.iter().next().unwrap().context;
+        assert_eq!(context["tripId"], "T1");
+        assert_eq!(context["csvRowNumber"], 2);
+        assert_eq!(context["prevCsvRowNumber"], 5);
     }
 }
