@@ -438,6 +438,159 @@ mod tests {
         assert_eq!(codes(&with), vec!["TEST_NOTICE".to_string()]);
     }
 
+    /// Something for every rule that reads stop_times.txt.
+    const FEED: &[(&str, &str)] = &[
+        (
+            "agency.txt",
+            "agency_id,agency_name,agency_url,agency_timezone,agency_lang\n\
+             A,Agency,https://example.com,UTC,en\n",
+        ),
+        (
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,zone_id\n\
+             S1,First,50.0,10.0,0,,\n\
+             S2,Second,50.1,10.1,0,,Z\n\
+             S3,Third,50.2,10.2,0,P,\n\
+             P,Station,50.2,10.2,1,,\n",
+        ),
+        (
+            "routes.txt",
+            "route_id,agency_id,route_short_name,route_type,continuous_pickup,continuous_drop_off\n\
+             R,A,1,3,0,1\n",
+        ),
+        (
+            "trips.txt",
+            "route_id,service_id,trip_id,trip_headsign,block_id,shape_id,bikes_allowed\n\
+             R,W,T1,Second,B,L,1\n\
+             R,W,T2,Third,B,,1\n",
+        ),
+        (
+            "stop_times.txt",
+            "trip_id,arrival_time,departure_time,stop_id,location_group_id,location_id,stop_sequence,\
+             stop_headsign,pickup_type,drop_off_type,pickup_booking_rule_id,drop_off_booking_rule_id,\
+             continuous_pickup,continuous_drop_off,shape_dist_traveled,timepoint,\
+             start_pickup_drop_off_window,end_pickup_drop_off_window\n\
+             T1,08:00:00,08:00:00,S1,,,1,X,0,0,,,1,1,0,1,,\n\
+             T1,08:10:00,08:10:00,S2,,,2,X,0,0,,,1,1,1.5,1,,\n\
+             T1,08:20:00,08:20:00,S3,,,3,X,0,0,,,1,1,3,1,,\n\
+             T2,,,,G,,1,,2,2,K,K,1,1,,,09:00:00,10:00:00\n\
+             T2,,,,,Q,2,,2,2,K,K,1,1,,,09:30:00,11:00:00\n",
+        ),
+        (
+            "calendar.txt",
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n\
+             W,1,1,1,1,1,1,1,20260101,20261231\n",
+        ),
+        (
+            "shapes.txt",
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence,shape_dist_traveled\n\
+             L,50.0,10.0,1,0\n\
+             L,50.1,10.1,2,1.5\n\
+             L,50.2,10.2,3,3\n",
+        ),
+        (
+            "frequencies.txt",
+            "trip_id,start_time,end_time,headway_secs\nT1,08:00:00,10:00:00,600\n",
+        ),
+        (
+            "transfers.txt",
+            "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\nS3,S1,4,T1,T2\n",
+        ),
+        (
+            "translations.txt",
+            "table_name,field_name,language,translation,record_id,record_sub_id\n\
+             stop_times,stop_headsign,de,Y,T1,1\n",
+        ),
+        (
+            "booking_rules.txt",
+            "booking_rule_id,booking_type,prior_notice_duration_min\nK,1,30\n",
+        ),
+        (
+            "location_groups.txt",
+            "location_group_id,location_group_name\nG,Group\n",
+        ),
+        (
+            "location_group_stops.txt",
+            "location_group_id,stop_id\nG,S1\n",
+        ),
+        (
+            "locations.geojson",
+            r#"{"type": "FeatureCollection", "features": [{"id": "Q", "type": "Feature",
+                "properties": {}, "geometry": {"type": "Polygon",
+                "coordinates": [[[10.0, 50.0], [10.1, 50.0], [10.1, 50.1], [10.0, 50.0]]]}}]}"#,
+        ),
+        (
+            "fare_attributes.txt",
+            "fare_id,price,currency_type,payment_method,transfers\nF,1,EUR,0,0\n",
+        ),
+        ("fare_rules.txt", "fare_id,route_id,origin_id\nF,R,Z\n"),
+    ];
+
+    /// Rules that still go over the rows of the written out table.
+    const WRITING_OUT: &[&str] = &[
+        "block_trips_with_overlapping_stop_times",
+        "continuous_pickup_drop_off",
+        "duplicate_trip",
+        "duplicate_trips",
+        "location_id_foreign_key",
+        "overlapping_pickup_drop_off_zone",
+        "pickup_booking_rule_id",
+        "pickup_drop_off_window",
+        "referential_integrity",
+        "required_fields_non_empty",
+        "required_tables_not_empty",
+        "shape_to_stop_matching",
+        "stop_headsign_format",
+        "stop_time_arrival_departure_time",
+        "stop_time_increasing_distance",
+        "stop_time_travel_speed",
+        "stop_times_geography_id_presence",
+        "stop_times_record",
+        "stop_times_shape_dist_traveled_presence",
+        "stop_zone_id",
+        "timepoint_time",
+        "too_many_consecutive_stop_times_with_same_time",
+        "transfers_in_seat_transfer_type",
+        "transfers_trip_reference",
+        "translation_field_and_reference",
+        "trip_headsign_matches_intermediate_stop",
+        "trip_shape_distance",
+        "trip_shape_id_conditional",
+        "trip_usability",
+        "trip_usage",
+        "trip_with_shape_dist_traveled_but_no_shape_distances",
+        "unsorted_stop_times",
+    ];
+
+    /// The rows of stop_times.txt take many times the memory of its patterns.
+    #[test]
+    fn no_rule_writes_out_stop_times() {
+        let dir = std::env::temp_dir().join(format!("gtfs_guru_packed_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in FEED {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let feed = GtfsFeed::from_input(&crate::GtfsInput::from_path(&dir).unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
+        assert_eq!(feed.stop_times.len(), 5);
+
+        let mut writing = std::collections::BTreeSet::new();
+        for (google, thorough) in [(false, false), (false, true), (true, false)] {
+            let _google = crate::set_google_rules_enabled(google);
+            let _thorough = crate::set_thorough_mode_enabled(thorough);
+            for validator in &crate::default_runner().validators {
+                let feed = feed.clone();
+                assert!(!feed.stop_times.is_written_out());
+                validator.validate(&feed, &mut NoticeContainer::new());
+                if feed.stop_times.is_written_out() {
+                    writing.insert(validator.name());
+                }
+            }
+        }
+        assert_eq!(writing, WRITING_OUT.iter().copied().collect());
+    }
+
     fn dummy_feed() -> GtfsFeed {
         GtfsFeed {
             agency: empty_table(),

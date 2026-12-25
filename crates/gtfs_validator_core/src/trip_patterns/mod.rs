@@ -127,6 +127,17 @@ impl TripPatterns {
         &self.runs
     }
 
+    /// The first run of every pattern, in the order of the file. Whatever is
+    /// somewhere in the table, its first row is in one of them.
+    pub fn first_runs(&self) -> impl Iterator<Item = &TripRun> {
+        let mut next = 0;
+        self.runs.iter().filter(move |run| {
+            let is_first = run.pattern == next;
+            next += u32::from(is_first);
+            is_first
+        })
+    }
+
     /// One entry for every trip_id, by its first row in the file.
     pub fn trips(&self) -> &[TripRun] {
         self.trips.as_deref().unwrap_or(&self.runs)
