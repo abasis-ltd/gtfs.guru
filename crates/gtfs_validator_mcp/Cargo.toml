@@ -20,7 +20,6 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
-mimalloc = { version = "0.1", default-features = false }
 reqwest = { workspace = true }
 rmcp = { version = "2.2.0", features = ["server", "transport-io", "transport-streamable-http-server"] }
 schemars = { workspace = true }
@@ -37,6 +36,11 @@ version = "1.4.0"
 [dependencies.gtfs-guru-profile]
 path = "../gtfs_validator_profile"
 version = "1.4.0"
+
+# Not on Linux with glibc: there the system's allocator needs less memory for the
+# first validations, unless mimalloc gets settings from the environment.
+[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
 
 [dev-dependencies]
 prost = "0.14"
