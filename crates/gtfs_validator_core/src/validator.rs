@@ -572,17 +572,22 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
         assert_eq!(feed.stop_times.len(), 5);
+        // Some rules only ask for stop times when these files are missing.
+        let mut bare = feed.clone();
+        (bare.shapes, bare.locations) = (None, None);
 
         let mut writing = std::collections::BTreeSet::new();
         for (google, thorough) in [(false, false), (false, true), (true, false)] {
             let _google = crate::set_google_rules_enabled(google);
             let _thorough = crate::set_thorough_mode_enabled(thorough);
             for validator in &crate::default_runner().validators {
-                let feed = feed.clone();
-                assert!(!feed.stop_times.is_written_out());
-                validator.validate(&feed, &mut NoticeContainer::new());
-                if feed.stop_times.is_written_out() {
-                    writing.insert(validator.name());
+                for feed in [&feed, &bare] {
+                    let feed = feed.clone();
+                    assert!(!feed.stop_times.is_written_out());
+                    validator.validate(&feed, &mut NoticeContainer::new());
+                    if feed.stop_times.is_written_out() {
+                        writing.insert(validator.name());
+                    }
                 }
             }
         }
