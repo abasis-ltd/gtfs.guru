@@ -11,7 +11,8 @@
 //!   whitespace) by a delimiter or line end stops parsing. The table is then
 //!   unparsable: Java drops every entity and keeps the notices of the rows
 //!   before the failure, bar the last one. univocity reads one record ahead,
-//!   so the exception arrives before that row is looked at.
+//!   so the exception arrives before that row is looked at. When the header
+//!   check finds an error, Java reads no rows and reports nothing about them.
 //! * **Column count** (`csv_parsing_failed`): headers and records can have
 //!   up to 512 fields. Delimiters inside quoted values do not count.
 //!
@@ -20,6 +21,7 @@
 //! so a CR is ordinary whitespace, and whitespace around fields is skipped.
 
 use crate::csv_reader::CsvTable;
+use crate::csv_validation::validate_headers;
 use crate::notice::{NoticeSeverity, ValidationNotice, NOTICE_CODE_CSV_PARSE_ERROR};
 use crate::NoticeContainer;
 
@@ -269,6 +271,7 @@ impl CsvByteScanner {
             unescaped_quote: self.unescaped_quote,
             column_limit: self.column_limit,
             headers: self.headers,
+            in_header: self.in_header,
         }
     }
 
@@ -444,6 +447,8 @@ pub struct ScanReport {
     column_limit: Option<ColumnLimit>,
     /// Header names as univocity reports them in its error message.
     headers: Vec<String>,
+    /// The scan ended before the header row did.
+    in_header: bool,
 }
 
 /// Scans a whole buffer. A UTF-8 BOM at the start is skipped.
@@ -519,6 +524,20 @@ impl ScanReport {
         notice_row(notice).map_or(true, |row| row < first_unvalidated)
     }
 
+    /// Whether Java gets as far as the place where parsing failed. It checks
+    /// the header first, and reads no rows when there is an error in it.
+    fn reaches_failure(&self, file_name: &str) -> bool {
+        if self.in_header {
+            return true;
+        }
+        let mut header_notices = NoticeContainer::new();
+        validate_headers(file_name, &self.headers, &mut header_notices);
+        let has_header_errors = header_notices
+            .iter()
+            .any(|notice| notice.severity == NoticeSeverity::Error);
+        !has_header_errors
+    }
+
     /// Adds the scan's notices and, when parsing failed, drops the entities as
     /// Java does for a table with unparsable rows.
     pub fn apply<T>(
@@ -527,19 +546,21 @@ impl ScanReport {
         table: &mut CsvTable<T>,
         notices: &mut NoticeContainer,
     ) {
-        if let Some(quote) = &self.unescaped_quote {
-            notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
-        }
-        if let Some(limit) = &self.column_limit {
-            let message = format!("CSV record exceeds the maximum of {MAX_COLUMNS} columns");
-            notices.push(parse_error_notice(
-                file_name,
-                limit.char_index,
-                (MAX_COLUMNS + 1) as u64,
-                limit.line_index,
-                message,
-                "",
-            ));
+        if self.parse_failed() && self.reaches_failure(file_name) {
+            if let Some(quote) = &self.unescaped_quote {
+                notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
+            }
+            if let Some(limit) = &self.column_limit {
+                let message = format!("CSV record exceeds the maximum of {MAX_COLUMNS} columns");
+                notices.push(parse_error_notice(
+                    file_name,
+                    limit.char_index,
+                    (MAX_COLUMNS + 1) as u64,
+                    limit.line_index,
+                    message,
+                    "",
+                ));
+            }
         }
         if self.parse_failed() {
             table.rows.clear();
@@ -664,7 +685,7 @@ mod tests {
         assert!(!scan(allowed.as_bytes()).parse_failed());
 
         for suffix in ["", "\n"] {
-            for prefix in ["", "name\nvalue\n"] {
+            for prefix in ["", "stop_id\nvalue\n"] {
                 let data = format!("{prefix}{overflow}{suffix}");
                 let mut scanner = CsvByteScanner::new();
                 for chunk in data.as_bytes().chunks(13) {
@@ -796,6 +817,42 @@ mod tests {
         let quote = report.unescaped_quote.expect("quote");
         assert_eq!(quote.record, 0);
         assert_eq!(quote.line_index, 1);
+    }
+
+    #[test]
+    fn a_broken_row_behind_a_rejected_header_is_not_reported() {
+        let codes = |data: &str| -> Vec<String> {
+            let mut table = CsvTable::<u32> {
+                headers: Vec::new(),
+                rows: vec![1],
+                row_numbers: vec![2],
+            };
+            let mut notices = NoticeContainer::new();
+            scan(data.as_bytes()).apply("levels.txt", &mut table, &mut notices);
+            assert!(table.rows.is_empty());
+            notices.iter().map(|notice| notice.code.clone()).collect()
+        };
+
+        // Checked against the canonical v9.0.1 jar.
+        let too_wide = format!("{}\n", ["x"; MAX_COLUMNS + 1].join(","));
+        for broken in ["1,\"Main \"Street\"\"\n", too_wide.as_str()] {
+            // A column is missing, comes twice, or has no name.
+            for header in [
+                "id,level_index",
+                "level_id,level_index,level_id",
+                "level_id,level_index,",
+            ] {
+                let only_rows = format!("{header}\n{broken}");
+                assert!(codes(&only_rows).is_empty(), "{header}");
+                // The line endings are checked all the same.
+                let bad_ending = format!("{header}\n1,2\n{broken}1,2\r\r\n");
+                assert_eq!(codes(&bad_ending), [NOTICE_CODE_INVALID_LINE_ENDING]);
+            }
+            let good_header = format!("level_id,level_index\n{broken}");
+            assert_eq!(codes(&good_header), [NOTICE_CODE_CSV_PARSE_ERROR]);
+            // Here the header itself cannot be read.
+            assert_eq!(codes(broken), [NOTICE_CODE_CSV_PARSE_ERROR]);
+        }
     }
 
     #[test]

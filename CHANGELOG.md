@@ -38,6 +38,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
   validator.
 - A row of `fare_rules.txt` that names an unknown fare or route gets one
   `foreign_key_violation` for it, not two.
+- `csv_parsing_failed` is no longer added for a broken row in a file whose
+  header has an error, such as a missing required column. The canonical
+  validator reports the header and does not read the rows.
 
 ## [1.3.0] - 2026-12-22
 
