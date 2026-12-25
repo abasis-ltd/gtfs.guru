@@ -1164,7 +1164,10 @@ class Difference:
     details: str = ""
 
 
-def compare_results(base: Result, new: Result, allowed: set[str]) -> list[Difference]:
+def compare_results(
+    base: Result, new: Result, allowed: set[str],
+    reordered: frozenset[str] = frozenset(), resolved: frozenset[str] = frozenset(),
+) -> list[Difference]:
     differences = []
     for build, result in (("base", base), ("new", new)):
         if result.crashed:
@@ -1182,7 +1185,7 @@ def compare_results(base: Result, new: Result, allowed: set[str]) -> list[Differ
     for name, old in base.reports.items():
         now = new.reports.get(name, old)
         differences += compare_summaries(old.get("summary", {}), now.get("summary", {}))
-        differences += compare_notices(old["notices"], now["notices"], allowed)
+        differences += compare_notices(old["notices"], now["notices"], allowed, reordered, resolved)
     return [difference for difference in differences if difference.subject not in allowed]
 
 
@@ -1206,7 +1209,10 @@ def compare_summaries(base: dict, new: dict) -> list[Difference]:
     return [Difference("summary", "differs", changed_fields(base, new))]
 
 
-def compare_notices(base: list[dict], new: list[dict], allowed: set[str]) -> list[Difference]:
+def compare_notices(
+    base: list[dict], new: list[dict], allowed: set[str],
+    reordered: frozenset[str] = frozenset(), resolved: frozenset[str] = frozenset(),
+) -> list[Difference]:
     base, new = (
         {
             (group["code"], group["severity"]): group
@@ -1215,6 +1221,16 @@ def compare_notices(base: list[dict], new: list[dict], allowed: set[str]) -> lis
         }
         for groups in (base, new)
     )
+    # A resolved panic must disappear. A new panic or one in a different
+    # validator is still a failure, even if the totals happen to match.
+    panic = ("runtime_exception_in_validator_error", "ERROR")
+    if resolved and panic in base:
+        group = base[panic]
+        errors = group["sampleNotices"]
+        if len(errors) == group["totalNotices"] and all(
+            e.get("exception") == "panic" and e.get("validator") in resolved for e in errors
+        ):
+            del base[panic]
     differences = []
     for key in sorted({*base, *new}):
         code, severity = key
@@ -1226,6 +1242,11 @@ def compare_notices(base: list[dict], new: list[dict], allowed: set[str]) -> lis
             continue
         total, new_total = base[key]["totalNotices"], new[key]["totalNotices"]
         old, now = (samples(side[key]) for side in (base, new))
+        if code in reordered and total == new_total and len(old) == len(now):
+            # As for UNORDERED_CODES, two prefixes of different permutations
+            # can be disjoint when samples are capped.
+            if len(old) == 1000 < total or sorted(map(repr, old)) == sorted(map(repr, now)):
+                continue
         if total == new_total and repr(old) == repr(now):
             continue
         how = "other totals" if total != new_total else "other samples"
@@ -1266,6 +1287,16 @@ class Outcome:
     reports: int  # how many files the base build wrote
     codes: set[str]  # what it reported
     differences: list[Difference]
+    used_reference: bool = False
+
+
+def has_ambiguous_input(args: argparse.Namespace, name: str) -> bool:
+    """Only generated inputs with a BOM or a duplicate member need a loader reference."""
+    if args.command == "compare" or (args.command == "archives" and args.feeds):
+        return False
+    if args.command == "archives" and Dice(f"{name} as archives").pick(DAMAGES) == "twice":
+        return True
+    return any(data.startswith(b"\xef\xbb\xbf") for data in Feed(name).files().values())
 
 
 def make_feed(args: argparse.Namespace, name: str, folder: Path) -> Path:
@@ -1308,7 +1339,23 @@ def check(args: argparse.Namespace, number: int) -> Outcome:
         run_build(binary, feed, folder / build, flags, threads, args.timeout)
         for build, binary, threads in runs
     )
-    differences = compare_results(base, new, args.allow)
+    differences = compare_results(base, new, args.allow, args.reordered, args.resolved)
+    used_reference = False
+    if (
+        differences
+        and args.loader_reference
+        and not base.crashed
+        and not new.crashed
+        and has_ambiguous_input(args, name)
+    ):
+        # Repacking a damaged archive can change whether it is readable. Use
+        # the very same bytes with just the declared loader patches on base.
+        runs.append(("loader", args.loader_reference, BASE_THREADS))
+        reference = run_build(
+            args.loader_reference, feed, folder / "loader", flags, BASE_THREADS, args.timeout
+        )
+        differences = compare_results(reference, new, args.allow, args.reordered, args.resolved)
+        used_reference = True
     if differences:
         text = [describe(difference) for difference in differences] + ["To run the builds again:"]
         for build, binary, threads in runs:
@@ -1318,7 +1365,7 @@ def check(args: argparse.Namespace, number: int) -> Outcome:
     else:
         shutil.rmtree(folder)
     codes = {group["code"] for report in base.reports.values() for group in report["notices"]}
-    return Outcome(name, folder, flags, len(base.reports), codes, differences)
+    return Outcome(name, folder, flags, len(base.reports), codes, differences, used_reference)
 
 
 def describe(difference: Difference) -> str:
@@ -1358,11 +1405,13 @@ def run(args: argparse.Namespace) -> int:
 
     started = time.monotonic()
     runs, reports, failures, codes = 0, 0, 0, Counter()
+    references = 0
     differing: dict[str, list[tuple[str, Outcome]]] = {}
     for outcome in outcomes(args, numbers):
         runs += 1
         reports += outcome.reports
         codes.update(outcome.codes)
+        references += outcome.used_reference
         failures += bool(outcome.differences)
         keep = False
         for difference in outcome.differences:
@@ -1375,6 +1424,8 @@ def run(args: argparse.Namespace) -> int:
         if outcome.differences and not keep:
             shutil.rmtree(outcome.folder)
 
+    if references:
+        print(f"{references} inputs also checked with the declared loader changes on base")
     print(f"{runs} runs in {time.monotonic() - started:.0f} s, {failures} with a difference")
     for subject, seen in sorted(differing.items(), key=lambda item: -len(item[1])):
         hows = Counter(how for how, _ in seen).most_common()
@@ -1410,14 +1461,14 @@ def notice_code(text: str) -> str:
     return text
 
 
-def declared_codes(text: str) -> set[str]:
+def declared_codes(text: str, label: str = "report-changes") -> set[str]:
     """The codes in the lines `Report-changes: code_a, code_b` of the text of a pull request.
 
     Anybody can write that text, so only what looks like a code is taken from it, and the rest is
     not even repeated.
     """
     codes = set()
-    for line in re.findall(r"^report-changes:(.*)$", text, re.IGNORECASE | re.MULTILINE):
+    for line in re.findall(rf"^{label}:(.*)$", text, re.IGNORECASE | re.MULTILINE):
         for word in line.split(","):
             word = word.strip(" \t\r`")
             if re.fullmatch(r"[a-z0-9_]+", word):
@@ -1432,6 +1483,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--loader-reference", help="base CLI with only the BOM and duplicate-member fixes")
     common.add_argument("--base", required=True, help="the build to compare with")
     common.add_argument("--new", required=True, help="the build under test")
     common.add_argument(
@@ -1500,8 +1552,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     args.flags = args.flags or DEFAULT_FLAGS
     args.allow = set(args.allow)
-    if args.allow_declared:
-        args.allow |= declared_codes(os.environ.get(args.allow_declared, ""))
+    text = os.environ.get(args.allow_declared, "") if args.allow_declared else ""
+    args.allow |= declared_codes(text)
+    args.reordered = frozenset(declared_codes(text, "report-order-changes"))
+    args.resolved = frozenset(declared_codes(text, "report-resolved-panics"))
+    if args.reordered:
+        print("sample permutations allowed:", ", ".join(sorted(args.reordered)))
     if args.allow:
         print("allowed to differ:", ", ".join(sorted(args.allow)))
     try:

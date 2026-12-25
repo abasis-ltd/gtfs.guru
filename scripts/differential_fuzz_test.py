@@ -184,6 +184,35 @@ class Allowed(StubCase):
         code, printed = self.compare('far["totalNotices"] = 3', "--allow-declared", "NO_SUCH_TEXT")
         self.assertEqual(code, 1, printed)
 
+    def test_reordering_preserves_samples_and_totals(self) -> None:
+        with mock.patch.dict("os.environ", {"TEXT": "Report-order-changes: stop_too_far"}):
+            flags = "--allow-declared", "TEXT"
+            self.assert_equal('far["sampleNotices"].reverse()', *flags)
+            for change in ('far["totalNotices"] += 1', 'far["sampleNotices"][0]["row"] += 1'):
+                code, printed = self.compare(change, *flags)
+                self.assertEqual(code, 1, printed)
+
+    def test_resolved_panic_cannot_mask_a_new_panic(self) -> None:
+        panic = dict(code="runtime_exception_in_validator_error", severity="ERROR",
+                     totalNotices=1, sampleNotices=[dict(exception="panic", validator="shapes")])
+        resolved = frozenset({"shapes"})
+        self.assertFalse(fuzz.compare_notices([panic], [], set(), resolved=resolved))
+        self.assertTrue(fuzz.compare_notices([panic], [panic], set(), resolved=resolved))
+        self.assertTrue(fuzz.compare_notices([], [panic], set(), resolved=resolved))
+        self.assertTrue(fuzz.compare_notices([panic], [], set(), resolved=frozenset({"trips"})))
+
+    def test_loader_reference_must_reproduce_the_difference(self) -> None:
+        change = 'summary["counts"]["Stops"] = 3'
+        flags = "--loader-reference", self.build("loader", change)
+        with mock.patch.object(fuzz, "has_ambiguous_input", return_value=True):
+            self.assert_equal(change, *flags)
+            code, printed = self.compare('summary["counts"]["Stops"] = 4', *flags)
+            self.assertEqual(code, 1, printed)
+            self.assertTrue(list(self.out.glob("*/loader/report.json")))
+        with mock.patch.object(fuzz, "has_ambiguous_input", return_value=False):
+            code, printed = self.compare(change, *flags)
+            self.assertEqual(code, 1, printed)
+
     def test_only_codes_are_taken_from_a_text(self) -> None:
         for text, expected in {
             "": set(),

@@ -93,9 +93,27 @@ Differences in these codes are accepted, and all other codes are still compared.
 The word `summary` stands for the summary of the report. Editing the text starts
 the workflow again. On the command line, `--allow CODE` does the same.
 
-This is meant for changes of single rules. A change in how files are read can
-reach nearly every code, and naming them all would switch the comparison off.
-Leave the check red then, and explain the differences in the text.
+Use narrower declarations where possible.
+
+- `Report-order-changes: code_a, code_b` permits permutations of complete
+  sample lists. At the 1,000-sample cap, different prefixes may be disjoint.
+  The sample count, severity and total must still agree.
+- `Report-resolved-panics: validator_name` requires the disappearance of a
+  fully sampled group of panics from the listed validators. A new panic or
+  a panic that remains in the new build fails the comparison.
+- `Report-loader-fixes: SHA1 SHA2` names two reviewed commits in the branch
+  for stripping the UTF-8 BOM and selecting the first repeated ZIP member.
+  Use full 40-digit commit IDs. CI applies only their `input.rs` diffs to
+  the merge base and builds a third CLI. Locally pass this binary as
+  `--loader-reference PATH`. Review the two diffs independently of the rules.
+
+The original base runs on every input. Only a disagreement on a generated
+feed containing a BOM or a duplicate member can trigger the third build.
+That build must reproduce the new result on the identical bytes under the
+same rule declarations. Crashes, timeouts and comparisons of supplied feeds
+never use this fallback. The log counts these comparisons and any failure
+keeps all three reports. For other loader changes, leave unexplained
+differences visible and describe them in the pull request.
 
 ## Change the generator
 

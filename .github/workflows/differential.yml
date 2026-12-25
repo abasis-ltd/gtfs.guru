@@ -98,6 +98,7 @@ jobs:
         # compiles the crates that the pull request touches.
         env:
           TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          PULL_REQUEST_TEXT: ${{ github.event.pull_request.body }}
         run: |
           build() {
             git checkout --quiet "$2"
@@ -108,20 +109,43 @@ jobs:
           head=$(git rev-parse HEAD)
           base=$(git merge-base "origin/$TARGET_BRANCH" "$head")
           build base "$base"
+          # A loader fix can change every rule on a malformed input. Rebuild
+          # the base with just the two reviewed input.rs diffs. The PR body
+          # supplies only full object IDs, never paths, commands or refs.
+          fixes=$(printf '%s\n' "$PULL_REQUEST_TEXT" | tr -d '\r' |
+            sed -nE 's/^Report-loader-fixes: ([0-9a-f]{40}) ([0-9a-f]{40})$/\1 \2/p')
+          if [[ -n "$fixes" ]]; then
+            [[ "$fixes" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || exit 1
+            file=crates/gtfs_validator_core/src/input.rs
+            for rev in $fixes; do
+              git merge-base --is-ancestor "$base" "$rev"
+              git merge-base --is-ancestor "$rev" "$head"
+              git log -1 --format='Loader patch %H %s' "$rev"
+              git diff "$rev^" "$rev" -- "$file" | git apply --index
+            done
+            git diff --cached --stat
+            cargo build --release -p gtfs-guru
+            cp target/release/gtfs-guru "$RUNNER_TEMP/loader"
+            git restore --source=HEAD --staged --worktree -- "$file"
+          fi
           build head "$head"
 
       - name: Compare the reports
         # The text of the pull request can hold anything, so it only travels in
-        # a variable, and the tool takes nothing but notice codes from it.
+        # a variable. No command is assembled from that text.
         env:
           PULL_REQUEST_TEXT: ${{ github.event.pull_request.body }}
         run: |
           status=0
+          reference=()
+          if [[ -x "$RUNNER_TEMP/loader" ]]; then
+            reference=(--loader-reference "$RUNNER_TEMP/loader")
+          fi
           run() {
             echo "== $*"
             python3 scripts/differential_fuzz.py "$@" \
               --base "$RUNNER_TEMP/base" --new "$RUNNER_TEMP/head" \
-              --allow-declared PULL_REQUEST_TEXT || status=1
+              "${reference[@]}" --allow-declared PULL_REQUEST_TEXT || status=1
           }
           run compare test-gtfs-feeds
           run feeds --seconds 240 --seed "$GITHUB_RUN_NUMBER"
