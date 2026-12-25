@@ -549,8 +549,6 @@ mod tests {
         "stop_times_shape_dist_traveled_presence",
         "timepoint_time",
         "too_many_consecutive_stop_times_with_same_time",
-        "transfers_in_seat_transfer_type",
-        "transfers_trip_reference",
         "translation_field_and_reference",
         "trip_headsign_matches_intermediate_stop",
         "trip_shape_distance",
