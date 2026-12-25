@@ -359,75 +359,10 @@ impl GtfsInputReader {
         pool: &crate::StringPool,
     ) -> Result<Option<CsvTable<T>>, GtfsInputError> {
         match self.read_file(file_name) {
-            Ok(data) => {
-                if strip_utf8_bom(&data).is_empty() {
-                    notices.push_empty_table(file_name);
-                    return Ok(Some(CsvTable::default()));
-                }
-                let scan = crate::csv_scan::scan(&data);
-                let data_str = decode_utf8_lossy(&data);
-                let data_bytes = data_str.as_bytes();
-                // Peek headers for validator setup
-                let mut peek_reader = csv::ReaderBuilder::new()
-                    .has_headers(true)
-                    .flexible(true)
-                    .trim(csv::Trim::None)
-                    .from_reader(data_bytes);
-
-                let headers_record = match peek_reader.headers() {
-                    Ok(h) => h.clone(),
-                    Err(_) => {
-                        let (table, _, _) = read_csv_from_reader_parallel(
-                            data_bytes,
-                            file_name,
-                            |_, _| Vec::new(),
-                            pool,
-                        )
-                        .map_err(GtfsInputError::Csv)?;
-                        return Ok(Some(table));
-                    }
-                };
-
-                let headers: Vec<String> = headers_record.iter().map(|s| s.to_string()).collect();
-                let mut header_notices = NoticeContainer::new();
-                validate_headers(file_name, &headers, &mut header_notices);
-                let has_header_errors = header_notices
-                    .iter()
-                    .any(|notice| notice.severity == NoticeSeverity::Error);
-                notices.merge(header_notices);
-                let validator = RowValidator::new(file_name, headers);
-
-                let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
-                    data_bytes,
-                    file_name,
-                    |record, line| {
-                        if has_header_errors {
-                            Vec::new()
-                        } else {
-                            validator.validate_row(record, line)
-                        }
-                    },
-                    pool,
-                )
-                .map_err(GtfsInputError::Csv)?;
-
-                if !has_header_errors {
-                    for notice in row_notices {
-                        if scan.keeps(&notice) {
-                            notices.push(notice);
-                        }
-                    }
-                }
-                for error in errors {
-                    if scan.parse_failed() || skip_csv_parse_error(&table.headers, &error) {
-                        continue;
-                    }
-                    notices.push_csv_error(&error);
-                }
-                scan.apply(file_name, &mut table, notices);
-
-                Ok(Some(table))
-            }
+            Ok(data) => read_table_in_memory(file_name, &data, notices, pool, |headers, error| {
+                !skip_csv_parse_error(headers, error)
+            })
+            .map(Some),
             Err(GtfsInputError::MissingFile(_)) => Ok(None),
             Err(err) => Err(err),
         }
@@ -661,6 +596,81 @@ fn skip_csv_parse_error(headers: &[String], error: &CsvParseError) -> bool {
         || message.contains("invalid color")
         || message.contains("invalid digit")
         || message.contains("invalid float")
+}
+
+/// Parses a table that is held in memory as a whole. `keep_error` decides,
+/// given the header names, which row errors are reported.
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+pub(crate) fn read_table_in_memory<T: DeserializeOwned + Send>(
+    file_name: &str,
+    data: &[u8],
+    notices: &mut NoticeContainer,
+    pool: &crate::StringPool,
+    keep_error: impl Fn(&[String], &CsvParseError) -> bool,
+) -> Result<CsvTable<T>, GtfsInputError> {
+    if strip_utf8_bom(data).is_empty() {
+        notices.push_empty_table(file_name);
+        return Ok(CsvTable::default());
+    }
+    let scan = crate::csv_scan::scan(data);
+    let data_str = decode_utf8_lossy(data);
+    let data_bytes = data_str.as_bytes();
+    // Peek headers for validator setup
+    let mut peek_reader = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(true)
+        .trim(csv::Trim::None)
+        .from_reader(data_bytes);
+
+    let headers_record = match peek_reader.headers() {
+        Ok(h) => h.clone(),
+        Err(_) => {
+            let (table, _, _) =
+                read_csv_from_reader_parallel(data_bytes, file_name, |_, _| Vec::new(), pool)
+                    .map_err(GtfsInputError::Csv)?;
+            return Ok(table);
+        }
+    };
+
+    let headers: Vec<String> = headers_record.iter().map(|s| s.to_string()).collect();
+    let mut header_notices = NoticeContainer::new();
+    validate_headers(file_name, &headers, &mut header_notices);
+    let has_header_errors = header_notices
+        .iter()
+        .any(|notice| notice.severity == NoticeSeverity::Error);
+    notices.merge(header_notices);
+    let validator = RowValidator::new(file_name, headers);
+
+    let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
+        data_bytes,
+        file_name,
+        |record, line| {
+            if has_header_errors {
+                Vec::new()
+            } else {
+                validator.validate_row(record, line)
+            }
+        },
+        pool,
+    )
+    .map_err(GtfsInputError::Csv)?;
+
+    if !has_header_errors {
+        for notice in row_notices {
+            if scan.keeps(&notice) {
+                notices.push(notice);
+            }
+        }
+    }
+    for error in errors {
+        if scan.parse_failed() || !keep_error(&table.headers, &error) {
+            continue;
+        }
+        notices.push_csv_error(&error);
+    }
+    scan.apply(file_name, &mut table, notices);
+
+    Ok(table)
 }
 
 #[cfg(any(not(feature = "parallel"), target_arch = "wasm32"))]
