@@ -1,5 +1,3 @@
-use rustc_hash::FxHashMap;
-
 use crate::feed::{STOP_TIMES_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -18,23 +16,14 @@ impl Validator for TripUsabilityValidator {
             return;
         }
 
-        let mut stop_counts: FxHashMap<gtfs_guru_model::StringId, usize> = FxHashMap::default();
-        // A trip's rows nearly always sit together: count them run by run.
-        for run in feed.stop_times.rows.chunk_by(|a, b| a.trip_id == b.trip_id) {
-            let trip_id = run[0].trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            *stop_counts.entry(trip_id).or_insert(0) += run.len();
-        }
-
+        let patterns = feed.stop_times.patterns();
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             let row_number = feed.trips.row_number(index);
             let trip_id = trip.trip_id;
             if trip_id.0 == 0 {
                 continue;
             }
-            let stop_count = stop_counts.get(&trip_id).copied().unwrap_or(0);
+            let stop_count = patterns.trip(trip_id).map_or(0, |run| patterns.len_of(run));
             if stop_count <= 1 {
                 let trip_id_value = feed.pool.resolve(trip_id);
                 let mut notice = ValidationNotice::new(
@@ -56,7 +45,7 @@ mod tests {
     use super::*;
     use crate::CsvTable;
     use crate::TableStatus;
-    use gtfs_guru_model::{StopTime, Trip};
+    use gtfs_guru_model::{StopTime, StringId, Trip};
 
     #[test]
     fn detects_trip_with_no_stop_times() {
@@ -68,12 +57,14 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![],
             row_numbers: vec![],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
@@ -92,7 +83,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![StopTime {
@@ -101,7 +93,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
@@ -120,7 +113,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![
@@ -136,12 +130,49 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn counts_the_rows_of_a_trip_wherever_they_are() {
+        let mut feed = GtfsFeed::default();
+        let [split, single] = ["SPLIT", "SINGLE"].map(|id| feed.pool.intern(id));
+        let trip = |trip_id| Trip {
+            trip_id,
+            ..Default::default()
+        };
+        let blank = StringId(0);
+        feed.trips = CsvTable {
+            headers: vec!["trip_id".into()],
+            rows: [split, single, blank, single].map(trip).to_vec(),
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+        let stop_time = |trip_id| StopTime {
+            trip_id,
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into()],
+            rows: [split, blank, single, split].map(stop_time).to_vec(),
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TripUsabilityValidator.validate(&feed, &mut notices);
+
+        let rows: Vec<_> = notices
+            .iter()
+            .map(|notice| notice.context["csvRowNumber"].as_u64().unwrap())
+            .collect();
+        assert_eq!(rows, [3, 5]);
     }
 
     #[test]
@@ -154,7 +185,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.table_statuses
             .insert(STOP_TIMES_FILE, TableStatus::MissingFile);
 

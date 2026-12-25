@@ -87,7 +87,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.pathways = Some(CsvTable {
             headers: vec![
                 "pathway_id".into(),
@@ -124,7 +125,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.pathways = Some(CsvTable {
             headers: vec![
                 "pathway_id".into(),
@@ -165,7 +167,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.pathways = Some(CsvTable {
             headers: vec!["from_stop_id".into(), "to_stop_id".into()],
             rows: vec![Pathway {

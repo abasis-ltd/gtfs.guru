@@ -28,10 +28,10 @@ pub fn distance_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let lat2 = lat2 * DEGREES_TO_RADIANS;
     let lng1 = lon1 * DEGREES_TO_RADIANS;
     let lng2 = lon2 * DEGREES_TO_RADIANS;
-    let dlat = (0.5 * (lat2 - lat1)).sin();
-    let dlng = (0.5 * (lng2 - lng1)).sin();
-    let x = dlat * dlat + dlng * dlng * lat1.cos() * lat2.cos();
-    2.0 * x.min(1.0).sqrt().asin() * EARTH_RADIUS_METERS
+    let dlat = super::java_trig::sin(0.5 * (lat2 - lat1));
+    let dlng = super::java_trig::sin(0.5 * (lng2 - lng1));
+    let x = dlat * dlat + dlng * dlng * super::java_trig::cos(lat1) * super::java_trig::cos(lat2);
+    2.0 * libm::asin(x.min(1.0).sqrt()) * EARTH_RADIUS_METERS
 }
 
 #[cfg(test)]

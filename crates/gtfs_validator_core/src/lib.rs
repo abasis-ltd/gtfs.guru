@@ -28,20 +28,35 @@ mod csv_blocks;
 pub mod csv_reader;
 pub mod csv_scan;
 mod csv_schema;
+#[cfg(feature = "parallel")]
+mod csv_typed;
 pub mod csv_univocity;
 mod csv_validation;
 pub mod diff;
 pub mod engine;
+mod farm_hash;
 pub mod feed;
 pub mod fix;
 mod fix_suggest;
 pub mod geojson;
+mod id_set;
+#[cfg(feature = "parallel")]
+mod inflate;
 pub mod input;
 mod java_order;
+mod keyed_table;
 pub mod notice;
 pub mod notice_schema;
+mod packed_table;
+mod parallel;
 pub mod progress;
+mod ring;
 pub mod rules;
+/// Shared with the report crate; not part of the public interface.
+#[doc(hidden)]
+pub mod service_days;
+pub mod shape_lines;
+mod shared_file;
 pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;
@@ -49,6 +64,7 @@ pub mod spec_surface;
 pub mod string_pool;
 mod table_status;
 pub mod timing;
+pub mod trip_patterns;
 mod validation_context;
 pub mod validator;
 
@@ -67,11 +83,13 @@ pub use input::{
     collect_input_notices, GtfsBytesReader, GtfsInput, GtfsInputError, GtfsInputReader,
     GtfsInputSource,
 };
+pub use keyed_table::{KeyedRow, KeyedTable};
 pub use notice::{
     Fix, FixOperation, FixSafety, NoticeContainer, NoticeGeometry, NoticeGeometryPoint,
     NoticeSeverity, ValidationNotice,
 };
 pub use notice_schema::build_notice_schema_map;
+pub use packed_table::{PackedRows, PackedTable};
 pub use progress::{NoOpProgressHandler, ProgressHandler};
 pub use rules::default_runner;
 pub use spec_baseline::{

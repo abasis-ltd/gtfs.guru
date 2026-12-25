@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use crate::feed::{CALENDAR_DATES_FILE, CALENDAR_FILE, TRIPS_FILE};
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_FOREIGN_KEY_VIOLATION: &str = "foreign_key_violation";
@@ -29,56 +28,55 @@ impl Validator for TripServiceIdForeignKeyValidator {
             return;
         }
 
-        let mut service_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut service_ids = IdSet::default();
         if let Some(calendar) = &feed.calendar {
             for row in &calendar.rows {
-                let service_id = row.service_id;
-                if service_id.0 != 0 {
-                    service_ids.insert(service_id);
-                }
+                service_ids.insert(row.service_id);
             }
         }
         if let Some(calendar_dates) = &feed.calendar_dates {
             for row in &calendar_dates.rows {
-                let service_id = row.service_id;
-                if service_id.0 != 0 {
-                    service_ids.insert(service_id);
-                }
+                service_ids.insert(row.service_id);
             }
         }
 
         for (index, trip) in feed.trips.rows.iter().enumerate() {
-            let row_number = feed.trips.row_number(index);
             let service_id = trip.service_id;
             if service_id.0 == 0 {
                 continue;
             }
-            if !service_ids.contains(&service_id) {
-                let service_id_value = feed.pool.resolve(service_id);
-                let mut notice = ValidationNotice::new(
-                    CODE_FOREIGN_KEY_VIOLATION,
-                    NoticeSeverity::Error,
-                    "missing referenced service_id",
-                );
-                notice.insert_context_field("childFieldName", "service_id");
-                notice.insert_context_field("childFilename", TRIPS_FILE);
-                notice.insert_context_field("csvRowNumber", row_number);
-                notice.insert_context_field("fieldValue", service_id_value.as_str());
-                notice.insert_context_field("parentFieldName", "service_id");
-                notice.insert_context_field("parentFilename", "calendar.txt or calendar_dates.txt");
-                notice.field_order = vec![
-                    "childFieldName".into(),
-                    "childFilename".into(),
-                    "csvRowNumber".into(),
-                    "fieldValue".into(),
-                    "parentFieldName".into(),
-                    "parentFilename".into(),
-                ];
-                notice.message = format!(
-                    "missing referenced service_id in {} or {}",
-                    CALENDAR_FILE, CALENDAR_DATES_FILE
-                );
-                notices.push(notice);
+            if !service_ids.contains(service_id) {
+                notices.push_with(CODE_FOREIGN_KEY_VIOLATION, NoticeSeverity::Error, || {
+                    let row_number = feed.trips.row_number(index);
+                    let service_id_value = feed.pool.resolve(service_id);
+                    let mut notice = ValidationNotice::new(
+                        CODE_FOREIGN_KEY_VIOLATION,
+                        NoticeSeverity::Error,
+                        "missing referenced service_id",
+                    );
+                    notice.insert_context_field("childFieldName", "service_id");
+                    notice.insert_context_field("childFilename", TRIPS_FILE);
+                    notice.insert_context_field("csvRowNumber", row_number);
+                    notice.insert_context_field("fieldValue", service_id_value.as_str());
+                    notice.insert_context_field("parentFieldName", "service_id");
+                    notice.insert_context_field(
+                        "parentFilename",
+                        "calendar.txt or calendar_dates.txt",
+                    );
+                    notice.field_order = vec![
+                        "childFieldName".into(),
+                        "childFilename".into(),
+                        "csvRowNumber".into(),
+                        "fieldValue".into(),
+                        "parentFieldName".into(),
+                        "parentFilename".into(),
+                    ];
+                    notice.message = format!(
+                        "missing referenced service_id in {} or {}",
+                        CALENDAR_FILE, CALENDAR_DATES_FILE
+                    );
+                    notice
+                });
             }
         }
     }
@@ -101,7 +99,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripServiceIdForeignKeyValidator.validate(&feed, &mut notices);
@@ -128,7 +127,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripServiceIdForeignKeyValidator.validate(&feed, &mut notices);
@@ -155,7 +155,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripServiceIdForeignKeyValidator.validate(&feed, &mut notices);

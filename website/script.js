@@ -13,7 +13,7 @@
 
 // Keep these in sync with MAX_FILE_SIZE_BYTES / MAX_UNCOMPRESSED_BYTES in
 // crates/gtfs_validator_wasm/src/lib.rs. The real memory gate is the
-// UNCOMPRESSED size (wasm peak ≈ 4-5× raw); the zip cap is just a coarse
+// UNCOMPRESSED size (wasm peak ≈ 2-4× raw); the zip cap is just a coarse
 // sanity check — measured on real feeds, a sparse 129 MB zip fits fine while
 // a dense 107 MB zip (1 GB raw) would OOM.
 const MAX_FILE_SIZE_BYTES = 150 * 1024 * 1024;

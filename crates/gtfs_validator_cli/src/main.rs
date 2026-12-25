@@ -499,9 +499,16 @@ fn main() -> anyhow::Result<()> {
     // --fail-on: validation notices normally, system errors when the feed
     // could not be loaded at all.
     write_badges(&args, stdout_report_container)?;
+    let json_report = |container, summary| {
+        let report = ValidationReport::from_container_with_summary(container, summary);
+        if args.thorough {
+            report
+        } else {
+            report.without_map_extensions()
+        }
+    };
     if args.stdout {
-        let report =
-            ValidationReport::from_container_with_summary(stdout_report_container, summary);
+        let report = json_report(stdout_report_container, summary);
         let json = if args.pretty {
             serde_json::to_string_pretty(&report)
         } else {
@@ -521,7 +528,7 @@ fn main() -> anyhow::Result<()> {
         &summary,
         html_context,
     )?;
-    let report = ValidationReport::from_container_with_summary(&validation_notices, summary);
+    let report = json_report(&validation_notices, summary);
     report.write_json_with_format(output.join(&validation_report_name), args.pretty)?;
     ValidationReport::from_container(&system_errors)
         .write_json_with_format(output.join(&system_errors_report_name), args.pretty)?;

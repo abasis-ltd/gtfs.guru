@@ -26,6 +26,7 @@
  * @typedef {Object} ValidationOptions
  * @property {string} [countryCode] - ISO 3166-1 alpha-2 country code (e.g., "US", "DE")
  * @property {string} [date] - Validation date in YYYY-MM-DD format
+ * @property {boolean} [includeHtml] - Whether to build the HTML report as well (default: true)
  */
 
 /**
@@ -101,6 +102,7 @@ export class GtfsValidator {
       zipBytes,
       countryCode: options.countryCode,
       date: options.date,
+      includeHtml: options.includeHtml,
     });
   }
 

@@ -212,7 +212,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UrlConsistencyValidator.validate(&feed, &mut notices);
@@ -248,7 +249,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UrlConsistencyValidator.validate(&feed, &mut notices);
@@ -269,7 +271,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_url".into()],
             rows: vec![Stop {
@@ -278,7 +281,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UrlConsistencyValidator.validate(&feed, &mut notices);
@@ -315,7 +319,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_url".into()],
             rows: vec![Stop {
@@ -324,7 +329,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UrlConsistencyValidator.validate(&feed, &mut notices);

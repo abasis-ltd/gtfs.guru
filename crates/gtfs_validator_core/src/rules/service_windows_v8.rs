@@ -1,9 +1,11 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 
+use crate::service_days::{naive_date, running_weekdays, DaySpan, ServiceDays};
+use crate::validation_context::until_cancelled;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{ExceptionType, GtfsDate, ServiceAvailability, StringId};
+use gtfs_guru_model::{ExceptionType, StringId};
 
 const MAX_GAP_DAYS: i64 = 13;
 const MAX_FUTURE_EXTENT_DAYS: i64 = 2 * 365;
@@ -19,8 +21,15 @@ impl Validator for ServiceWindowsV8Validator {
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let active_dates = build_active_dates(feed);
+        if crate::is_cancelled() {
+            return;
+        }
         validate_service_spread(feed, &active_dates, notices);
-        validate_feed_window(feed, &active_dates, notices);
+        if !feed.table_has_errors(crate::feed::CALENDAR_FILE)
+            && !feed.table_has_errors(crate::feed::CALENDAR_DATES_FILE)
+        {
+            validate_feed_window(feed, &active_dates, notices);
+        }
         validate_future_feed(feed, notices);
     }
 }
@@ -96,6 +105,9 @@ fn validate_feed_window(
                 .then_some(trip.service_id)
         })
         .collect();
+    let service_ids = crate::java_order::java_hashmap_iteration_order(&service_ids, |id| {
+        crate::java_order::java_string_hash(feed.pool.resolve(*id).as_str())
+    });
     let service_windows: Vec<_> = service_ids
         .iter()
         .filter_map(|service_id| {
@@ -129,8 +141,8 @@ fn validate_feed_window(
         return;
     };
     let (Some(feed_start), Some(feed_end)) = (
-        feed_info.feed_start_date.and_then(gtfs_date_to_naive),
-        feed_info.feed_end_date.and_then(gtfs_date_to_naive),
+        feed_info.feed_start_date.and_then(naive_date),
+        feed_info.feed_end_date.and_then(naive_date),
     ) else {
         return;
     };
@@ -198,7 +210,7 @@ fn validate_future_feed(feed: &GtfsFeed, notices: &mut NoticeContainer) {
     let Some(min_start) = feed_info
         .rows
         .iter()
-        .filter_map(|row| row.feed_start_date.and_then(gtfs_date_to_naive))
+        .filter_map(|row| row.feed_start_date.and_then(naive_date))
         .min()
     else {
         return;
@@ -228,250 +240,75 @@ struct ServiceActivity {
     big_gaps: Vec<(NaiveDate, NaiveDate, i64)>,
 }
 
-/// Summarises each service's active dates without listing them day by day, so
-/// a calendar row running to 99991231 costs no more than one running a week.
-///
-/// calendar.txt rows are merged into disjoint date ranges, each with the
-/// weekdays that any row covering it runs on. Inside such a range two
-/// consecutive active dates are at most six days apart, so a gap over
-/// [`MAX_GAP_DAYS`] can only open around calendar_dates.txt exceptions or
-/// between ranges; the walk visits the range ends and the exceptions only.
-/// The result equals expanding every row into dates and then applying the
-/// exceptions in file order.
+/// Summarises each service's active dates. Inside a span at most six inactive
+/// days lie between two of them, so a gap over [`MAX_GAP_DAYS`] only opens
+/// between spans.
 fn build_active_dates(feed: &GtfsFeed) -> HashMap<StringId, ServiceActivity> {
-    let mut ranges_by_service: HashMap<StringId, Vec<(NaiveDate, NaiveDate, u8)>> = HashMap::new();
+    let mut days_by_service: HashMap<StringId, ServiceDays> = HashMap::new();
     if let Some(calendar) = &feed.calendar {
-        for service in &calendar.rows {
+        for service in until_cancelled(&calendar.rows) {
             if service.service_id.0 == 0 {
                 continue;
             }
-            let (Some(start), Some(end)) = (
-                gtfs_date_to_naive(service.start_date),
-                gtfs_date_to_naive(service.end_date),
-            ) else {
+            let (Some(start), Some(end)) =
+                (naive_date(service.start_date), naive_date(service.end_date))
+            else {
                 continue;
             };
-            if start > end {
-                // Reported as start_and_end_range_out_of_order; canonical v9
-                // ServiceIntervalCache skips the row.
-                continue;
-            }
-            ranges_by_service
+            // A row that ends before it starts is reported as
+            // start_and_end_range_out_of_order and has no days here, as in the
+            // canonical v9 ServiceIntervalCache.
+            days_by_service
                 .entry(service.service_id)
                 .or_default()
-                .push((start, end, weekday_mask(service)));
+                .add_range(start, end, running_weekdays(service));
         }
     }
 
-    // The last Added or Removed exception for a date decides it.
-    let mut overrides_by_service: HashMap<StringId, BTreeMap<NaiveDate, bool>> = HashMap::new();
     if let Some(calendar_dates) = &feed.calendar_dates {
-        for exception in &calendar_dates.rows {
+        for exception in until_cancelled(&calendar_dates.rows) {
             if exception.service_id.0 == 0 {
                 continue;
             }
-            let Some(date) = gtfs_date_to_naive(exception.date) else {
+            let Some(date) = naive_date(exception.date) else {
                 continue;
             };
-            let overrides = overrides_by_service
-                .entry(exception.service_id)
-                .or_default();
+            let days = days_by_service.entry(exception.service_id).or_default();
             match exception.exception_type {
-                ExceptionType::Added => {
-                    overrides.insert(date, true);
-                }
-                ExceptionType::Removed => {
-                    overrides.insert(date, false);
-                }
+                ExceptionType::Added => days.set_date(date, true),
+                ExceptionType::Removed => days.set_date(date, false),
                 ExceptionType::Other => {}
             }
         }
     }
 
-    let mut service_ids: Vec<StringId> = ranges_by_service.keys().copied().collect();
-    service_ids.extend(
-        overrides_by_service
-            .keys()
-            .filter(|id| !ranges_by_service.contains_key(id)),
-    );
-
-    let empty_overrides = BTreeMap::new();
-    let mut result = HashMap::new();
-    for service_id in service_ids {
-        let ranges = ranges_by_service
-            .get(&service_id)
-            .map(|rows| merge_calendar_ranges(rows))
-            .unwrap_or_default();
-        let overrides = overrides_by_service
-            .get(&service_id)
-            .unwrap_or(&empty_overrides);
-        if let Some(activity) = summarize_activity(&ranges, overrides) {
-            result.insert(service_id, activity);
-        }
-    }
-    result
+    days_by_service
+        .into_iter()
+        .filter_map(|(service_id, days)| {
+            Some((service_id, summarize_activity(&days.into_spans())?))
+        })
+        .collect()
 }
 
-fn weekday_mask(service: &gtfs_guru_model::Calendar) -> u8 {
-    [
-        service.monday,
-        service.tuesday,
-        service.wednesday,
-        service.thursday,
-        service.friday,
-        service.saturday,
-        service.sunday,
-    ]
-    .iter()
-    .enumerate()
-    .filter(|(_, availability)| **availability == ServiceAvailability::Available)
-    .fold(0, |mask, (bit, _)| mask | (1 << bit))
-}
-
-fn runs_on(mask: u8, date: NaiveDate) -> bool {
-    mask & (1 << date.weekday().num_days_from_monday()) != 0
-}
-
-/// Splits overlapping calendar rows into disjoint, sorted ranges that each
-/// carry the union of the weekdays of the rows covering them. Ranges that run
-/// on no weekday are dropped.
-fn merge_calendar_ranges(rows: &[(NaiveDate, NaiveDate, u8)]) -> Vec<(NaiveDate, NaiveDate, u8)> {
-    // (date, row starts here?, mask): a row covers [start, end + 1).
-    let mut events: Vec<(NaiveDate, bool, u8)> = Vec::with_capacity(rows.len() * 2);
-    for &(start, end, mask) in rows {
-        events.push((start, true, mask));
-        if let Some(after_end) = end.succ_opt() {
-            events.push((after_end, false, mask));
-        }
-    }
-    events.sort_unstable_by_key(|(date, _, _)| *date);
-
-    let mut counts = [0usize; 7];
-    let mut merged = Vec::new();
-    let mut index = 0;
-    while index < events.len() {
-        let date = events[index].0;
-        while index < events.len() && events[index].0 == date {
-            let (_, starts, mask) = events[index];
-            for (bit, count) in counts.iter_mut().enumerate() {
-                if mask & (1 << bit) != 0 {
-                    if starts {
-                        *count += 1;
-                    } else {
-                        *count -= 1;
-                    }
-                }
-            }
-            index += 1;
-        }
-        let mask = counts
-            .iter()
-            .enumerate()
-            .filter(|(_, count)| **count > 0)
-            .fold(0u8, |mask, (bit, _)| mask | (1 << bit));
-        let (Some(next), true) = (events.get(index).map(|event| event.0), mask != 0) else {
-            continue;
-        };
-        if let Some(until) = next.pred_opt() {
-            merged.push((date, until, mask));
-        }
-    }
-    merged
-}
-
-#[derive(Default)]
-struct ActivityWalk {
-    first: Option<NaiveDate>,
-    last: Option<NaiveDate>,
-    big_gaps: Vec<(NaiveDate, NaiveDate, i64)>,
-}
-
-impl ActivityWalk {
-    /// Records an active date later than every date recorded so far.
-    fn visit(&mut self, date: NaiveDate) {
-        match self.last {
-            Some(previous) => {
-                let gap = (date - previous).num_days() - 1;
-                if gap > MAX_GAP_DAYS {
-                    self.big_gaps.push((previous, date, gap));
-                }
-            }
-            None => self.first = Some(date),
-        }
-        self.last = Some(date);
-    }
-
-    /// Records every date in `from..=to` that runs on `mask`. Consecutive such
-    /// dates are at most six days apart, so only the ends matter.
-    fn visit_weekly(&mut self, from: NaiveDate, to: NaiveDate, mask: u8) {
-        let first = from
-            .iter_days()
-            .take(7)
-            .take_while(|date| *date <= to)
-            .find(|date| runs_on(mask, *date));
-        let Some(first) = first else {
-            return;
-        };
-        let last = std::iter::successors(Some(to), |date| date.pred_opt())
-            .take(7)
-            .find(|date| runs_on(mask, *date))
-            .unwrap_or(first);
-        self.visit(first);
-        self.last = Some(last);
-    }
-}
-
-fn summarize_activity(
-    ranges: &[(NaiveDate, NaiveDate, u8)],
-    overrides: &BTreeMap<NaiveDate, bool>,
-) -> Option<ServiceActivity> {
-    let mut walk = ActivityWalk::default();
-    let mut pending = overrides.iter().peekable();
-    for &(from, to, mask) in ranges {
-        while let Some((&date, &active)) = pending.next_if(|(date, _)| **date < from) {
-            if active {
-                walk.visit(date);
-            }
-        }
-        let mut cursor = Some(from);
-        while let Some((&date, &active)) = pending.next_if(|(date, _)| **date <= to) {
-            if let (Some(start), Some(end)) = (cursor, date.pred_opt()) {
-                if start <= end {
-                    walk.visit_weekly(start, end, mask);
-                }
-            }
-            if active {
-                walk.visit(date);
-            }
-            cursor = date.succ_opt();
-        }
-        if let Some(start) = cursor {
-            if start <= to {
-                walk.visit_weekly(start, to, mask);
-            }
-        }
-    }
-    for (&date, &active) in pending {
-        if active {
-            walk.visit(date);
-        }
-    }
+fn summarize_activity(spans: &[DaySpan]) -> Option<ServiceActivity> {
     Some(ServiceActivity {
-        first: walk.first?,
-        last: walk.last?,
-        big_gaps: walk.big_gaps,
+        first: spans.first()?.first,
+        last: spans.last()?.last,
+        big_gaps: spans
+            .windows(2)
+            .map(|pair| (pair[0].last, pair[1].first))
+            .map(|(previous, next)| (previous, next, (next - previous).num_days() - 1))
+            .filter(|(_, _, gap)| *gap > MAX_GAP_DAYS)
+            .collect(),
     })
-}
-
-fn gtfs_date_to_naive(date: GtfsDate) -> Option<NaiveDate> {
-    NaiveDate::from_ymd_opt(date.year(), date.month() as u32, date.day() as u32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service_days::tests::{dates_day_by_day, feed_with_odd_calendars, Random};
     use crate::CsvTable;
-    use gtfs_guru_model::{Calendar, CalendarDate, FeedInfo, Trip};
+    use gtfs_guru_model::{Calendar, CalendarDate, FeedInfo, GtfsDate, ServiceAvailability, Trip};
 
     #[test]
     fn emits_all_v8_service_window_notices() {
@@ -541,99 +378,38 @@ mod tests {
         ] {
             assert!(codes.contains(expected), "missing {expected}");
         }
-    }
 
-    /// The day-by-day expansion the summary replaces.
-    fn expand_day_by_day(
-        rows: &[(NaiveDate, NaiveDate, u8)],
-        exceptions: &[(NaiveDate, ExceptionType)],
-    ) -> Option<ServiceActivity> {
-        let mut dates = std::collections::BTreeSet::new();
-        for &(start, end, mask) in rows {
-            let mut date = start;
-            while date <= end {
-                if runs_on(mask, date) {
-                    dates.insert(date);
-                }
-                date = date.succ_opt().unwrap();
-            }
-        }
-        for &(date, exception_type) in exceptions {
-            match exception_type {
-                ExceptionType::Added => {
-                    dates.insert(date);
-                }
-                ExceptionType::Removed => {
-                    dates.remove(&date);
-                }
-                ExceptionType::Other => {}
-            }
-        }
-        let mut walk = ActivityWalk::default();
-        for date in dates {
-            walk.visit(date);
-        }
-        Some(ServiceActivity {
-            first: walk.first?,
-            last: walk.last?,
-            big_gaps: walk.big_gaps,
-        })
+        feed.table_statuses
+            .insert(crate::feed::CALENDAR_FILE, crate::TableStatus::ParseError);
+        let mut notices = NoticeContainer::new();
+        ServiceWindowsV8Validator.validate(&feed, &mut notices);
+        let codes: HashSet<_> = notices.iter().map(|n| n.code.as_str()).collect();
+        assert!(!codes.contains("future_calendar"));
+        assert!(!codes.contains("feed_valid_beyond_total_service_window"));
+        assert!(codes.contains("future_feed"));
     }
 
     #[test]
     fn summary_matches_day_by_day_expansion() {
-        let base = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
-        let mut next = move |bound: u64| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed % bound
-        };
-        for _ in 0..2000 {
-            let rows: Vec<_> = (0..next(4))
-                .map(|_| {
-                    let start = base + chrono::Duration::days(next(200) as i64);
-                    let end = start + chrono::Duration::days(next(120) as i64);
-                    // Sparse masks make big gaps likely.
-                    let mask = match next(4) {
-                        0 => 0u8,
-                        1 => 1 << next(7),
-                        2 => (1 << next(7)) | (1 << next(7)),
-                        _ => next(128) as u8,
+        for seed in 1..=3000 {
+            let feed = feed_with_odd_calendars(&mut Random::new(seed));
+            let expected: HashMap<_, _> = dates_day_by_day(&feed, false)
+                .into_iter()
+                .filter(|(service_id, _)| service_id.0 != 0)
+                .filter_map(|(service_id, dates)| {
+                    let gaps = dates.iter().zip(dates.iter().skip(1));
+                    let activity = ServiceActivity {
+                        first: *dates.first()?,
+                        last: *dates.last()?,
+                        big_gaps: gaps
+                            .map(|(from, to)| (*from, *to, (*to - *from).num_days() - 1))
+                            .filter(|(_, _, gap)| *gap > MAX_GAP_DAYS)
+                            .collect(),
                     };
-                    (start, end, mask)
+                    Some((service_id, activity))
                 })
                 .collect();
-            let exceptions: Vec<_> = (0..next(12))
-                .map(|_| {
-                    let date = base + chrono::Duration::days(next(360) as i64 - 20);
-                    let exception_type = match next(5) {
-                        0 => ExceptionType::Other,
-                        1 | 2 => ExceptionType::Added,
-                        _ => ExceptionType::Removed,
-                    };
-                    (date, exception_type)
-                })
-                .collect();
-
-            let mut overrides = BTreeMap::new();
-            for &(date, exception_type) in &exceptions {
-                match exception_type {
-                    ExceptionType::Added => {
-                        overrides.insert(date, true);
-                    }
-                    ExceptionType::Removed => {
-                        overrides.insert(date, false);
-                    }
-                    ExceptionType::Other => {}
-                }
-            }
-            assert_eq!(
-                summarize_activity(&merge_calendar_ranges(&rows), &overrides),
-                expand_day_by_day(&rows, &exceptions),
-                "rows {rows:?} exceptions {exceptions:?}"
-            );
+            assert_eq!(build_active_dates(&feed), expected, "seed {seed}");
         }
     }
 

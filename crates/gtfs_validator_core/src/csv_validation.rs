@@ -12,7 +12,7 @@ use crate::validation_context::{thorough_mode_enabled, validation_country_code};
 use crate::{NoticeContainer, NoticeSeverity, ValidationNotice};
 use gtfs_guru_model::{GtfsColor, GtfsDate, GtfsTime};
 
-const MAX_ROW_NUMBER: u64 = 1_000_000_000;
+pub(crate) const MAX_ROW_NUMBER: u64 = 1_000_000_000;
 
 const MIXED_CASE_FIELDS: &[&str] = &[
     "agency_name",
@@ -445,6 +445,15 @@ impl RowValidator {
         }
     }
 
+    /// Nothing is reported for the cells of this column, whatever they hold.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn is_ignored(&self, column: usize) -> bool {
+        let plan = &self.columns[column];
+        !plan.is_schema_field && !plan.is_mixed_case && matches!(plan.check, ValueCheck::None)
+    }
+
+    /// `csv_typed` skips this for rows that it takes for clean, so a check that
+    /// is added or made stricter here has to be made there as well.
     pub fn validate_row(&self, record: &StringRecord, row_number: u64) -> Vec<ValidationNotice> {
         let mut notices = Vec::new();
         let header_len = self.columns.len();
@@ -542,12 +551,19 @@ impl RowValidator {
             }
 
             if plan.check_non_ascii && !has_only_printable_ascii(trimmed) {
-                notices.push(non_ascii_notice(
-                    &self.file_name,
-                    header_name,
-                    row_number,
-                    trimmed,
-                ));
+                let notice = non_ascii_notice(&self.file_name, header_name, row_number, trimmed);
+                // The generated Java trip reader checks the primary key first,
+                // even if service_id precedes it in the file. Order matters at
+                // the sample limit, so do this before merging the row.
+                if self.file_name == "trips.txt" && header_name == "trip_id" {
+                    let pos = notices
+                        .iter()
+                        .position(|n| n.code == notice.code)
+                        .unwrap_or(notices.len());
+                    notices.insert(pos, notice);
+                } else {
+                    notices.push(notice);
+                }
             }
 
             // Java raises this from a generated SingleEntityValidator, which
@@ -837,7 +853,9 @@ pub fn validate_headers(file_name: &str, headers: &[String], notices: &mut Notic
             .iter()
             .map(|value| value.as_str())
             .collect();
-        for required in schema.required_fields {
+        let mut required_fields = schema.required_fields.to_vec();
+        required_fields.sort_unstable();
+        for required in &required_fields {
             if !header_set.contains(required) {
                 notices.push(missing_required_column_notice(file_name, required));
             }
@@ -1562,7 +1580,7 @@ fn populate_field_notice(
     ];
 }
 
-fn mixed_case_notice(
+pub(crate) fn mixed_case_notice(
     file: &str,
     field_name: &str,
     row_number: u64,
@@ -1960,7 +1978,11 @@ pub fn is_value_validated_field(field: &str) -> bool {
 /// trailing ones; lengths are UTF-16 units; case tests are `\p{Ll}`/`\p{Lu}`.
 /// The generated `\d` tests can never match a letters-only token, so they are
 /// omitted.
-fn is_mixed_case_violation(value: &str) -> bool {
+pub(crate) fn is_mixed_case_violation(value: &str) -> bool {
+    // One token with both cases settles it, and most names have one.
+    if has_mixed_case_word(value) {
+        return false;
+    }
     let tokens = java_split_on_non_letters(value);
 
     if tokens.len() == 1 {
@@ -1980,6 +2002,17 @@ fn is_mixed_case_violation(value: &str) -> bool {
         }
     }
     no_number_tokens >= 2 && !has_mixed_case_token
+}
+
+/// Finds an upper and a lower case letter in a run of ASCII letters.
+fn has_mixed_case_word(value: &str) -> bool {
+    let (mut has_upper, mut has_lower) = (false, false);
+    value.bytes().any(|byte| {
+        let is_letter = byte.is_ascii_alphabetic();
+        has_upper = is_letter && (has_upper || byte.is_ascii_uppercase());
+        has_lower = is_letter && (has_lower || byte.is_ascii_lowercase());
+        has_upper && has_lower
+    })
 }
 
 fn utf16_len(token: &str) -> usize {
@@ -2048,7 +2081,7 @@ fn trim_java_whitespace(value: &str) -> &str {
     value.trim_matches(|ch| ch <= ' ')
 }
 
-fn is_valid_url(value: &str) -> bool {
+pub(crate) fn is_valid_url(value: &str) -> bool {
     Url::parse(value).is_ok()
 }
 
@@ -2106,7 +2139,7 @@ fn is_valid_language_code(value: &str) -> bool {
     true
 }
 
-fn is_valid_timezone(value: &str) -> bool {
+pub(crate) fn is_valid_timezone(value: &str) -> bool {
     let zones = valid_timezones();
     if zones.is_empty() {
         return true;
@@ -2942,6 +2975,15 @@ mod tests_non_ascii {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn trip_id_is_reported_before_service_id() {
+        let data = "route_id,service_id,trip_id\n1,毎日,赤".as_bytes();
+        assert_eq!(
+            non_ascii_fields("trips.txt", data),
+            vec!["trip_id", "service_id"]
+        );
     }
 
     #[test]

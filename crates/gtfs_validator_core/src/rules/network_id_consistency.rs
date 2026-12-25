@@ -56,7 +56,8 @@ mod tests {
                 headers: vec!["network_id".into()],
                 rows: vec![Default::default()],
                 ..Default::default()
-            },
+            }
+            .into(),
             route_networks: Some(CsvTable::default()),
             ..Default::default()
         };
@@ -76,7 +77,8 @@ mod tests {
                 headers: vec!["network_id".into()],
                 rows: vec![Default::default()],
                 ..Default::default()
-            },
+            }
+            .into(),
             networks: Some(CsvTable::default()),
             ..Default::default()
         };
@@ -96,7 +98,8 @@ mod tests {
                 headers: vec!["network_id".into()],
                 rows: vec![Default::default()],
                 ..Default::default()
-            },
+            }
+            .into(),
             ..Default::default()
         };
 

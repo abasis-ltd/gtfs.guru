@@ -64,8 +64,13 @@ fi
 # Optimize with a known-good wasm-opt if available.
 if [ -n "$BINARYEN_VERSION" ] && [ "$BINARYEN_VERSION" -ge "$BINARYEN_MIN_VERSION" ]; then
     echo "Optimizing WASM binary with wasm-opt..."
-    WASM_OPT_FLAGS="$WASM_OPT_LEVEL --enable-bulk-memory --enable-nontrapping-float-to-int"
-    WASM_MT_OPT_FLAGS="$WASM_MT_OPT_LEVEL --enable-bulk-memory --enable-nontrapping-float-to-int $MT_WASM_OPT_FEATURES"
+    # By default wasm-opt inlines every function that has only one caller. That
+    # merges most of the validator into a single function of almost 400 KB, and
+    # V8 needs more than 100 MB of memory to compile it while the first feed is
+    # being validated. Leaving these functions alone also makes the file smaller.
+    WASM_OPT_COMMON="--one-caller-inline-max-function-size=0 --enable-bulk-memory --enable-nontrapping-float-to-int"
+    WASM_OPT_FLAGS="$WASM_OPT_LEVEL $WASM_OPT_COMMON"
+    WASM_MT_OPT_FLAGS="$WASM_MT_OPT_LEVEL $WASM_OPT_COMMON $MT_WASM_OPT_FEATURES"
 
     WEB_WASM="$(ls "$WASM_CRATE/pkg/"*_bg.wasm 2>/dev/null | head -n 1)"
     MT_WASM="$(ls "$WASM_CRATE/pkg-mt/"*_bg.wasm 2>/dev/null | head -n 1)"

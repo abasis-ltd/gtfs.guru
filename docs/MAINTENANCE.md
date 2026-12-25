@@ -168,7 +168,9 @@ workflow manually only builds artifacts; it does not publish or deploy anything.
 
 The tag workflow verifies version consistency before it does any build. It then:
 
-* builds desktop installers and CLI archives for macOS, Linux, and Windows;
+* builds desktop installers and CLI archives for macOS, Linux, and Windows, the
+  macOS and Linux CLI with `scripts/build-pgo.sh` (see
+  `docs/agents/benchmarks.md`);
 * creates the GitHub Release and updater manifest;
 * publishes the Rust crates, Python wheel, and npm package.
 

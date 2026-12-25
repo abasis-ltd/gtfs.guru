@@ -6,12 +6,14 @@
 //! two trips only overlap when their services share an active date. The
 //! `intersection` field is that first shared date, not a time range.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashMap;
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::NaiveDate;
 
+use crate::service_days::{naive_date, running_weekdays, DaySpan, ServiceDays};
+use crate::validation_context::until_cancelled;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{Calendar, ExceptionType, GtfsDate, GtfsTime, ServiceAvailability, StringId};
+use gtfs_guru_model::{ExceptionType, GtfsTime, StringId};
 
 const CODE_BLOCK_TRIPS_WITH_OVERLAPPING_STOP_TIMES: &str =
     "block_trips_with_overlapping_stop_times";
@@ -25,18 +27,23 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.trips.rows.is_empty() || feed.stop_times.rows.is_empty() {
+        if feed.trips.rows.is_empty() || feed.stop_times.is_empty() {
             return;
         }
         let service_dates = build_service_dates(feed);
         let mut intersections = ServiceIntersectionCache::new(&service_dates);
+        let mut keys = Vec::new();
         let mut blocks: HashMap<StringId, Vec<TripInterval>> = HashMap::new();
 
-        for (index, trip) in feed.trips.rows.iter().enumerate() {
+        for (index, trip) in until_cancelled(feed.trips.rows.iter().enumerate()) {
             let row_number = feed.trips.row_number(index);
             let Some(block_id) = trip.block_id.filter(|id| id.0 != 0) else {
                 continue;
             };
+            blocks.entry(block_id).or_insert_with(|| {
+                keys.push(block_id);
+                Vec::new()
+            });
             let trip_id = trip.trip_id;
             let service_id = trip.service_id;
             if trip_id.0 == 0 || service_id.0 == 0 {
@@ -44,16 +51,12 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
             }
             // Trips without stop times are reported elsewhere. The index is
             // already ordered by stop_sequence, like Java's byTripId().
-            let Some(stop_time_indices) = feed.stop_times_by_trip.get(&trip_id) else {
+            let patterns = feed.stop_times.patterns();
+            let Some(run) = patterns.trip(trip_id) else {
                 continue;
             };
-            let (Some(&first_index), Some(&last_index)) =
-                (stop_time_indices.first(), stop_time_indices.last())
-            else {
-                continue;
-            };
-            let first = &feed.stop_times.rows[first_index];
-            let last = &feed.stop_times.rows[last_index];
+            let first = patterns.row(run, 0);
+            let last = patterns.row(run, patterns.len_of(run) - 1);
             let (
                 Some(first_arrival),
                 Some(first_departure),
@@ -81,12 +84,13 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
             });
         }
 
-        let mut groups: Vec<_> = blocks.into_iter().collect();
-        groups.sort_by(|(left_id, _), (right_id, _)| {
-            feed.pool
-                .resolve(*left_id)
-                .cmp(&feed.pool.resolve(*right_id))
+        let order = crate::java_order::java_hashmap_iteration_order(&keys, |id| {
+            crate::java_order::java_string_hash(feed.pool.resolve(*id).as_str())
         });
+        let mut groups: Vec<_> = order
+            .into_iter()
+            .map(|id| (id, blocks.remove(&id).unwrap()))
+            .collect();
         for (_, intervals) in &mut groups {
             // Stable, like Collections.sort: ties keep trips.txt order.
             intervals.sort_by_key(|interval| {
@@ -98,14 +102,10 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
         }
 
         for (_, intervals) in &groups {
-            for i in 0..intervals.len() {
+            for (i, current) in intervals.iter().enumerate() {
                 // Pairs within a block grow quadratically when its trips all
                 // overlap; a cancelled run reports itself once (runner).
-                if i % 256 == 0 && crate::is_cancelled() {
-                    return;
-                }
-                let current = &intervals[i];
-                for next in intervals.iter().skip(i + 1) {
+                for next in until_cancelled(&intervals[i + 1..]) {
                     // Sorted by first arrival, so nothing further down can
                     // overlap once this one starts after the current ends.
                     if current.last_departure.total_seconds() <= next.first_arrival.total_seconds()
@@ -185,12 +185,12 @@ struct TripInterval {
 /// unordered service pair. A service with no active dates never intersects,
 /// not even with itself.
 struct ServiceIntersectionCache<'a> {
-    service_dates: &'a HashMap<StringId, BTreeSet<NaiveDate>>,
+    service_dates: &'a HashMap<StringId, Vec<DaySpan>>,
     cache: HashMap<(StringId, StringId), Option<NaiveDate>>,
 }
 
 impl<'a> ServiceIntersectionCache<'a> {
-    fn new(service_dates: &'a HashMap<StringId, BTreeSet<NaiveDate>>) -> Self {
+    fn new(service_dates: &'a HashMap<StringId, Vec<DaySpan>>) -> Self {
         Self {
             service_dates,
             cache: HashMap::new(),
@@ -218,124 +218,129 @@ impl<'a> ServiceIntersectionCache<'a> {
     }
 }
 
-/// `CalendarUtil.firstIntersectingDate`: merge-walk two sorted date sets.
-fn first_intersecting_date(
-    left: &BTreeSet<NaiveDate>,
-    right: &BTreeSet<NaiveDate>,
-) -> Option<NaiveDate> {
-    let mut left_iter = left.iter().peekable();
-    let mut right_iter = right.iter().peekable();
-    loop {
-        let (Some(a), Some(b)) = (left_iter.peek(), right_iter.peek()) else {
-            return None;
-        };
-        match a.cmp(b) {
-            std::cmp::Ordering::Equal => return Some(**a),
-            std::cmp::Ordering::Less => {
-                left_iter.next();
-            }
-            std::cmp::Ordering::Greater => {
-                right_iter.next();
-            }
+/// `CalendarUtil.firstIntersectingDate`: merge-walk the spans of two services.
+fn first_intersecting_date(mut left: &[DaySpan], mut right: &[DaySpan]) -> Option<NaiveDate> {
+    while let ([a, left_rest @ ..], [b, right_rest @ ..]) = (left, right) {
+        let shared = DaySpan::within(
+            a.first.max(b.first),
+            a.last.min(b.last),
+            a.weekdays & b.weekdays,
+        );
+        if let Some(shared) = shared {
+            return Some(shared.first);
+        }
+        if a.last < b.last {
+            left = left_rest;
+        } else {
+            right = right_rest;
         }
     }
+    None
 }
 
 /// `CalendarUtil.buildServicePeriodMap` + `ServicePeriod.toDates()`: the
 /// weekly pattern between start and end (end clamped to start when the
 /// calendar row is inverted), plus every added date, minus every removed
 /// date. Removals win over additions regardless of row order.
-fn build_service_dates(feed: &GtfsFeed) -> HashMap<StringId, BTreeSet<NaiveDate>> {
-    let mut added: HashMap<StringId, HashSet<NaiveDate>> = HashMap::new();
-    let mut removed: HashMap<StringId, HashSet<NaiveDate>> = HashMap::new();
-    if let Some(calendar_dates) = &feed.calendar_dates {
-        for row in &calendar_dates.rows {
-            let Some(date) = gtfs_date_to_naive(row.date) else {
-                continue;
-            };
-            match row.exception_type {
-                ExceptionType::Added => {
-                    added.entry(row.service_id).or_default().insert(date);
-                }
-                _ => {
-                    removed.entry(row.service_id).or_default().insert(date);
-                }
-            }
-        }
-    }
-
-    let mut dates_by_service: HashMap<StringId, BTreeSet<NaiveDate>> = HashMap::new();
+fn build_service_dates(feed: &GtfsFeed) -> HashMap<StringId, Vec<DaySpan>> {
+    let mut days_by_service: HashMap<StringId, ServiceDays> = HashMap::new();
     if let Some(calendar) = &feed.calendar {
-        for row in &calendar.rows {
-            let (Some(start), Some(mut end)) = (
-                gtfs_date_to_naive(row.start_date),
-                gtfs_date_to_naive(row.end_date),
-            ) else {
+        for row in until_cancelled(&calendar.rows) {
+            let (Some(start), Some(end)) = (naive_date(row.start_date), naive_date(row.end_date))
+            else {
                 continue;
             };
-            if start > end {
-                end = start;
-            }
-            let dates = dates_by_service.entry(row.service_id).or_default();
-            let mut current = start;
-            while current <= end {
-                if service_available_on_date(row, current) {
-                    dates.insert(current);
-                }
-                match current.succ_opt() {
-                    Some(next) => current = next,
-                    None => break,
-                }
+            days_by_service
+                .entry(row.service_id)
+                .or_default()
+                .add_range(start, end.max(start), running_weekdays(row));
+        }
+    }
+    if let Some(calendar_dates) = &feed.calendar_dates {
+        for removals in [false, true] {
+            for row in until_cancelled(&calendar_dates.rows) {
+                let removes = row.exception_type != ExceptionType::Added;
+                let Some(date) = naive_date(row.date).filter(|_| removes == removals) else {
+                    continue;
+                };
+                days_by_service
+                    .entry(row.service_id)
+                    .or_default()
+                    .set_date(date, !removes);
             }
         }
     }
-    for (service_id, dates) in added {
-        dates_by_service
-            .entry(service_id)
-            .or_default()
-            .extend(dates);
-    }
-    for (service_id, dates) in removed {
-        if let Some(active) = dates_by_service.get_mut(&service_id) {
-            for date in dates {
-                active.remove(&date);
-            }
-        }
-    }
-    dates_by_service
-}
-
-fn gtfs_date_to_naive(date: GtfsDate) -> Option<NaiveDate> {
-    NaiveDate::from_ymd_opt(date.year(), date.month() as u32, date.day() as u32)
-}
-
-fn service_available_on_date(calendar: &Calendar, date: NaiveDate) -> bool {
-    match date.weekday() {
-        Weekday::Mon => is_available(calendar.monday),
-        Weekday::Tue => is_available(calendar.tuesday),
-        Weekday::Wed => is_available(calendar.wednesday),
-        Weekday::Thu => is_available(calendar.thursday),
-        Weekday::Fri => is_available(calendar.friday),
-        Weekday::Sat => is_available(calendar.saturday),
-        Weekday::Sun => is_available(calendar.sunday),
-    }
-}
-
-fn is_available(availability: ServiceAvailability) -> bool {
-    matches!(availability, ServiceAvailability::Available)
+    days_by_service
+        .into_iter()
+        .map(|(service_id, days)| (service_id, days.into_spans()))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, HashSet};
+
+    use chrono::Weekday;
+
     use super::*;
+    use crate::service_days::tests::{feed_with_odd_calendars, runs_on, Random, SERVICE_IDS};
     use crate::CsvTable;
-    use gtfs_guru_model::{GtfsDate, RouteType, StopTime};
+    use gtfs_guru_model::{Calendar, GtfsDate, RouteType, ServiceAvailability, StopTime};
 
     fn run(feed: &mut GtfsFeed) -> Vec<ValidationNotice> {
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         BlockTripsWithOverlappingStopTimesValidator.validate(feed, &mut notices);
         notices.iter().cloned().collect()
+    }
+
+    /// `CalendarUtil.buildServicePeriodMap` + `ServicePeriod.toDates()`, date
+    /// by date.
+    fn service_dates_day_by_day(feed: &GtfsFeed) -> HashMap<StringId, BTreeSet<NaiveDate>> {
+        let mut added: HashMap<StringId, HashSet<NaiveDate>> = HashMap::new();
+        let mut removed: HashMap<StringId, HashSet<NaiveDate>> = HashMap::new();
+        for row in &feed.calendar_dates.as_ref().unwrap().rows {
+            let dates = match row.exception_type {
+                ExceptionType::Added => &mut added,
+                _ => &mut removed,
+            };
+            let date = naive_date(row.date).unwrap();
+            dates.entry(row.service_id).or_default().insert(date);
+        }
+        let mut dates_by_service: HashMap<StringId, BTreeSet<NaiveDate>> = HashMap::new();
+        for row in &feed.calendar.as_ref().unwrap().rows {
+            let start = naive_date(row.start_date).unwrap();
+            let end = naive_date(row.end_date).unwrap().max(start);
+            let dates = dates_by_service.entry(row.service_id).or_default();
+            let days = start.iter_days().take_while(|date| *date <= end);
+            dates.extend(days.filter(|date| runs_on(row, *date)));
+        }
+        for (service_id, dates) in added {
+            let active = dates_by_service.entry(service_id).or_default();
+            active.extend(dates);
+        }
+        for (service_id, dates) in removed {
+            let active = dates_by_service.entry(service_id).or_default();
+            active.retain(|date| !dates.contains(date));
+        }
+        dates_by_service
+    }
+
+    #[test]
+    fn first_shared_date_matches_day_by_day_comparison() {
+        for seed in 1..=3000 {
+            let feed = feed_with_odd_calendars(&mut Random::new(seed));
+            let expected = service_dates_day_by_day(&feed);
+            let service_dates = build_service_dates(&feed);
+            let mut intersections = ServiceIntersectionCache::new(&service_dates);
+            for left in SERVICE_IDS.map(|id| feed.pool.intern(id)) {
+                for right in SERVICE_IDS.map(|id| feed.pool.intern(id)) {
+                    let shared = expected.get(&left).zip(expected.get(&right));
+                    let shared = shared.and_then(|(a, b)| a.intersection(b).next().copied());
+                    let found = intersections.first_shared_date(left, right);
+                    assert_eq!(found, shared, "seed {seed}");
+                }
+            }
+        }
     }
 
     fn calendar(rows: Vec<Calendar>) -> Option<CsvTable<Calendar>> {
@@ -354,9 +359,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![calendar_row("SVC1", "20240101", Weekday::Mon, &feed)]);
 
         let notices = run(&mut feed);
@@ -375,9 +379,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "09:00:00", "10:00:00", &feed));
+        let rows = stop_times_for_trip("T2", "09:00:00", "10:00:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![calendar_row("SVC1", "20240101", Weekday::Mon, &feed)]);
 
         assert!(run(&mut feed).is_empty());
@@ -391,9 +394,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![
             calendar_row("SVC1", "20240101", Weekday::Mon, &feed),
             calendar_row("SVC2", "20240102", Weekday::Tue, &feed),
@@ -410,9 +412,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![
             calendar_row("SVC1", "20240101", Weekday::Mon, &feed),
             calendar_row("SVC2", "20240101", Weekday::Mon, &feed),
@@ -478,9 +479,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         let mut never = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
         never.monday = ServiceAvailability::Unavailable;
         feed.calendar = calendar(vec![never]);
@@ -498,9 +498,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![]);
 
         assert!(run(&mut feed).is_empty());
@@ -516,9 +515,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         // SVC1 runs Mondays through January 2024; SVC2 runs Mondays from the
         // 15th. First shared Monday is 2024-01-15.
         let mut svc1 = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
@@ -566,9 +564,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         let mut inverted = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
         inverted.end_date = GtfsDate::parse("20231201").unwrap();
         feed.calendar = calendar(vec![inverted]);
@@ -620,7 +617,8 @@ mod tests {
                 },
             ],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: Vec::new(),
             rows: vec![gtfs_guru_model::Route {
@@ -630,13 +628,15 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
-        feed.trips = CsvTable::default();
+        }
+        .into();
+        feed.trips = CsvTable::default().into();
         feed.stop_times = CsvTable {
             headers: Vec::new(),
             rows: Vec::new(),
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed
     }
 

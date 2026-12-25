@@ -2,8 +2,9 @@
 //! (gtfs-validator v9.0.0), itself a rule of the historical Google Python
 //! validator.
 
-use super::in_order::check_in_order;
+use super::by_pattern::{check_patterns, Order};
 use crate::feed::STOP_TIMES_FILE;
+use crate::trip_patterns::TripRows;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{GtfsTime, StringId};
 
@@ -29,27 +30,18 @@ impl Validator for TooManyConsecutiveStopTimesWithSameTimeValidator {
         if feed.table_has_errors(STOP_TIMES_FILE) {
             return;
         }
-        // The canonical validator walks `byTripIdAsMap().values()`, a Java
-        // HashMap keyed by trip_id.
-        let trip_groups = feed.stop_times_by_trip_java_order();
-        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
-            validate_trip(feed, *trip_id, indices, notices);
+        check_patterns(feed, Order::Java, notices, |trip, notices| {
+            validate_trip(feed, trip, notices);
         });
     }
 }
 
-fn validate_trip(
-    feed: &GtfsFeed,
-    trip_id: StringId,
-    indices: &[usize],
-    notices: &mut NoticeContainer,
-) {
+fn validate_trip(feed: &GtfsFeed, trip: &TripRows, notices: &mut NoticeContainer) {
     let mut previous_departure_time: Option<GtfsTime> = None;
     let mut potentially_same_time_count = 0usize;
     let mut fully_specified_same_time_count = 0usize;
 
-    for &index in indices {
-        let stop_time = &feed.stop_times.rows[index];
+    for stop_time in trip.rows {
         let (Some(arrival_time), Some(departure_time)) =
             (stop_time.arrival_time, stop_time.departure_time)
         else {
@@ -63,7 +55,7 @@ fn validate_trip(
         } else {
             add_notice_if_needed(
                 feed,
-                trip_id,
+                trip.trip_id,
                 fully_specified_same_time_count,
                 previous_departure_time,
                 notices,
@@ -77,7 +69,7 @@ fn validate_trip(
 
     add_notice_if_needed(
         feed,
-        trip_id,
+        trip.trip_id,
         fully_specified_same_time_count,
         previous_departure_time,
         notices,
@@ -148,8 +140,8 @@ mod tests {
             ],
             rows,
             row_numbers,
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
         let mut notices = NoticeContainer::new();
         TooManyConsecutiveStopTimesWithSameTimeValidator.validate(feed, &mut notices);
         notices.into_vec()

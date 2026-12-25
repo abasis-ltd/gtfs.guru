@@ -48,6 +48,16 @@ See `docs/system-dependencies.md` for the package list.
   GTFS_VALIDATOR_BIN=./target/release/gtfs-guru MODE=self scripts/ci_real_world.sh
   ```
   See `docs/real-world-parity.md`.
+- Differential fuzzing: a change of the engine that is not meant to change
+  reports is compared with the commit it started from, on thousands of small
+  random feeds. Build the CLI of both commits, then:
+  ```
+  python3 scripts/differential_fuzz_test.py               # offline, no cargo
+  python3 scripts/differential_fuzz.py feeds --seconds 120 \
+    --base target/gtfs-guru-base --new target/release/gtfs-guru
+  ```
+  Declare an intended change in the pull request text with a line
+  `Report-changes: code_a, code_b`. See `docs/differential-fuzzing.md`.
 
 ## Detailed Guides
 

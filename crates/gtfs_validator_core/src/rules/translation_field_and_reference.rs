@@ -4,7 +4,7 @@ use crate::csv_schema::schema_for_file;
 use crate::feed::{AGENCY_FILE, ROUTES_FILE, STOP_TIMES_FILE, TRANSLATIONS_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, TableStatus, ValidationNotice, Validator};
 use compact_str::CompactString;
-use gtfs_guru_model::{GtfsDate, GtfsTime, StringId};
+use gtfs_guru_model::{GtfsDate, GtfsTime, StopTime, StringId};
 
 const CODE_MISSING_REQUIRED_FIELD: &str = "missing_required_field";
 const CODE_TRANSLATION_UNEXPECTED_VALUE: &str = "translation_unexpected_value";
@@ -259,7 +259,16 @@ fn string_column_values(feed: &GtfsFeed, table: &str, column: &str) -> Option<Ha
     let stops = &feed.stops.rows;
     let routes = &feed.routes.rows;
     let trips = &feed.trips.rows;
-    let stop_times = &feed.stop_times.rows;
+    // Equal trips have equal values here, so the first one of them will do.
+    let stop_times = |value: fn(&StopTime) -> Option<StringId>| {
+        let patterns = feed.stop_times.patterns();
+        let mut values = HashSet::new();
+        let mut buffer = Vec::new();
+        for run in patterns.first_runs() {
+            values.extend(patterns.read(run, &mut buffer).rows.iter().map(value));
+        }
+        Some(values.into_iter().map(opt_id).collect())
+    };
     match (table, column) {
         ("agency", "agency_id") => all(agency, |r| opt_id(r.agency_id)),
         ("agency", "agency_name") => all(agency, |r| r.agency_name.to_string()),
@@ -295,21 +304,20 @@ fn string_column_values(feed: &GtfsFeed, table: &str, column: &str) -> Option<Ha
         ("trips", "block_id") => all(trips, |r| opt_id(r.block_id)),
         ("trips", "shape_id") => all(trips, |r| opt_id(r.shape_id)),
 
-        ("stop_times", "trip_id") => all(stop_times, |r| id(r.trip_id)),
-        ("stop_times", "stop_id") => all(stop_times, |r| id(r.stop_id)),
-        ("stop_times", "location_group_id") => all(stop_times, |r| opt_id(r.location_group_id)),
-        ("stop_times", "location_id") => all(stop_times, |r| opt_id(r.location_id)),
-        ("stop_times", "stop_headsign") => all(stop_times, |r| text(&r.stop_headsign)),
-        ("stop_times", "pickup_booking_rule_id") => {
-            all(stop_times, |r| opt_id(r.pickup_booking_rule_id))
-        }
-        ("stop_times", "drop_off_booking_rule_id") => {
-            all(stop_times, |r| opt_id(r.drop_off_booking_rule_id))
-        }
+        ("stop_times", "trip_id") => all(feed.stop_times.patterns().runs(), |r| id(r.trip_id)),
+        ("stop_times", "stop_id") => stop_times(|r| Some(r.stop_id)),
+        ("stop_times", "location_group_id") => stop_times(|r| r.location_group_id),
+        ("stop_times", "location_id") => stop_times(|r| r.location_id),
+        ("stop_times", "stop_headsign") => stop_times(|r| r.stop_headsign),
+        ("stop_times", "pickup_booking_rule_id") => stop_times(|r| r.pickup_booking_rule_id),
+        ("stop_times", "drop_off_booking_rule_id") => stop_times(|r| r.drop_off_booking_rule_id),
 
         ("calendar", "service_id") => opt(&feed.calendar, |r| id(r.service_id)),
         ("calendar_dates", "service_id") => opt(&feed.calendar_dates, |r| id(r.service_id)),
-        ("shapes", "shape_id") => opt(&feed.shapes, |r| id(r.shape_id)),
+        ("shapes", "shape_id") => {
+            let runs = feed.shapes.as_ref()?.packed().runs();
+            Some(runs.map(|run| id(run.shape_id())).collect())
+        }
         ("frequencies", "trip_id") => opt(&feed.frequencies, |r| id(r.trip_id)),
 
         ("transfers", "from_stop_id") => opt(&feed.transfers, |r| opt_id(r.from_stop_id)),
@@ -617,13 +625,16 @@ enum TableSpec {
 ///
 /// Each referenced table is indexed at most once (first lookup builds the
 /// set, later lookups are O(1)); tables never referenced by translations.txt
-/// are never indexed, so feeds without translations pay nothing.
+/// are never indexed, so feeds without translations pay nothing. Of
+/// stop_times.txt only the trips that are asked for are read.
 struct ExistenceIndex<'a> {
     feed: &'a GtfsFeed,
     /// table name -> set of trimmed record ids
     one_key: HashMap<&'static str, HashSet<String>>,
-    /// table name -> record id -> set of numeric sub-ids (stop_times, shapes)
+    /// table name -> record id -> set of numeric sub-ids (shapes)
     two_key_u32: HashMap<&'static str, HashMap<String, HashSet<u32>>>,
+    /// pattern of a trip -> its stop_sequences, ascending
+    stop_sequences: HashMap<u32, Vec<u32>>,
     calendar_dates: Option<HashMap<String, HashSet<GtfsDate>>>,
     frequencies: Option<HashMap<String, HashSet<GtfsTime>>>,
     transfers: Option<HashSet<(String, String)>>,
@@ -635,6 +646,7 @@ impl<'a> ExistenceIndex<'a> {
             feed,
             one_key: HashMap::new(),
             two_key_u32: HashMap::new(),
+            stop_sequences: HashMap::new(),
             calendar_dates: None,
             frequencies: None,
             transfers: None,
@@ -824,27 +836,34 @@ impl<'a> ExistenceIndex<'a> {
             let feed = self.feed;
             let mut map: HashMap<String, HashSet<u32>> = HashMap::new();
             match table {
-                "stop_times" => {
-                    for stop_time in &feed.stop_times.rows {
-                        map.entry(self.resolved(stop_time.trip_id))
-                            .or_default()
-                            .insert(stop_time.stop_sequence);
-                    }
-                }
                 "shapes" => {
                     if let Some(shapes) = feed.shapes.as_ref() {
-                        for shape in &shapes.rows {
-                            map.entry(self.resolved(shape.shape_id))
+                        for run in shapes.packed().runs() {
+                            map.entry(self.resolved(run.shape_id()))
                                 .or_default()
-                                .insert(shape.shape_pt_sequence);
+                                .extend((0..run.len()).map(|at| run.sequence(at)));
                         }
                     }
                 }
-                _ => {}
+                _ => unreachable!("only shapes.txt is looked up here"),
             }
             self.two_key_u32.insert(table, map);
         }
         &self.two_key_u32[table]
+    }
+
+    fn stop_sequences(&mut self, trip_id: &str) -> &[u32] {
+        let patterns = self.feed.stop_times.patterns();
+        // An id that is not in the pool is in no table.
+        let trip_id = self.feed.pool.lookup(trip_id);
+        let Some(trip) = trip_id.and_then(|trip_id| patterns.trip(trip_id)) else {
+            return &[];
+        };
+        self.stop_sequences.entry(trip.pattern).or_insert_with(|| {
+            let mut buffer = Vec::new();
+            let rows = patterns.read(trip, &mut buffer).rows;
+            rows.iter().map(|row| row.stop_sequence).collect()
+        })
     }
 
     fn calendar_dates(&mut self) -> &HashMap<String, HashSet<GtfsDate>> {
@@ -913,9 +932,11 @@ fn table_spec(table_name: &str, feed: &GtfsFeed) -> Option<TableSpec> {
         "agency" => Some(TableSpec::One {
             exists: agency_exists,
         }),
-        "stops" => Some(TableSpec::One {
-            exists: stop_exists,
-        }),
+        "stops" if feed.table_status(crate::feed::STOPS_FILE) != TableStatus::MissingFile => {
+            Some(TableSpec::One {
+                exists: stop_exists,
+            })
+        }
         "routes" => Some(TableSpec::One {
             exists: route_exists,
         }),
@@ -1019,9 +1040,9 @@ fn stop_time_exists(index: &mut ExistenceIndex, record_id: &str, record_sub_id: 
         return false;
     };
     index
-        .two_key_u32("stop_times")
-        .get(record_id)
-        .is_some_and(|sequences| sequences.contains(&sequence))
+        .stop_sequences(record_id)
+        .binary_search(&sequence)
+        .is_ok()
 }
 
 fn calendar_exists(index: &mut ExistenceIndex, record_id: &str) -> bool {
@@ -1108,7 +1129,7 @@ fn route_network_exists(index: &mut ExistenceIndex, record_id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::CsvTable;
-    use gtfs_guru_model::{Stop, Translation};
+    use gtfs_guru_model::{Stop, StopTime, Translation};
 
     fn feed_with_stops_and_translations(
         rows: Vec<(&str, &str, Option<&str>, Option<&str>)>,
@@ -1122,7 +1143,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         let translations: Vec<Translation> = rows
             .into_iter()
             .map(|(table, field, record_id, field_value)| Translation {
@@ -1238,12 +1260,17 @@ mod tests {
     }
 
     #[test]
-    fn runs_without_stops_file() {
-        let mut feed = feed_with_stops_and_translations(vec![("unknown", "stop_name", None, None)]);
+    fn absent_stops_table_is_unknown_even_on_a_flex_feed() {
+        let mut feed =
+            feed_with_stops_and_translations(vec![("stops", "stop_name", Some("S1"), None)]);
+        feed.stops = Default::default();
+        feed.locations = Some(Default::default());
         feed.table_statuses
             .insert(crate::feed::STOPS_FILE, crate::TableStatus::MissingFile);
 
-        assert_eq!(run(&feed).len(), 1);
+        let notices = run(&feed);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].code, CODE_TRANSLATION_UNKNOWN_TABLE_NAME);
     }
 
     #[test]
@@ -1253,6 +1280,96 @@ mod tests {
             .insert(crate::feed::STOPS_FILE, crate::TableStatus::ParseError);
 
         assert!(run(&feed).is_empty());
+    }
+
+    /// T2 has the same rows as T1. Those of T3 are backwards, with a row
+    /// between them that has no trip_id.
+    fn add_stop_times(feed: &mut GtfsFeed) {
+        let stop_time = |(trip_id, stop_sequence, headsign)| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            stop_id: feed.pool.intern("S1"),
+            stop_sequence,
+            stop_headsign: Some(feed.pool.intern(headsign)),
+            ..Default::default()
+        };
+        let rows = [
+            ("T1", 1, "East"),
+            ("T1", 5, "West"),
+            ("T2", 1, "East"),
+            ("T2", 5, "West"),
+            ("T3", 7, "North"),
+            ("", 9, "South"),
+            ("T3", 2, ""),
+        ];
+        feed.stop_times = CsvTable {
+            rows: rows.map(stop_time).to_vec(),
+            ..Default::default()
+        }
+        .into();
+    }
+
+    #[test]
+    fn finds_stop_times_by_trip_and_stop_sequence() {
+        let known = [
+            ("T1", "5"),
+            ("T2", "1"),
+            ("T2", "05"),
+            ("T3", "2"),
+            ("T3", "7"),
+        ];
+        let unknown = [
+            ("T1", "2"),
+            ("T3", "9"),
+            ("S1", "1"),
+            ("T4", "1"),
+            ("T1", "x"),
+        ];
+        let records = [known, unknown].concat();
+        let row = |&(record_id, _)| ("stop_times", "stop_headsign", Some(record_id), None);
+        let mut feed = feed_with_stops_and_translations(records.iter().map(row).collect());
+        let translations = &mut feed.translations.as_mut().unwrap().rows;
+        for (translation, (_, record_sub_id)) in translations.iter_mut().zip(&records) {
+            translation.record_sub_id = Some(feed.pool.intern(record_sub_id));
+        }
+        add_stop_times(&mut feed);
+
+        let notices = run(&feed);
+        let missing: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_TRANSLATION_FOREIGN_KEY_VIOLATION);
+                ["recordId", "recordSubId"].map(|field| notice.context[field].as_str().unwrap())
+            })
+            .collect();
+        assert_eq!(missing, unknown.map(<[&str; 2]>::from));
+    }
+
+    #[test]
+    fn compares_field_values_with_all_stop_times() {
+        let rows = [
+            ("stop_headsign", "West"),
+            ("stop_headsign", "South"),
+            ("stop_headsign", "Up"),
+            ("trip_id", "T2"),
+            ("trip_id", "T3"),
+            ("trip_id", "S1"),
+            ("stop_id", "S1"),
+            ("stop_id", "T1"),
+            ("location_id", "S1"),
+        ];
+        let row = |(field, value)| ("stop_times", field, None, Some(value));
+        let mut feed = feed_with_stops_and_translations(rows.map(row).to_vec());
+        add_stop_times(&mut feed);
+
+        let notices = run(&feed);
+        let unknown: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_TRANSLATION_UNKNOWN_FIELD_VALUE);
+                notice.context["csvRowNumber"].as_u64().unwrap()
+            })
+            .collect();
+        assert_eq!(unknown, [4, 7, 9, 10]);
     }
 
     #[test]
@@ -1293,7 +1410,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         feed.translations = Some(CsvTable {
             headers: vec![
                 "table_name".into(),
@@ -1329,7 +1447,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         feed.translations = Some(CsvTable {
             headers: vec![
                 "table_name".into(),

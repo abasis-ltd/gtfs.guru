@@ -19,7 +19,7 @@ impl Validator for LocationsGeoJsonPresenceValidator {
 
         let has_location_id_header = feed
             .stop_times
-            .headers
+            .headers()
             .iter()
             .any(|header| header.eq_ignore_ascii_case("location_id"));
         if !has_location_id_header {
@@ -28,9 +28,8 @@ impl Validator for LocationsGeoJsonPresenceValidator {
 
         let has_location_id_value = feed
             .stop_times
-            .rows
-            .iter()
-            .any(|stop_time| stop_time.location_id.map(|id| id.0 != 0).unwrap_or(false));
+            .patterns()
+            .any_row(|stop_time| stop_time.location_id.map(|id| id.0 != 0).unwrap_or(false));
 
         if has_location_id_value {
             notices.push_missing_file(LOCATIONS_GEOJSON_FILE);
@@ -57,7 +56,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = None;
 
         let mut notices = NoticeContainer::new();
@@ -83,7 +83,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = Some(LocationsGeoJson::default());
 
         let mut notices = NoticeContainer::new();
@@ -104,7 +105,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = None;
 
         let mut notices = NoticeContainer::new();

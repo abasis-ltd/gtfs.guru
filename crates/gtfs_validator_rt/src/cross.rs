@@ -7,8 +7,8 @@ use gtfs_guru_core::feed::{
 };
 use gtfs_guru_core::{GtfsFeed, NoticeContainer};
 use gtfs_guru_model::{
-    Calendar, DirectionId, ExceptionType, GtfsDate, LocationType, Route, ServiceAvailability, Stop,
-    StopTime, StringId, Trip,
+    Calendar, DirectionId, ExceptionType, GtfsDate, GtfsTime, LocationType, Route,
+    ServiceAvailability, Stop, StopTime, StringId, Trip,
 };
 use gtfs_guru_report::RealtimeDetourSummary;
 
@@ -109,21 +109,23 @@ impl<'a> Schedule<'a> {
         self.id(id).and_then(|id| self.stops.get(&id).copied())
     }
 
-    fn stop_indices(&self, trip: StringId) -> &[usize] {
-        self.feed
-            .stop_times_by_trip
-            .get(&trip)
-            .map_or(&[], Vec::as_slice)
+    /// The stop time, without its trip_id.
+    fn stop_at_sequence(&self, trip: StringId, sequence: u32) -> Option<StopTime> {
+        let patterns = self.feed.stop_times.patterns();
+        let mut rows = Vec::new();
+        let trip = patterns.read(patterns.trip(trip)?, &mut rows);
+        let index = trip
+            .rows
+            .binary_search_by_key(&sequence, |stop| stop.stop_sequence)
+            .ok()?;
+        Some(trip.rows[index].clone())
     }
 
-    fn stop_at_sequence(&self, trip: StringId, sequence: u32) -> Option<&'a StopTime> {
-        let stops = self.stop_indices(trip);
-        let index = stops
-            .binary_search_by_key(&sequence, |&index| {
-                self.feed.stop_times.rows[index].stop_sequence
-            })
-            .ok()?;
-        self.feed.stop_times.rows.get(stops[index])
+    /// The time the trip starts at by its first stop.
+    fn scheduled_start(&self, trip: StringId) -> Option<GtfsTime> {
+        let patterns = self.feed.stop_times.patterns();
+        let first = patterns.row(patterns.trip(trip)?, 0);
+        first.arrival_time.or(first.departure_time)
     }
 
     fn service_active(&self, service: StringId, date: GtfsDate) -> Option<bool> {
@@ -236,11 +238,7 @@ impl<'a> Schedule<'a> {
             } else if !self.feed.table_has_errors(FREQUENCIES_FILE)
                 && !self.feed.table_has_errors(STOP_TIMES_FILE)
             {
-                let scheduled = self
-                    .stop_indices(trip.trip_id)
-                    .first()
-                    .and_then(|&index| self.feed.stop_times.rows.get(index))
-                    .and_then(|stop| stop.arrival_time.or(stop.departure_time));
+                let scheduled = self.scheduled_start(trip.trip_id);
                 let realtime = descriptor.start_time.as_deref().and_then(parse_time);
                 if scheduled
                     .zip(realtime)
@@ -458,4 +456,47 @@ pub(crate) fn check(
         }
     }
     vehicle_geometry.map_or_else(Vec::new, VehicleGeometry::into_detour_summaries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gtfs_guru_core::{trip_patterns::StopTimes, CsvTable};
+
+    #[test]
+    fn stops_are_looked_up_in_the_packed_table() {
+        let stop = |trip_id, stop_sequence, minutes: Option<i32>| StopTime {
+            trip_id: StringId(trip_id),
+            stop_id: StringId(10 + stop_sequence),
+            stop_sequence,
+            departure_time: minutes.map(|minutes| GtfsTime::from_seconds(60 * minutes)),
+            ..Default::default()
+        };
+        let feed = GtfsFeed {
+            stop_times: StopTimes::pack(CsvTable {
+                rows: vec![
+                    stop(1, 4, Some(70)),
+                    stop(1, 2, Some(60)),
+                    stop(2, 2, Some(90)),
+                    stop(2, 4, Some(100)),
+                    stop(3, 1, None),
+                    stop(3, 3, Some(50)),
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let schedule = Schedule::new(&feed);
+
+        let minutes = |trip| Some(schedule.scheduled_start(StringId(trip))?.total_seconds() / 60);
+        assert_eq!([1, 2, 3, 4].map(minutes), [Some(60), Some(90), None, None]);
+        let stop_id = |trip, at| Some(schedule.stop_at_sequence(StringId(trip), at)?.stop_id.0);
+        assert_eq!(
+            [2, 3, 4].map(|at| stop_id(1, at)),
+            [Some(12), None, Some(14)]
+        );
+        assert_eq!([1, 3].map(|at| stop_id(3, at)), [Some(11), Some(13)]);
+        assert_eq!(stop_id(4, 1), None);
+        assert!(!feed.stop_times.is_written_out());
+    }
 }

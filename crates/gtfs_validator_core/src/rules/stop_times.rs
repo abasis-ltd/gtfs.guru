@@ -1,5 +1,3 @@
-use rustc_hash::FxHashSet;
-
 use crate::feed::{STOP_TIMES_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -19,22 +17,13 @@ impl Validator for TripUsageValidator {
             return;
         }
 
-        let stop_time_trips: FxHashSet<gtfs_guru_model::StringId> = feed
-            .stop_times
-            .rows
-            .chunk_by(|a, b| a.trip_id == b.trip_id)
-            .map(|run| run[0].trip_id)
-            .filter(|id| id.0 != 0)
-            .collect();
-        let mut reported: FxHashSet<gtfs_guru_model::StringId> = FxHashSet::default();
-
+        let patterns = feed.stop_times.patterns();
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             let row_number = feed.trips.row_number(index);
             let trip_id = trip.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            if reported.insert(trip_id) && !stop_time_trips.contains(&trip_id) {
+            // A trip_id is reported once, at its first row. A blank one has none.
+            let is_first = feed.trips.position(trip_id) == Some(index);
+            if is_first && patterns.trip(trip_id).is_none() {
                 let trip_id_value = feed.pool.resolve(trip_id);
                 let mut notice = ValidationNotice::new(
                     CODE_UNUSED_TRIP,
@@ -67,12 +56,14 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![],
             row_numbers: vec![],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsageValidator.validate(&feed, &mut notices);
@@ -96,7 +87,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![StopTime {
@@ -104,7 +96,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsageValidator.validate(&feed, &mut notices);
@@ -119,6 +112,7 @@ mod tests {
         feed.trips = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![
+                Trip::default(),
                 Trip {
                     trip_id: feed.pool.intern("T1"),
                     ..Default::default()
@@ -128,17 +122,21 @@ mod tests {
                     ..Default::default()
                 },
             ],
-            row_numbers: vec![2, 3],
-        };
+            row_numbers: vec![2, 3, 4],
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
-            rows: vec![],
-            row_numbers: vec![],
-        };
+            rows: vec![StopTime::default()],
+            row_numbers: vec![2],
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsageValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.context["csvRowNumber"], 3);
     }
 }

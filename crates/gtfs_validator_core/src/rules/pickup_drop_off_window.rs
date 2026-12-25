@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_FORBIDDEN_ARRIVAL_OR_DEPARTURE_TIME: &str = "forbidden_arrival_or_departure_time";
@@ -13,46 +14,48 @@ impl Validator for PickupDropOffWindowValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if !has_pickup_drop_off_window_headers(&feed.stop_times.headers) {
+        if !has_pickup_drop_off_window_headers(feed.stop_times.headers()) {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            let start = stop_time.start_pickup_drop_off_window;
-            let end = stop_time.end_pickup_drop_off_window;
-            if start.is_none() && end.is_none() {
-                continue;
-            }
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let row_number = trip.row_number(index);
+                let start = stop_time.start_pickup_drop_off_window;
+                let end = stop_time.end_pickup_drop_off_window;
+                if start.is_none() && end.is_none() {
+                    continue;
+                }
 
-            let has_arrival = stop_time.arrival_time.is_some();
-            let has_departure = stop_time.departure_time.is_some();
-            if has_arrival || has_departure {
-                notices.push(forbidden_arrival_or_departure_notice(
-                    row_number,
-                    stop_time.arrival_time,
-                    stop_time.departure_time,
-                    start,
-                    end,
-                ));
-            }
+                let has_arrival = stop_time.arrival_time.is_some();
+                let has_departure = stop_time.departure_time.is_some();
+                if has_arrival || has_departure {
+                    notices.push(forbidden_arrival_or_departure_notice(
+                        row_number,
+                        stop_time.arrival_time,
+                        stop_time.departure_time,
+                        start,
+                        end,
+                    ));
+                }
 
-            if start.is_none() || end.is_none() {
-                notices.push(missing_pickup_or_drop_off_window_notice(
-                    row_number, start, end,
-                ));
-                continue;
-            }
+                if start.is_none() || end.is_none() {
+                    notices.push(missing_pickup_or_drop_off_window_notice(
+                        row_number, start, end,
+                    ));
+                    continue;
+                }
 
-            let (start, end) = (start.expect("start"), end.expect("end"));
-            if start.total_seconds() >= end.total_seconds() {
-                notices.push(invalid_pickup_drop_off_window_notice(
-                    row_number,
-                    Some(start),
-                    Some(end),
-                ));
+                let (start, end) = (start.expect("start"), end.expect("end"));
+                if start.total_seconds() >= end.total_seconds() {
+                    notices.push(invalid_pickup_drop_off_window_notice(
+                        row_number,
+                        Some(start),
+                        Some(end),
+                    ));
+                }
             }
-        }
+        });
     }
 }
 
@@ -162,7 +165,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffWindowValidator.validate(&feed, &mut notices);
@@ -189,7 +193,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffWindowValidator.validate(&feed, &mut notices);
@@ -217,7 +222,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffWindowValidator.validate(&feed, &mut notices);
@@ -245,11 +251,48 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffWindowValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn equal_trips_have_their_own_times_and_rows() {
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str, hour| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            arrival_time: Some(GtfsTime::from_seconds(hour * 3600)),
+            start_pickup_drop_off_window: Some(GtfsTime::from_seconds(12 * 3600)),
+            end_pickup_drop_off_window: Some(GtfsTime::from_seconds(13 * 3600)),
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            headers: vec!["start_pickup_drop_off_window".into()],
+            rows: vec![row("T1", 8), row("", 9), row("T2", 10)],
+            row_numbers: vec![2, 3, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        PickupDropOffWindowValidator.validate(&feed, &mut notices);
+
+        let found: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                let text = |field: &str| notice.context[field].to_string();
+                (text("csvRowNumber"), text("arrivalTime"))
+            })
+            .collect();
+        let expected = [("2", "08"), ("3", "09"), ("5", "10")]
+            .map(|(row, hour)| (row.to_string(), format!("\"{hour}:00:00\"")));
+        assert_eq!(found, expected);
+        assert!(notices.iter().all(|notice| {
+            notice.context["startPickupDropOffWindow"] == "12:00:00"
+                && notice.code == CODE_FORBIDDEN_ARRIVAL_OR_DEPARTURE_TIME
+        }));
     }
 }

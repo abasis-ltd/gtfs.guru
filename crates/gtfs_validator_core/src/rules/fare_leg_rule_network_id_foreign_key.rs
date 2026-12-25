@@ -88,7 +88,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.fare_leg_rules = Some(CsvTable {
             headers: vec!["network_id".into()],
             rows: vec![FareLegRule {

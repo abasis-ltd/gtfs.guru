@@ -17,6 +17,10 @@ const CODE_IRRELEVANT_MAX_SLOPE_SET_FOR_PATHWAY_MODE: &str =
 pub struct PathwayModeFieldsValidator;
 
 impl Validator for PathwayModeFieldsValidator {
+    fn source_file(&self) -> Option<&'static str> {
+        Some(crate::feed::PATHWAYS_FILE)
+    }
+
     fn name(&self) -> &'static str {
         "pathway_mode_fields"
     }

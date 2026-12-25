@@ -2,8 +2,8 @@
   "feed_id": "mdb-3234",
   "dataset_id": "mdb-3234-202606301640",
   "counts": {
-    "errors": 13,
-    "warnings": 359,
+    "errors": 12,
+    "warnings": 347,
     "infos": 90
   },
   "features": [
@@ -31,13 +31,9 @@
       "severity": "WARNING",
       "total": 1
     },
-    "missing_pickup_drop_off_booking_rule_id": {
-      "severity": "WARNING",
-      "total": 12
-    },
     "missing_prior_notice_duration_min": {
       "severity": "ERROR",
-      "total": 12
+      "total": 11
     },
     "missing_recommended_file": {
       "severity": "WARNING",
@@ -69,15 +65,15 @@
     }
   },
   "perf": {
-    "wall_seconds": 0.018,
-    "peak_rss_mb": 17.1,
+    "wall_seconds": 0.012,
+    "peak_rss_mb": 18.8,
     "threads": 1,
     "note": "Recorded on one machine; thresholds in gate.json are deliberately loose because CI hardware varies."
   },
   "last_change": {
-    "reason": "Canonical gtfs-validator v9.0.1 parity (#61): new v9 notices (stops_too_close, stations_too_close, stop_too_close_to_non_parent_station, child_stop_far_from_parent_station, duplicate_trips, too_many_consecutive_stop_times_with_same_time, trip_headsign missing_recommended_field), unused_station raised to WARNING, circular trips skipped in trip_headsign_matches_intermediate_stop. Every changed code matches the 9.0.1 jar on the same feed.",
-    "git_sha": "4d44a962c006bb536cb8705dac1b28e6c1bd4e77",
-    "validator_version": "1.0.2",
+    "reason": "Match Java 9.0.1 by skipping booking checks on erroneous tables and rows (#110)",
+    "git_sha": "706adca4918c9c69d959bfa0a2e4becac866acb5",
+    "validator_version": "1.3.0",
     "host_platform": "darwin"
   }
 }

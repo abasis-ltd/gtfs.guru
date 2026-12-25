@@ -7,6 +7,116 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- npm package: callers that do not need the HTML report can leave it out with
+  `includeHtml: false`.
+
+### Changed
+
+- Default CLI JSON follows MobilityData 9.0.1. Use `--thorough` for
+  `service_never_active` and extra map fields in samples. HTML retains the
+  full map data. Rust callers constructing a `GtfsFeed` directly should set
+  `file_order` to the input table names or use an empty vector.
+- Match the Java expiration boundaries, required and recommended fields,
+  booking and frequency checks, Unicode headsign comparisons, shape line
+  numbers and CSV errors. Merge diagnostics in source order before sampling.
+  Spherical projections retain their 3D coordinates through distance and
+  ordering checks to match the Java reference near shared vertices.
+
+- The CLI shares one ZIP directory across loaders. Large trips and shapes
+  are packed as their CSV blocks arrive. Repeated trips share stop sequences
+  and relative times. Validation no longer needs a row index per trip.
+- Rust library users can access trips through `feed.stop_times.patterns()`.
+  Use `trips()` for stop sequence order or `runs()` for file order. These
+  replace `stop_times_by_trip`, `trip_order` and the index helper methods.
+  Stops, routes and trips use `KeyedTable`. Stop times and shapes use
+  `PackedTable`. Convert a `CsvTable` with `.into()`. Accessing the
+  `rows` field unpacks the table. Use `len()` and `headers()` to avoid it.
+- Trips with the same stops, relative times and speed limit now share a
+  travel speed check. Each affected trip still counts in the report.
+- Large CSV files with stray carriage returns or repeated row errors now
+  respect the report's sample limit while loading. Totals still include
+  every reported problem.
+- Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
+  are now `Option<StringId>`, interned in the feed's string pool like the ids.
+  Read them with `feed.pool.resolve(id)`.
+- The browser validator keeps a single copy of the uploaded ZIP, limits
+  speculative table allocations, and skips HTML generation when requested.
+  Its threaded build uses SIMD. Both browser packages limit function inlining
+  to reduce compilation work during the first validation.
+- The command line downloads for Linux and macOS, which the GitHub Action uses
+  too, validate feeds faster: they are now optimized with a profile of the tool
+  at work on twelve real feeds. Reports stay the same. The Windows download and
+  `cargo install` are built as before.
+- Service ranges in `calendar.txt` are kept as ranges instead of lists of days.
+  The time and memory a calendar takes depend on its number of rows, not on how
+  long its ranges are. Reports do not change.
+- Large zone polygons in `locations.geojson` are checked for crossing edges with
+  an index, so feeds with detailed zones load faster. Reports do not change.
+
+### Fixed
+
+- `fast_travel_between_consecutive_stops` compares the two stops around a stop
+  without times. Such pairs were skipped, so too fast a trip between them went
+  unnoticed. This notice and `fast_travel_between_far_stops` now agree with
+  the canonical validator on totals, distances and rows.
+- The fast travel notices are listed in the order of the canonical validator,
+  so a report that is cut at 1,000 notices shows the same ones.
+- `single_shape_point` and `overlapping_frequency` come in the order of the
+  canonical validator. Before, the order changed with every run, and so did the
+  choice of samples in a report that is cut at 1,000 notices.
+- A table that starts with a byte order mark is read as it is without one.
+  Before, a line of spaces above the header went unreported, a quoted first
+  column name lost the spaces after a comma, and a doubled mark made the
+  first column unknown.
+- When an archive holds a file twice, the first copy is validated, as in the
+  canonical validator. Before, tables below 32 MB were read from the last.
+- Tables of 32 MB and more get the same report as smaller ones in two rare
+  cases: with `--thorough`, the byte positions in messages about rows that
+  cannot be parsed when the table is not valid UTF-8; and which rows before an
+  unescaped quote or an overlong last line are still reported.
+- A validation that reaches the processing timeout of the web server also stops
+  while it reads a table or checks a zone.
+- `invalid_geometry` is also reported if an inner ring of a zone polygon crosses
+  itself, or if a ring does not end where it starts or has too few points, as in
+  the canonical validator.
+- `stop_too_far_from_shape` gives the distance to the nearest point of the
+  shape, as the canonical validator does. Before, the nearest part of the shape
+  was chosen by degrees, so the distance was often too large, by up to 30% in
+  the feeds compared, and the matched point was the wrong one.
+- Stops beside a shape that crosses longitude 180, or beside a very long
+  straight piece of a shape, are no longer reported as too far from it.
+- A coordinate written as `NaN` in `stops.txt` or `shapes.txt` no longer stops
+  the check of stops against shapes with `runtime_exception_in_validator_error`.
+- `timeframe_overlap` reports every overlap between neighbouring rows of a
+  timeframe group, where it used to stop at the first one. A blank time counts
+  as midnight, and the notices have the order of the canonical validator.
+- `inconsistent_route_type_for_block_id` and
+  `inconsistent_route_type_for_in_seat_transfer` no longer leave out routes
+  with an extended type. As in the canonical validator, all extended types
+  count as one type, `UNRECOGNIZED`, which differs from every basic one. Both
+  notices name the types, such as `BUS, FERRY`, instead of giving numbers, and
+  blocks come in the canonical order.
+- `duplicate_geography_id` compares the ids of `location_groups.txt`, where
+  location groups are defined, with those of stops and locations. It used to
+  read `location_group_stops.txt`, which only refers to them. The notices come
+  in the canonical order.
+- `foreign_key_violation` covers missing `levels.txt` and references to an
+  absent `stops.txt` from tables such as transfers and pathways. Checks of
+  `location_group_stops.txt` references are available with `--thorough`.
+- A row of `fare_rules.txt` that names an unknown fare or route gets one
+  error per invalid field. Unreadable network tables no longer trigger
+  spurious network errors in `fare_leg_join_rules.txt`.
+- Reports group foreign-key samples in Java validator order. Fare rules and
+  stop times take samples by column so the first 1,000 examples for a field
+  stay in file order even when many rows contain several broken references.
+- The block reader reports the same byte offsets as the in-memory reader on
+  CSV files with two leading UTF-8 byte order marks.
+- `csv_parsing_failed` is no longer added for a broken row in a file whose
+  header has an error, such as a missing required column. The canonical
+  validator reports the header and does not read the rows.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

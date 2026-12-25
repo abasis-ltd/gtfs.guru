@@ -8,6 +8,7 @@ Utility scripts for building, testing, and deploying the GTFS Validator.
 |--------|-------------|
 | `bootstrap.sh` | Creates the full project structure from scratch. Useful for onboarding new developers. |
 | `build-installers.sh` | Builds platform-specific installers (DMG, MSI, DEB) using Tauri. |
+| `build-pgo.sh` | Builds the CLI for one target with profile-guided optimization, as the release does for Linux and macOS. See [docs/agents/benchmarks.md](../docs/agents/benchmarks.md#profile-guided-builds). |
 | `build-wasm.sh` | Builds ignored crate-local WASM packages and refreshes the canonical browser assets embedded from `website/`. |
 | `deploy-to-hetzner.sh` | Deploys the validator to a Hetzner server via SSH + Docker Compose. |
 | `generate_all_icons.sh` | Regenerates the desktop app icon set (macOS, Windows, Linux, iOS, Android) from `website/favicon.svg` and `crates/gtfs_validator_gui/icon-src/`. |
@@ -71,6 +72,17 @@ committed. See `docs/real-world-parity.md`.
 | `golden_manifest.example.tsv` | Example TSV manifest format for golden tests. |
 | `expected_layout.example.txt` | Example expected output directory structure. |
 
+## Differential Fuzzing
+
+Compares the reports of two builds of the validator on random feeds, damaged
+archives or given feeds, so that a change of the engine cannot change a report
+unnoticed. See `docs/differential-fuzzing.md`.
+
+| Script | Description |
+|--------|-------------|
+| `differential_fuzz.py` | Makes the feeds, runs both builds, reports which notice codes differ and keeps the feeds that show it. |
+| `differential_fuzz_test.py` | Offline tests with small scripts in place of the two builds. |
+
 ## Upstream Spec Watch
 
 Tracks the GTFS specification (`google/transit`) and the canonical validator
@@ -100,6 +112,10 @@ python3 scripts/benchmark_compare.py benchmark-feeds/nl.zip --iterations 3
 
 # Run the committed canonical-v8 golden suite
 scripts/ci_golden.sh
+
+# Compare the reports of two builds on random feeds
+python3 scripts/differential_fuzz.py feeds --seconds 120 \
+  --base target/gtfs-guru-base --new target/release/gtfs-guru
 
 # Check the GTFS spec and the canonical validator for drift
 cargo build --release -p gtfs-guru

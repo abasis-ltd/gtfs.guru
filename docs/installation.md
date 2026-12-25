@@ -128,4 +128,6 @@ Binaries land in `target/release/`:
 - `gtfs-guru-web` — web API server
 - `gtfs-guru-mcp` — MCP server
 
-To build only the CLI: `cargo build --release -p gtfs-guru`.
+To build only the CLI: `cargo build --release -p gtfs-guru`. The Linux and macOS
+downloads come from `scripts/build-pgo.sh` instead, which takes longer and makes
+a faster binary.

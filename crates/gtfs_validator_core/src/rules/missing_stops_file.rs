@@ -12,10 +12,7 @@ impl Validator for MissingStopsFileValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         // A stops.txt that failed to parse (an empty file included) has its
         // own notice; the canonical validator is skipped then.
-        if matches!(
-            feed.table_status(STOPS_FILE),
-            TableStatus::MissingFile | TableStatus::ParseError
-        ) {
+        if feed.table_status(STOPS_FILE) == TableStatus::ParseError {
             return;
         }
         if !feed.stops.headers.is_empty() || !feed.stops.rows.is_empty() {
@@ -37,7 +34,7 @@ mod tests {
     #[test]
     fn detects_missing_stops_file_when_no_locations() {
         let feed = GtfsFeed {
-            stops: CsvTable::default(),
+            stops: CsvTable::default().into(),
             locations: None,
             ..Default::default()
         };
@@ -59,7 +56,8 @@ mod tests {
                 headers: vec!["stop_id".into()],
                 rows: vec![gtfs_guru_model::Stop::default()],
                 row_numbers: vec![2],
-            },
+            }
+            .into(),
             locations: None,
             ..Default::default()
         };
@@ -73,7 +71,7 @@ mod tests {
     #[test]
     fn passes_when_locations_present() {
         let feed = GtfsFeed {
-            stops: CsvTable::default(),
+            stops: CsvTable::default().into(),
             locations: Some(crate::geojson::LocationsGeoJson::default()),
             ..Default::default()
         };

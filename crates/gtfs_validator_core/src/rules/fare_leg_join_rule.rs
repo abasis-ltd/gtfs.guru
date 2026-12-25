@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::feed::FARE_LEG_JOIN_RULES_FILE;
+use crate::feed::{FARE_LEG_JOIN_RULES_FILE, NETWORKS_FILE, ROUTES_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_FOREIGN_KEY_VIOLATION: &str = "foreign_key_violation";
@@ -19,6 +19,11 @@ impl Validator for FareLegJoinRuleValidator {
             return;
         };
 
+        // A failed parent table cannot establish whether a network exists.
+        // The paired stop fields can still be checked independently.
+        let check_networks = !feed.table_has_errors(FARE_LEG_JOIN_RULES_FILE)
+            && !feed.table_has_errors(NETWORKS_FILE)
+            && !feed.table_has_errors(ROUTES_FILE);
         let mut network_ids: HashSet<gtfs_guru_model::StringId> = feed
             .routes
             .rows
@@ -37,7 +42,7 @@ impl Validator for FareLegJoinRuleValidator {
         for (index, rule) in fare_leg_join_rules.rows.iter().enumerate() {
             let row_number = fare_leg_join_rules.row_number(index);
             let from_network_id = rule.from_network_id;
-            if from_network_id.0 != 0 && !network_ids.contains(&from_network_id) {
+            if check_networks && from_network_id.0 != 0 && !network_ids.contains(&from_network_id) {
                 let id_value = feed.pool.resolve(from_network_id);
                 notices.push(missing_ref_notice(
                     "from_network_id",
@@ -47,7 +52,7 @@ impl Validator for FareLegJoinRuleValidator {
             }
 
             let to_network_id = rule.to_network_id;
-            if to_network_id.0 != 0 && !network_ids.contains(&to_network_id) {
+            if check_networks && to_network_id.0 != 0 && !network_ids.contains(&to_network_id) {
                 let id_value = feed.pool.resolve(to_network_id);
                 notices.push(missing_ref_notice(
                     "to_network_id",
@@ -120,7 +125,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.fare_leg_join_rules = Some(CsvTable {
             headers: vec!["from_network_id".into()],
             rows: vec![FareLegJoinRule {
@@ -137,6 +143,34 @@ mod tests {
         assert_eq!(
             notices.iter().next().unwrap().code,
             CODE_FOREIGN_KEY_VIOLATION
+        );
+    }
+
+    #[test]
+    fn failed_network_table_skips_only_the_network_check() {
+        let mut feed = GtfsFeed::default();
+        feed.table_statuses
+            .insert(NETWORKS_FILE, crate::TableStatus::ParseError);
+        feed.fare_leg_join_rules = Some(CsvTable {
+            headers: vec![
+                "from_network_id".into(),
+                "to_network_id".into(),
+                "from_stop_id".into(),
+            ],
+            rows: vec![FareLegJoinRule {
+                from_network_id: feed.pool.intern("N1"),
+                to_network_id: feed.pool.intern("N2"),
+                from_stop_id: Some(feed.pool.intern("S1")),
+                ..Default::default()
+            }],
+            row_numbers: vec![2],
+        });
+        let mut notices = NoticeContainer::new();
+        FareLegJoinRuleValidator.validate(&feed, &mut notices);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            notices.iter().next().unwrap().code,
+            CODE_MISSING_REQUIRED_FIELD
         );
     }
 

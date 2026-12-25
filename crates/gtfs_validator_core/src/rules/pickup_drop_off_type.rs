@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::PickupDropOffType;
 
@@ -13,39 +14,41 @@ impl Validator for PickupDropOffTypeValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if !has_pickup_drop_off_window_headers(&feed.stop_times.headers) {
+        if !has_pickup_drop_off_window_headers(feed.stop_times.headers()) {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            let has_window = stop_time.start_pickup_drop_off_window.is_some()
-                || stop_time.end_pickup_drop_off_window.is_some();
-            if !has_window {
-                continue;
-            }
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let row_number = trip.row_number(index);
+                let has_window = stop_time.start_pickup_drop_off_window.is_some()
+                    || stop_time.end_pickup_drop_off_window.is_some();
+                if !has_window {
+                    continue;
+                }
 
-            let pickup_type = normalized_pickup_drop_off_type(stop_time.pickup_type);
-            if matches!(
-                pickup_type,
-                PickupDropOffType::Regular | PickupDropOffType::MustCoordinateWithDriver
-            ) {
-                notices.push(forbidden_pickup_type_notice(
-                    row_number,
-                    stop_time.start_pickup_drop_off_window,
-                    stop_time.end_pickup_drop_off_window,
-                ));
-            }
+                let pickup_type = normalized_pickup_drop_off_type(stop_time.pickup_type);
+                if matches!(
+                    pickup_type,
+                    PickupDropOffType::Regular | PickupDropOffType::MustCoordinateWithDriver
+                ) {
+                    notices.push(forbidden_pickup_type_notice(
+                        row_number,
+                        stop_time.start_pickup_drop_off_window,
+                        stop_time.end_pickup_drop_off_window,
+                    ));
+                }
 
-            let drop_off_type = normalized_pickup_drop_off_type(stop_time.drop_off_type);
-            if matches!(drop_off_type, PickupDropOffType::Regular) {
-                notices.push(forbidden_drop_off_type_notice(
-                    row_number,
-                    stop_time.start_pickup_drop_off_window,
-                    stop_time.end_pickup_drop_off_window,
-                ));
+                let drop_off_type = normalized_pickup_drop_off_type(stop_time.drop_off_type);
+                if matches!(drop_off_type, PickupDropOffType::Regular) {
+                    notices.push(forbidden_drop_off_type_notice(
+                        row_number,
+                        stop_time.start_pickup_drop_off_window,
+                        stop_time.end_pickup_drop_off_window,
+                    ));
+                }
             }
-        }
+        });
     }
 }
 
@@ -132,7 +135,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffTypeValidator.validate(&feed, &mut notices);
@@ -158,7 +162,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffTypeValidator.validate(&feed, &mut notices);
@@ -188,7 +193,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         PickupDropOffTypeValidator.validate(&feed, &mut notices);

@@ -902,7 +902,9 @@ pub struct StopTime {
     pub location_group_id: Option<StringId>,
     pub location_id: Option<StringId>,
     pub stop_sequence: u32,
-    pub stop_headsign: Option<CompactString>,
+    /// Interned like the ids: a feed repeats a few headsigns over millions
+    /// of rows, and a `CompactString` would take 24 bytes in each.
+    pub stop_headsign: Option<StringId>,
     pub pickup_type: Option<PickupDropOffType>,
     pub drop_off_type: Option<PickupDropOffType>,
     pub pickup_booking_rule_id: Option<StringId>,
@@ -914,7 +916,8 @@ pub struct StopTime {
     pub timepoint: Option<Timepoint>,
     pub start_pickup_drop_off_window: Option<GtfsTime>,
     pub end_pickup_drop_off_window: Option<GtfsTime>,
-    pub stop_direction_name: Option<CompactString>,
+    /// Interned, as `stop_headsign` is.
+    pub stop_direction_name: Option<StringId>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1324,6 +1327,14 @@ mod tests {
             "GtfsTime { total_seconds: 90 }"
         );
         assert_eq!(std::mem::size_of::<Option<GtfsTime>>(), 4);
+    }
+
+    /// Large feeds hold tens of millions of these rows, so a byte here is
+    /// tens of megabytes of peak memory.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn stop_time_rows_stay_small() {
+        assert_eq!(std::mem::size_of::<StopTime>(), 104);
     }
 
     #[test]

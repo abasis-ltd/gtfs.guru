@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::StringId;
 use gtfs_guru_model::{Bidirectional, LocationType};
@@ -19,27 +20,13 @@ impl Validator for PathwayReachableLocationValidator {
             return;
         };
 
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        let mut stop_rows: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        let mut children_by_parent: HashMap<
-            gtfs_guru_model::StringId,
-            Vec<&gtfs_guru_model::Stop>,
-        > = HashMap::new();
-        for (index, stop) in feed.stops.rows.iter().enumerate() {
-            let row_number = feed.stops.row_number(index);
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-            stop_rows.insert(stop_id, row_number);
-            if let Some(parent_id) = stop.parent_station {
-                if parent_id.0 != 0 {
-                    children_by_parent.entry(parent_id).or_default().push(stop);
-                }
-            }
-        }
+        let parents: IdSet = feed
+            .stops
+            .rows
+            .iter()
+            .filter(|stop| stop.stop_id.0 != 0)
+            .filter_map(|stop| stop.parent_station)
+            .collect();
 
         let mut by_from: HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Pathway>> =
             HashMap::new();
@@ -60,7 +47,7 @@ impl Validator for PathwayReachableLocationValidator {
         pathway_endpoints.extend(by_from.keys().copied());
         pathway_endpoints.extend(by_to.keys().copied());
 
-        let stations_with_pathways = find_stations_with_pathways(&pathway_endpoints, &stops_by_id);
+        let stations_with_pathways = find_stations_with_pathways(&pathway_endpoints, feed);
         if stations_with_pathways.is_empty() {
             return;
         }
@@ -76,11 +63,10 @@ impl Validator for PathwayReachableLocationValidator {
 
         for location in &feed.stops.rows {
             let stop_id = location.stop_id;
-            if stop_id.0 == 0 {
+            let Some(last_index) = feed.stops.last_position(stop_id) else {
                 continue;
-            }
-
-            let Some(station) = including_station(stop_id, &stops_by_id) else {
+            };
+            let Some(station) = including_station(stop_id, feed) else {
                 continue;
             };
             let station_id = station.stop_id;
@@ -91,8 +77,8 @@ impl Validator for PathwayReachableLocationValidator {
             let location_type = location
                 .location_type
                 .unwrap_or(LocationType::StopOrPlatform);
-            let is_platform_without_boarding_areas = location_type == LocationType::StopOrPlatform
-                && children_by_parent.get(&stop_id).is_none();
+            let is_platform_without_boarding_areas =
+                location_type == LocationType::StopOrPlatform && !parents.contains(stop_id);
             let should_check = location_type == LocationType::GenericNode
                 || location_type == LocationType::BoardingArea
                 || is_platform_without_boarding_areas;
@@ -112,7 +98,7 @@ impl Validator for PathwayReachableLocationValidator {
                     NoticeSeverity::Error,
                     "location is not reachable from entrances or to exits",
                 );
-                let row_number = stop_rows.get(&stop_id).copied().unwrap_or(2);
+                let row_number = feed.stops.row_number(last_index);
                 notice.insert_context_field("csvRowNumber", row_number);
                 notice.insert_context_field("hasEntrance", has_entrance);
                 notice.insert_context_field("hasExit", has_exit);
@@ -142,13 +128,13 @@ enum SearchDirection {
     ToExits,
 }
 
-fn including_station<'a>(
+fn including_station(
     stop_id: gtfs_guru_model::StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &'a gtfs_guru_model::Stop>,
-) -> Option<&'a gtfs_guru_model::Stop> {
+    feed: &GtfsFeed,
+) -> Option<&gtfs_guru_model::Stop> {
     let mut current = stop_id;
     for _ in 0..3 {
-        let stop = *stops_by_id.get(&current)?;
+        let stop = &feed.stops.rows[feed.stops.last_position(current)?];
         if stop.location_type == Some(LocationType::Station) {
             return Some(stop);
         }
@@ -162,11 +148,11 @@ fn including_station<'a>(
 
 fn find_stations_with_pathways(
     pathway_endpoints: &HashSet<gtfs_guru_model::StringId>,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
+    feed: &GtfsFeed,
 ) -> HashSet<gtfs_guru_model::StringId> {
     let mut stations_with_pathways = HashSet::new();
     for stop_id in pathway_endpoints {
-        if let Some(station) = including_station(*stop_id, stops_by_id) {
+        if let Some(station) = including_station(*stop_id, feed) {
             let station_id = station.stop_id;
             if station_id.0 != 0 {
                 stations_with_pathways.insert(station_id);
@@ -294,7 +280,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4, 5],
-        };
+        }
+        .into();
         let hop = |from: &str, to: &str, feed: &mut GtfsFeed| Pathway {
             pathway_id: feed.pool.intern(&format!("{from}-{to}")),
             from_stop_id: feed.pool.intern(from),
@@ -363,7 +350,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         // Pathway from E1 to P1, but no way back or to an exit
         feed.pathways = Some(CsvTable {
             headers: vec![
@@ -427,7 +415,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         // Bidirectional pathway between E1 and P1
         feed.pathways = Some(CsvTable {
             headers: vec![
@@ -450,5 +439,40 @@ mod tests {
         PathwayReachableLocationValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn a_repeated_stop_id_is_reported_with_its_last_row() {
+        let mut feed = GtfsFeed::default();
+        let station = Some(LocationType::Station);
+        let rows = [("ST1", station), ("P1", None), ("P1", None), ("P2", None)];
+        let rows = rows.map(|(id, location_type)| Stop {
+            stop_id: feed.pool.intern(id),
+            location_type,
+            parent_station: Some(feed.pool.intern("ST1")),
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }
+        .into();
+        feed.pathways = Some(CsvTable {
+            rows: vec![Pathway {
+                from_stop_id: feed.pool.intern("P1"),
+                to_stop_id: feed.pool.intern("P2"),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        PathwayReachableLocationValidator.validate(&feed, &mut notices);
+
+        let rows: Vec<_> = notices
+            .iter()
+            .map(|notice| notice.context["csvRowNumber"].as_u64().unwrap())
+            .collect();
+        assert_eq!(rows, [4, 4, 5]);
     }
 }

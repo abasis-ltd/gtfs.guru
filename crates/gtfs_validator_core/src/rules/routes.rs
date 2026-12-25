@@ -24,7 +24,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RoutesValidator.validate(&feed, &mut notices);
@@ -48,7 +49,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RoutesValidator.validate(&feed, &mut notices);
@@ -77,7 +79,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RoutesValidator.validate(&feed, &mut notices);
@@ -106,7 +109,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RoutesValidator.validate(&feed, &mut notices);
@@ -135,7 +139,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RoutesValidator.validate(&feed, &mut notices);

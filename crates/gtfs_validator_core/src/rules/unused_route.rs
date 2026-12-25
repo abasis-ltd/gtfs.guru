@@ -1,6 +1,5 @@
-use std::collections::HashSet;
-
 use crate::feed::ROUTES_FILE;
+use crate::id_set::IdSet;
 use crate::validation_context::thorough_mode_enabled;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -20,13 +19,7 @@ impl Validator for UnusedRouteValidator {
             return;
         }
 
-        let mut used_route_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
-        for trip in &feed.trips.rows {
-            let route_id = trip.route_id;
-            if route_id.0 != 0 {
-                used_route_ids.insert(route_id);
-            }
-        }
+        let used_route_ids: IdSet = feed.trips.rows.iter().map(|trip| trip.route_id).collect();
 
         for (index, route) in feed.routes.rows.iter().enumerate() {
             let route_id = route.route_id;
@@ -34,7 +27,7 @@ impl Validator for UnusedRouteValidator {
                 continue;
             }
 
-            if !used_route_ids.contains(&route_id) {
+            if !used_route_ids.contains(route_id) {
                 let route_id_value = feed.pool.resolve(route_id);
                 let mut notice = ValidationNotice::new(
                     CODE_UNUSED_ROUTE,
@@ -89,7 +82,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -98,7 +92,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedRouteValidator.validate(&feed, &mut notices);
@@ -131,7 +126,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -140,7 +136,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedRouteValidator.validate(&feed, &mut notices);

@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
-use gtfs_guru_core::{GtfsFeed, NoticeContainer, ValidationOutcome};
+use gtfs_guru_core::{
+    shape_lines::Shapes, GtfsFeed, NoticeContainer, NoticeGeometry, ValidationOutcome,
+};
 use gtfs_guru_model::{
     Calendar, CalendarDate, DirectionId, ExceptionType, Frequency, GtfsDate, GtfsTime,
     LocationType, Route, ServiceAvailability, Shape, Stop, StopTime, Trip,
@@ -156,7 +158,6 @@ fn schedule() -> GtfsFeed {
             ..Default::default()
         },
     ]);
-    feed.rebuild_stop_times_index();
     feed.calendar
         .get_or_insert_with(Default::default)
         .rows
@@ -695,6 +696,41 @@ fn vehicle_shape_distances_and_detour_scope_follow_the_observation_time() {
         .iter()
         .any(|notice| notice.code == "rt_vehicle_off_trip_shape"));
     assert!(outside.realtime.detours.is_empty());
+}
+
+#[test]
+fn vehicle_positions_are_checked_against_packed_shapes() {
+    let mut fixture = message();
+    let mut feed = schedule();
+    place_vehicle(&mut fixture, &mut feed, 47.603, -122.3);
+    let shape_id = feed.trips.rows[0].shape_id.unwrap();
+    let mut table = std::mem::take(&mut **feed.shapes.as_mut().unwrap());
+    // Behind an invalid point is another part, farther from the vehicle.
+    for (shape_pt_sequence, shape_pt_lat) in [(3, f64::NAN), (4, 48.0), (5, 48.1)] {
+        table.rows.push(Shape {
+            shape_id,
+            shape_pt_lat,
+            shape_pt_lon: -122.3,
+            shape_pt_sequence,
+            shape_dist_traveled: None,
+        });
+    }
+    // As the loader leaves it.
+    feed.shapes = Some(Shapes::pack(table));
+
+    let outcome = run(fixture, with_schedule(feed));
+    let notice = outcome
+        .notices
+        .iter()
+        .find(|notice| notice.code == "rt_vehicle_off_trip_shape")
+        .unwrap();
+    let Some(NoticeGeometry::PointAndLine { line, .. }) = &notice.geometry else {
+        panic!("expected the vehicle position and the trip line");
+    };
+    let longitudes: Vec<_> = line.iter().map(|point| point.longitude).collect();
+    assert_eq!(longitudes, [-122.4, -122.2]);
+    let shapes = outcome.schedule.unwrap().shapes.unwrap();
+    assert!(!shapes.is_written_out());
 }
 
 #[test]

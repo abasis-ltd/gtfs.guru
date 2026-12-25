@@ -1129,9 +1129,9 @@ fn spawn_job_processing_admitted(
 ///
 /// The timeout covers the wait for a permit and the work itself. When it
 /// fires, the job's cancellation token is set; the validation stops at its next
-/// check (between validators, or within a few hundred iterations of the long
-/// rule loops), and only then are the permit and the job released, so the
-/// semaphore never admits more validations than it allows. A timed-out job
+/// check (between tables and between validators, or within a few thousand steps
+/// of their long loops), and only then are the permit and the job released, so
+/// the semaphore never admits more validations than it allows. A timed-out job
 /// ends as `Error` with a message saying so.
 async fn run_job_with_timeout<F>(state: &AppState, job_id: &str, work: F)
 where
