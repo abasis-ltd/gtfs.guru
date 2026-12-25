@@ -88,6 +88,9 @@ deserialization remains sequential on WASM: browser benchmarks showed severe
 contention for larger feeds, while validator execution still uses Rayon. ZIP
 members are streamed directly into the sequential CSV reader, so the full
 uncompressed `stop_times.txt` or `shapes.txt` is not buffered in WASM memory.
+The reader estimates the rows of a table from the size in the ZIP directory and
+reserves them in a few large steps. A vector that doubles would leave its old
+blocks behind, and WASM memory never shrinks.
 
 WASM retains at most 1,000 sample notices for each `(code, severity)` pair while
 keeping exact totals. JSON samples expose `totalNotices`, and HTML/summary counts
