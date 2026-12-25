@@ -17,6 +17,7 @@
 //! Row numbers, notices, their order, and the positions quoted in parse errors
 //! are the ones a single sequential reader produces.
 
+use std::borrow::Cow;
 use std::io::{self, Read};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 
@@ -151,10 +152,21 @@ fn count_plain_records(text: &[u8]) -> u64 {
     records
 }
 
+/// The bytes with invalid UTF-8 replaced, or `None` if there is none. A block
+/// is decoded before the csv crate counts its bytes, so that the positions in
+/// messages are those of a table decoded in one piece. No character reaches
+/// into the next block, as a block ends with a line feed.
+fn replace_invalid_utf8(bytes: &[u8]) -> Option<Vec<u8>> {
+    match String::from_utf8_lossy(bytes) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(text) => Some(text.into_bytes()),
+    }
+}
+
 struct Block {
     /// The bytes as read, kept only when `text` differs from them.
     raw: Option<Vec<u8>>,
-    /// The normalised bytes the csv crate gets.
+    /// The normalised and decoded bytes the csv crate gets.
     text: Vec<u8>,
     raw_len: u64,
     last: bool,
@@ -179,16 +191,21 @@ impl Block {
             raw.drain(..BOM.len());
         }
 
-        let (raw, text, normalizer) = if needs_normalization(&raw) {
+        let mut changed = None;
+        let mut normalizer = None;
+        if needs_normalization(&raw) {
             let mut text = Vec::with_capacity(raw.len());
-            let mut normalizer = Normalizer::new();
+            let normalizer = normalizer.insert(Normalizer::new());
             normalizer.push(&raw, &mut text);
             if last {
                 normalizer.finish(&mut text);
             }
-            (Some(raw), text, Some(normalizer))
-        } else {
-            (None, raw, None)
+            changed = Some(text);
+        }
+        let decoded = replace_invalid_utf8(changed.as_deref().unwrap_or(&raw));
+        let (raw, text) = match decoded.or(changed) {
+            Some(text) => (Some(raw), text),
+            None => (None, raw),
         };
 
         let mut counter = RecordCounter::new(at_file_start);
@@ -238,12 +255,14 @@ impl Block {
             normalizer
         });
         self.scanner.push(raw);
-        let start = self.text.len();
-        normalizer.push(raw, &mut self.text);
+        let mut text = Vec::with_capacity(raw.len());
+        normalizer.push(raw, &mut text);
         if last {
-            normalizer.finish(&mut self.text);
+            normalizer.finish(&mut text);
         }
-        self.counter.push(&self.text[start..]);
+        let text = replace_invalid_utf8(&text).unwrap_or(text);
+        self.counter.push(&text);
+        self.text.extend_from_slice(&text);
         self.raw = None;
         self.raw_len += raw.len() as u64;
         self.last = last;
@@ -666,7 +685,7 @@ fn consume<T: DeserializeOwned + Send>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::csv_univocity::NormalizingReader;
+    use crate::input::read_table_in_memory;
     use serde::Deserialize;
 
     const FILE: &str = "stop_times.txt";
@@ -706,66 +725,17 @@ mod tests {
         describe(&table, &notices)
     }
 
-    /// The table a single csv reader over the whole file gives.
-    fn read_sequentially(data: &[u8]) -> String {
+    /// What the reader for small tables gives.
+    fn read_in_memory(data: &[u8]) -> String {
         let mut notices = NoticeContainer::new();
-        let mut table = CsvTable::default();
-        let body = data.strip_prefix(BOM).unwrap_or(data);
-        if body.is_empty() {
-            notices.push_empty_table(FILE);
-            return describe(&table, &notices);
-        }
-        let mut reader = csv::ReaderBuilder::new()
-            .has_headers(true)
-            .flexible(true)
-            .trim(csv::Trim::None)
-            .from_reader(NormalizingReader::new(body));
-        let fields = reader.byte_headers().expect("headers").clone();
-        let header = Header::new(FILE, &fields, &mut notices);
-        let scan = crate::csv_scan::scan(data);
-        let mut errors = Vec::new();
-        for record in reader.into_byte_records() {
-            let record = record.expect("slice read");
-            let row_number = record.position().expect("position").record() + 1;
-            let (_, row, row_notices) = deserialize_validate_record::<Row, _>(
-                record,
-                row_number,
-                &header.record,
-                FILE,
-                &|record: &csv::StringRecord, row| {
-                    if header.has_errors {
-                        Vec::new()
-                    } else {
-                        header.validator.validate_row(record, row)
-                    }
-                },
-                &mut csv::StringRecord::new(),
-            );
-            for notice in row_notices {
-                if scan.keeps(&notice) {
-                    notices.push(notice);
-                }
-            }
-            match row {
-                Ok(row) => {
-                    table.rows.push(row);
-                    table.row_numbers.push(row_number);
-                }
-                Err(err) => errors.push(err),
-            }
-        }
-        table.headers = header.names;
-        if !scan.parse_failed() {
-            for error in &errors {
-                notices.push_csv_error(error);
-            }
-        }
-        scan.apply(FILE, &mut table, &mut notices);
+        let table: CsvTable<Row> =
+            read_table_in_memory(FILE, data, &mut notices, &StringPool::new(), |_, _| true)
+                .expect("readable input");
         describe(&table, &notices)
     }
 
     fn assert_same(data: &[u8], block_sizes: impl IntoIterator<Item = usize>) {
-        let expected = read_sequentially(data);
+        let expected = read_in_memory(data);
         for block_bytes in block_sizes {
             let actual = read_in_blocks(data, block_bytes);
             let difference = actual
@@ -794,7 +764,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_a_sequential_read_wherever_the_cuts_fall() {
+    fn matches_the_in_memory_reader_wherever_the_cuts_fall() {
         let cases: &[&str] = &[
             "",
             "\u{feff}",
@@ -821,10 +791,13 @@ mod tests {
         for case in cases {
             assert_same(case.as_bytes(), 1..=case.len() + 1);
         }
+        // Replacing invalid UTF-8 moves the errors in the rows behind it.
+        let invalid = b"trip_id,stop_sequence\nT\xff,1\nT\xe2\x82 ,2\nT3,boom\n";
+        assert_same(invalid, 1..=invalid.len() + 1);
     }
 
     #[test]
-    fn matches_a_sequential_read_on_generated_input() {
+    fn matches_the_in_memory_reader_on_generated_input() {
         const PIECES: &[&[u8]] = &[
             b"T1",
             b"7",
