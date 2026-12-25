@@ -59,3 +59,6 @@ normal one on any feed.
 
 - Parallel execution is behind the `parallel` feature; WASM builds disable it.
 - Validators log `[PERF]` lines when a single rule takes unusually long.
+- Rules that need the days of a service use `service_days.rs`, which keeps them as ranges. Do not step through the days of a range that comes from the feed.
+- Loops over all rows of a table go through `validation_context::until_cancelled`, and the rule returns if `is_cancelled()` afterwards.
+- `ring.rs` picks the edges of a zone polygon that could cross. Its answer has to stay the one of `any_pair_crosses` for every ring, including what rounding does to edges that touch or lie on one line.

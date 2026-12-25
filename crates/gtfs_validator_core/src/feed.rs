@@ -28,6 +28,7 @@ use crate::input::GtfsBytesReader;
 use crate::progress::ProgressHandler;
 use crate::shape_lines::Shapes;
 use crate::trip_patterns::StopTimes;
+use crate::validation_context::until_cancelled;
 use crate::{
     CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, KeyedTable, NoticeContainer,
     NoticeSeverity, TableStatus,
@@ -649,6 +650,9 @@ impl GtfsFeed {
                 let (res, notices, status) = loader.load(STOP_TIMES_FILE);
                 let (res, index) = match res {
                     Ok(Some(table)) => {
+                        let _cancellation = crate::validation_context::set_cancellation_token(
+                            loader.cancellation.clone(),
+                        );
                         let idx = Self::build_stop_times_index(&table, &loader.pool);
                         (Ok(Some(table)), idx)
                     }
@@ -805,20 +809,41 @@ impl GtfsFeed {
                                                         let _g5 = crate::validation_context::set_notice_group_limit(
                                                             loader.notice_group_limit,
                                                         );
-                                                        let (locations, n4) = match reader
-                                                            .read_optional_json::<GeoJsonFeatureCollection>(
+                                                        let _g6 = crate::validation_context::set_cancellation_token(
+                                                            loader.cancellation.clone(),
+                                                        );
+                                                        // As in `load`, a cancelled run reads nothing more.
+                                                        let collection = if crate::is_cancelled() {
+                                                            Ok(None)
+                                                        } else {
+                                                            reader.read_optional_json::<GeoJsonFeatureCollection>(
                                                                 LOCATIONS_GEOJSON_FILE,
-                                                            ) {
-                                                            Ok(data) => (Ok(data.map(|d| LocationsGeoJson::new(d, &loader.pool))), NoticeContainer::new()),
-                                                            Err(GtfsInputError::Json { file, source })
-                                                                if file == LOCATIONS_GEOJSON_FILE =>
+                                                            )
+                                                        };
+                                                        let (locations, n4) = match collection {
+                                                            Ok(data) => (
+                                                                Ok(data.map(|d| {
+                                                                    LocationsGeoJson::new(
+                                                                        d,
+                                                                        &loader.pool,
+                                                                    )
+                                                                })),
+                                                                NoticeContainer::new(),
+                                                            ),
+                                                            Err(GtfsInputError::Json {
+                                                                file,
+                                                                source,
+                                                            }) if file
+                                                                == LOCATIONS_GEOJSON_FILE =>
                                                             {
                                                                 let n = NoticeContainer::new();
                                                                 (Ok(Some(LocationsGeoJson::malformed_json(
                                                                     source.to_string(),
                                                                 ))), n)
                                                             }
-                                                            Err(err) => (Err(err), NoticeContainer::new()),
+                                                            Err(err) => {
+                                                                (Err(err), NoticeContainer::new())
+                                                            }
                                                         };
                                                         if let Some(p) = loader.progress {
                                                             p.on_finish_file_load(
@@ -1153,7 +1178,7 @@ impl GtfsFeed {
         // The rows of a trip nearly always sit together, so one lookup and one
         // exact allocation per run of rows is enough.
         let mut start = 0;
-        for run in rows.chunk_by(|a, b| a.trip_id == b.trip_id) {
+        for run in until_cancelled(rows.chunk_by(|a, b| a.trip_id == b.trip_id)) {
             let range = start..start + run.len();
             start = range.end;
             let trip_id = run[0].trip_id;

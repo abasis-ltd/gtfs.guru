@@ -41,6 +41,19 @@ and this project follows [Semantic Versioning](https://semver.org/).
   cases: with `--thorough`, the byte positions in messages about rows that
   cannot be parsed when the table is not valid UTF-8; and which rows before an
   unescaped quote or an overlong last line are still reported.
+- Service ranges in `calendar.txt` are kept as ranges instead of lists of days.
+  The time and memory a calendar takes depend on its number of rows, not on how
+  long its ranges are. Reports do not change.
+- Large zone polygons in `locations.geojson` are checked for crossing edges with
+  an index, so feeds with detailed zones load faster. Reports do not change.
+- A validation that reaches the processing timeout of the web server also stops
+  while it reads a table or checks a zone.
+
+### Fixed
+
+- `invalid_geometry` is also reported if an inner ring of a zone polygon crosses
+  itself, or if a ring does not end where it starts or has too few points, as in
+  the canonical validator.
 
 ## [1.3.0] - 2026-12-22
 
