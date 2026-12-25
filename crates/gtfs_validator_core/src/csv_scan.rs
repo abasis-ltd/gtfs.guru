@@ -488,7 +488,18 @@ impl CsvByteScanner {
 
     fn end_header_field(&mut self) {
         if self.in_header && (self.line_has_content || !self.headers.is_empty()) {
-            let value = String::from_utf8_lossy(&self.field);
+            // The input reader strips one BOM before normalization. The csv
+            // reader then skips a second one at byte zero. Keep the header
+            // check in reaches_failure consistent with that reader, or an
+            // unreadable table can be mistaken for a valid empty table.
+            let field = if self.headers.is_empty() && self.state == QuoteState::Unquoted {
+                self.field
+                    .strip_prefix(b"\xEF\xBB\xBF")
+                    .unwrap_or(&self.field)
+            } else {
+                &self.field
+            };
+            let value = String::from_utf8_lossy(field);
             self.headers
                 .push(value.trim_matches(|c: char| c <= ' ').to_string());
         }
@@ -1016,6 +1027,8 @@ mod tests {
             }
             let good_header = format!("level_id,level_index\n{broken}");
             assert_eq!(codes(&good_header), [NOTICE_CODE_CSV_PARSE_ERROR]);
+            let double_bom = format!("\u{feff}\u{feff}{good_header}");
+            assert_eq!(codes(&double_bom), [NOTICE_CODE_CSV_PARSE_ERROR]);
             // Here the header itself cannot be read.
             assert_eq!(codes(broken), [NOTICE_CODE_CSV_PARSE_ERROR]);
         }
