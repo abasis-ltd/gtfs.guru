@@ -19,6 +19,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   the reports list. The totals stay exact and the reports are the same. The map
   shows at most that many places per code. A feed with 860,000 notices takes a
   third of the memory.
+- Web server: the files of the site are sent as they are embedded in the
+  program, without a copy for each request.
 
 ### Fixed
 

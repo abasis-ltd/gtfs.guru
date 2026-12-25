@@ -642,7 +642,7 @@ fn serve_static_path(path: &str) -> Response {
         }
         _ => mime.to_string(),
     };
-    let mut response = Response::new(Body::from(file.contents().to_owned()));
+    let mut response = Response::new(Body::from(file.contents()));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_str(&content_type)
@@ -2698,6 +2698,18 @@ mod tests {
         let page = String::from_utf8_lossy(&body);
         assert!(page.contains("noindex"));
         assert!(page.contains("href=\"/notices/\""));
+    }
+
+    #[tokio::test]
+    async fn static_files_are_sent_from_the_binary() {
+        // The browser builds are megabytes, so a request does not get a copy.
+        let path = "pkg/gtfs_guru_wasm_bg.wasm";
+        let body = axum::body::to_bytes(serve_static_path(path).into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let embedded = WEBSITE_DIR.get_file(path).unwrap().contents();
+        assert_eq!(body.len(), embedded.len());
+        assert_eq!(body.as_ptr(), embedded.as_ptr());
     }
 
     #[test]
