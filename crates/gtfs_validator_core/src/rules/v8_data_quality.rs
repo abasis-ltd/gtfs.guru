@@ -1,10 +1,12 @@
+use std::collections::HashMap;
+
 use rustc_hash::FxHashMap;
 
 use super::by_pattern::push_for_trips;
 use super::in_order::check_in_order;
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::ServiceAvailability;
+use gtfs_guru_model::{ServiceAvailability, StringId};
 
 #[derive(Debug, Default)]
 pub struct ServiceHasNoActiveDayOfTheWeekValidator;
@@ -100,41 +102,56 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let stops: FxHashMap<_, _> = feed
-            .stops
-            .rows
-            .iter()
-            .map(|stop| (stop.stop_id, stop))
-            .collect();
+        // Names that only differ in ASCII case have the same number.
+        let mut numbers = HashMap::new();
+        let mut names = FxHashMap::default();
+        for stop in &feed.stops.rows {
+            let next = numbers.len() as u32;
+            let number = stop
+                .stop_name
+                .as_ref()
+                .map(|name| *numbers.entry(name.to_ascii_lowercase()).or_insert(next));
+            // The last row wins for a duplicated stop_id, blank or not.
+            names.insert(stop.stop_id, number);
+        }
+        let name_of = |stop_id: StringId| names.get(&stop_id).copied().flatten();
+
+        // A bit for each name before the last stop, though many names share
+        // one. Few trips have that of their headsign, and only those are read.
+        let bit = |name: u32| 1_u64 << (name % 64);
+        let patterns = feed.stop_times.patterns();
+        let earlier_names = patterns.map(|trip| match trip.rows {
+            [first, .., last] if first.stop_id != last.stop_id => {
+                let earlier = &trip.rows[..trip.rows.len() - 1];
+                let names = earlier.iter().filter_map(|row| name_of(row.stop_id));
+                names.fold(0, |bits, name| bits | bit(name))
+            }
+            // Circular trips are skipped (canonical v9 TripHeadsignValidator).
+            _ => 0,
+        });
         check_in_order(&feed.trips.rows, notices, |trip_index, trip, notices| {
             let Some(headsign) = trip
                 .trip_headsign
-                .as_deref()
+                .as_ref()
                 .filter(|value| !value.is_empty())
             else {
                 return;
             };
-            let Some(stop_time_indices) = feed.stop_times_by_trip.get(&trip.trip_id) else {
+            let Some(&name) = numbers.get(&headsign.to_ascii_lowercase()) else {
                 return;
             };
-            if stop_time_indices.len() < 2 {
+            let Some(run) = patterns.trip(trip.trip_id) else {
+                return;
+            };
+            if earlier_names[run.pattern as usize] & bit(name) == 0 {
                 return;
             }
-            let first = &feed.stop_times.rows[stop_time_indices[0]];
-            let last = &feed.stop_times.rows[*stop_time_indices.last().unwrap()];
-            // Circular trips are skipped (canonical v9 TripHeadsignValidator).
-            if first.stop_id == last.stop_id {
+            let mut buffer = Vec::new();
+            let Some((last, earlier)) = patterns.read(run, &mut buffer).rows.split_last() else {
                 return;
-            }
-            for &stop_time_index in &stop_time_indices[..stop_time_indices.len() - 1] {
-                let stop_time = &feed.stop_times.rows[stop_time_index];
-                let Some(stop_name) = stops
-                    .get(&stop_time.stop_id)
-                    .and_then(|stop| stop.stop_name.as_deref())
-                else {
-                    continue;
-                };
-                if !stop_name.eq_ignore_ascii_case(headsign) {
+            };
+            for stop_time in earlier {
+                if name_of(stop_time.stop_id) != Some(name) {
                     continue;
                 }
                 let mut notice = ValidationNotice::new(
@@ -144,7 +161,7 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
                 );
                 notice.insert_context_field("csvRowNumber", feed.trips.row_number(trip_index));
                 notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
-                notice.insert_context_field("tripHeadsign", headsign);
+                notice.insert_context_field("tripHeadsign", headsign.as_str());
                 notice
                     .insert_context_field("stopId1", feed.pool.resolve(stop_time.stop_id).as_str());
                 notice.insert_context_field("stopSequence", stop_time.stop_sequence);
@@ -336,6 +353,125 @@ mod tests {
         assert_eq!(unsorted(&rows, TableStatus::ParseError), []);
     }
 
+    /// Row number in trips.txt, stopId1, stopSequence and stopId2 of the
+    /// notices for trips that all have the same stop times.
+    fn matches(
+        stops: &[(&str, Option<&str>)],
+        stop_times: &[(&str, u32)],
+        headsigns: &[&str],
+    ) -> Vec<(u64, String, u64, String)> {
+        let mut feed = GtfsFeed::default();
+        let stop = |&(stop_id, name): &(&str, Option<&str>)| Stop {
+            stop_id: feed.pool.intern(stop_id),
+            stop_name: name.map(Into::into),
+            ..Default::default()
+        };
+        feed.stops = CsvTable {
+            rows: stops.iter().map(stop).collect(),
+            ..Default::default()
+        }
+        .into();
+        let trip = |(index, &headsign): (usize, &&str)| Trip {
+            trip_id: feed.pool.intern(&format!("T{index}")),
+            trip_headsign: Some(headsign.into()),
+            ..Default::default()
+        };
+        feed.trips = CsvTable {
+            rows: headsigns.iter().enumerate().map(trip).collect(),
+            ..Default::default()
+        }
+        .into();
+        let mut rows = Vec::new();
+        for trip in &feed.trips.rows {
+            rows.extend(stop_times.iter().map(|&(stop_id, stop_sequence)| StopTime {
+                trip_id: trip.trip_id,
+                stop_id: feed.pool.intern(stop_id),
+                stop_sequence,
+                ..Default::default()
+            }));
+        }
+        feed.stop_times = CsvTable {
+            rows,
+            ..Default::default()
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TripHeadsignMatchesIntermediateStopValidator.validate(&feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| {
+                let text = |field| notice.context[field].as_str().unwrap().to_string();
+                let number = |field| notice.context[field].as_u64().unwrap();
+                (
+                    number("csvRowNumber"),
+                    text("stopId1"),
+                    number("stopSequence"),
+                    text("stopId2"),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn compares_the_headsign_of_each_trip_with_earlier_stops() {
+        let stops = [
+            ("A", Some("Harbour")),
+            ("B", Some("Mus\u{e9}e")),
+            ("C", Some("HARBOUR")),
+            ("D", Some("Airport")),
+            // The last row of a repeated stop_id counts.
+            ("E", Some("Mus\u{e9}e")),
+            ("E", None),
+            ("", Some("Depot")),
+        ];
+        // The trip starts at A and ends at D.
+        let stop_times = [("D", 9), ("A", 1), ("B", 2), ("C", 3), ("E", 4), ("", 5)];
+        let headsigns = [
+            "harbour",
+            "Airport",
+            "MUS\u{e9}E",
+            "MUS\u{c9}E",
+            "",
+            "Elsewhere",
+            "depot",
+        ];
+        let found = [(2, "A", 1), (2, "C", 3), (4, "B", 2), (8, "", 5)];
+        assert_eq!(
+            matches(&stops, &stop_times, &headsigns),
+            found.map(|(row, stop_id, stop_sequence)| (
+                row,
+                stop_id.to_string(),
+                stop_sequence,
+                "D".to_string()
+            ))
+        );
+
+        // A loop has no last stop, and a single stop none before it.
+        let headsigns = ["Harbour"];
+        assert_eq!(
+            matches(&stops, &[("A", 1), ("C", 2), ("A", 3)], &headsigns),
+            []
+        );
+        assert_eq!(matches(&stops, &[("A", 1)], &headsigns), []);
+    }
+
+    #[test]
+    fn tells_many_stop_names_apart() {
+        let names: Vec<String> = (0..200).map(|n| format!("Stop {n}")).collect();
+        let stops: Vec<_> = names
+            .iter()
+            .map(|name| (name.as_str(), Some(name.as_str())))
+            .collect();
+        let headsigns: Vec<_> = names.iter().map(String::as_str).collect();
+        let stop_times = [("Stop 70", 1), ("Stop 7", 2), ("Stop 199", 3)];
+        let rows: Vec<_> = matches(&stops, &stop_times, &headsigns)
+            .into_iter()
+            .map(|(row, ..)| row)
+            .collect();
+        assert_eq!(rows, [9, 72]);
+    }
+
     #[test]
     fn finds_trips_with_distances_that_their_shape_lacks() {
         let mut feed = GtfsFeed::default();
@@ -482,8 +618,6 @@ mod tests {
             row_numbers: vec![2],
         });
 
-        feed.rebuild_stop_times_index();
-
         let mut notices = NoticeContainer::new();
         TripHeadsignMatchesIntermediateStopValidator.validate(&feed, &mut notices);
         TripWithShapeDistTraveledButNoShapeDistancesValidator.validate(&feed, &mut notices);
@@ -549,8 +683,6 @@ mod tests {
             row_numbers: (2..8).collect(),
         }
         .into();
-
-        feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
         TripHeadsignMatchesIntermediateStopValidator.validate(&feed, &mut notices);
