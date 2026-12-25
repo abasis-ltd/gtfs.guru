@@ -612,79 +612,7 @@ impl GtfsInputReader {
             source: err,
         })?;
 
-        match archive.by_name(file_name) {
-            Ok(zipped) => {
-                return read_zip_member_capped(
-                    zipped,
-                    &self.path,
-                    file_name,
-                    &self.remaining_bytes,
-                );
-            }
-            Err(zip::result::ZipError::FileNotFound) => {}
-            Err(err) => {
-                return Err(GtfsInputError::ZipFile {
-                    file: file_name.to_string(),
-                    source: err,
-                });
-            }
-        }
-
-        let target = file_name.to_ascii_lowercase();
-        let mut matched_index = None;
-        let mut matched_depth = None;
-        let mut matched_name = None;
-        for index in 0..archive.len() {
-            let (name, is_dir) = {
-                let file = archive
-                    .by_index(index)
-                    .map_err(|err| GtfsInputError::ZipFile {
-                        file: file_name.to_string(),
-                        source: err,
-                    })?;
-                (file.name().to_string(), file.is_dir())
-            };
-            if is_dir {
-                continue;
-            }
-            if name.contains('/') || name.contains('\\') {
-                continue;
-            }
-            let lower = name.to_ascii_lowercase();
-            let tail = lower
-                .rsplit(|ch| ch == '/' || ch == '\\')
-                .next()
-                .unwrap_or(lower.as_str());
-            if tail != target {
-                continue;
-            }
-            let depth = name.matches(|ch| ch == '/' || ch == '\\').count();
-            match matched_depth {
-                None => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth < current_depth => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth == current_depth => {
-                    let should_replace = matched_name
-                        .as_ref()
-                        .map(|best| lower < *best)
-                        .unwrap_or(true);
-                    if should_replace {
-                        matched_index = Some(index);
-                        matched_name = Some(lower);
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let Some(index) = matched_index else {
+        let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Err(GtfsInputError::MissingFile(file_name.to_string()));
         };
         let zipped = archive
@@ -1137,8 +1065,8 @@ impl<R: Read> Read for CappedReader<'_, R> {
 }
 
 /// Locate the best-matching root-level zip member for `file_name`, returning its
-/// index. Mirrors the matching used by [`GtfsInputReader::read_from_zip`]: an
-/// exact name match wins, otherwise a case-insensitive match (preferring the
+/// index. An exact name match wins, the first one if there are several, as in
+/// the canonical validator; otherwise a case-insensitive match (preferring the
 /// lexicographically smallest name). Nested members are ignored.
 fn locate_zip_member<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
@@ -1377,82 +1305,7 @@ impl GtfsBytesReader {
             source: err,
         })?;
 
-        // Try exact match first
-        match archive.by_name(file_name) {
-            Ok(zipped) => {
-                return read_zip_member_capped(
-                    zipped,
-                    Path::new("<memory>"),
-                    file_name,
-                    &self.remaining_bytes,
-                );
-            }
-            Err(zip::result::ZipError::FileNotFound) => {}
-            Err(err) => {
-                return Err(GtfsInputError::ZipFile {
-                    file: file_name.to_string(),
-                    source: err,
-                });
-            }
-        }
-
-        // Case-insensitive search with preference for root-level files
-        let target = file_name.to_ascii_lowercase();
-        let mut matched_index = None;
-        let mut matched_depth = None;
-        let mut matched_name = None;
-
-        for index in 0..archive.len() {
-            let (name, is_dir) = {
-                let file = archive
-                    .by_index(index)
-                    .map_err(|err| GtfsInputError::ZipFile {
-                        file: file_name.to_string(),
-                        source: err,
-                    })?;
-                (file.name().to_string(), file.is_dir())
-            };
-            if is_dir {
-                continue;
-            }
-            if name.contains('/') || name.contains('\\') {
-                continue;
-            }
-            let lower = name.to_ascii_lowercase();
-            let tail = lower
-                .rsplit(|ch| ch == '/' || ch == '\\')
-                .next()
-                .unwrap_or(lower.as_str());
-            if tail != target {
-                continue;
-            }
-            let depth = name.matches(|ch| ch == '/' || ch == '\\').count();
-            match matched_depth {
-                None => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth < current_depth => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth == current_depth => {
-                    let should_replace = matched_name
-                        .as_ref()
-                        .map(|best| lower < *best)
-                        .unwrap_or(true);
-                    if should_replace {
-                        matched_index = Some(index);
-                        matched_name = Some(lower);
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let Some(index) = matched_index else {
+        let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Err(GtfsInputError::MissingFile(file_name.to_string()));
         };
 
@@ -1995,6 +1848,28 @@ mod tests {
         assert_eq!(table.rows.len(), 1);
         assert_eq!(table.rows[0].a, 3);
         assert_eq!(table.rows[0].b, 4);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_the_first_of_two_zip_members_with_one_name() {
+        let dir = temp_path("gtfs_zip_twice");
+        fs::create_dir_all(&dir).expect("create dir");
+        let zip_path = dir.join("feed.zip");
+        let mut zip = ZipWriter::new(File::create(&zip_path).expect("create zip"));
+        for content in ["first", "second"] {
+            zip.start_file("stops.txt", FileOptions::default())
+                .expect("zip file");
+            zip.write_all(content.as_bytes()).expect("zip data");
+        }
+        zip.finish().expect("finish zip");
+
+        let reader = GtfsInput::from_path(&zip_path).expect("input").reader();
+        assert_eq!(reader.read_file("stops.txt").expect("member"), b"first");
+        let bytes = fs::read(&zip_path).expect("read zip");
+        let reader = GtfsBytesReader::from_slice(&bytes);
+        assert_eq!(reader.read_file("stops.txt").expect("member"), b"first");
 
         fs::remove_dir_all(&dir).ok();
     }

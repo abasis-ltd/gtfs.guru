@@ -21,6 +21,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   Before, a line of spaces above the header went unreported, a quoted first
   column name lost the spaces after a comma, and a doubled mark made the
   first column unknown.
+- When an archive holds a file twice, the first copy is validated, as in the
+  canonical validator. Before, tables below 32 MB were read from the last.
 
 ## [1.3.0] - 2026-12-22
 
