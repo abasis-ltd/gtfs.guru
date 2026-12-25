@@ -27,6 +27,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   count as one type, `UNRECOGNIZED`, which differs from every basic one. Both
   notices name the types, such as `BUS, FERRY`, instead of giving numbers, and
   blocks come in the canonical order.
+- `duplicate_geography_id` compares the ids of `location_groups.txt`, where
+  location groups are defined, with those of stops and locations. It used to
+  read `location_group_stops.txt`, which only refers to them. The notices come
+  in the canonical order.
 
 ## [1.3.0] - 2026-12-22
 
