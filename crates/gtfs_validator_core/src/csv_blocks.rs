@@ -385,34 +385,29 @@ struct ParseJob<T> {
 struct ParsedBlock<T> {
     rows: Vec<T>,
     row_numbers: Vec<u64>,
-    errors: Vec<CsvParseError>,
-    /// The last row whose notices are settled, see [`consume`].
-    settled: u64,
-    /// Notices of the settled rows. The container stores no more of a kind than
-    /// the report can list and counts the rest, so a table with a problem in
-    /// every row does not fill the memory.
+    // Reported after all row notices, and only if the whole scan succeeds.
+    errors: NoticeContainer,
     notices: NoticeContainer,
-    /// The other notices with their rows.
-    held: Vec<(u64, ValidationNotice)>,
+    last_notice: u64,
+    cutoff: u64,
 }
 
 impl<T> ParsedBlock<T> {
-    fn new(settled: u64) -> Self {
+    fn new(cutoff: u64) -> Self {
         Self {
             rows: Vec::new(),
             row_numbers: Vec::new(),
-            errors: Vec::new(),
-            settled,
+            errors: NoticeContainer::new(),
             notices: NoticeContainer::new(),
-            held: Vec::new(),
+            last_notice: 0,
+            cutoff,
         }
     }
 
     fn push_notice(&mut self, row_number: u64, notice: ValidationNotice) {
-        if row_number <= self.settled {
+        if row_number <= self.cutoff {
+            self.last_notice = row_number;
             self.notices.push(notice);
-        } else {
-            self.held.push((row_number, notice));
         }
     }
 }
@@ -478,17 +473,17 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
         mut self,
         file_name: &str,
         header: &Header<T>,
-        settled: u64,
+        cutoff: u64,
         keep_error: impl Fn(&[String], &CsvParseError) -> bool,
     ) -> ParsedBlock<T> {
         let keep_error = |error: &CsvParseError| keep_error(&header.names, error);
         if let Some(typed) = self.typed.take() {
-            match self.parse_slow_rows(typed, file_name, header, settled, keep_error) {
+            match self.parse_slow_rows(typed, file_name, header, cutoff, keep_error) {
                 Ok(parsed) => return parsed,
                 Err(bytes) => self.text = Block::<T>::scan(bytes, true, false, false).text,
             }
         }
-        let mut parsed = ParsedBlock::new(settled);
+        let mut parsed = ParsedBlock::new(cutoff);
         let first_row = self.first_row();
         self.for_each_record(
             file_name,
@@ -503,7 +498,11 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
                         parsed.rows.push(row);
                         parsed.row_numbers.push(row_number);
                     }
-                    Err(error) if keep_error(&error) => parsed.errors.push(error),
+                    Err(error) if keep_error(&error) => parsed.errors.push_with(
+                        crate::notice::NOTICE_CODE_CSV_PARSE_ERROR,
+                        NoticeSeverity::Error,
+                        || ValidationNotice::from_csv_error(&error),
+                    ),
                     Err(_) => {}
                 }
             },
@@ -524,7 +523,7 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
         typed: TypedRows<T>,
         file_name: &str,
         header: &Header<T>,
-        settled: u64,
+        cutoff: u64,
         keep_error: impl Fn(&CsvParseError) -> bool,
     ) -> Result<ParsedBlock<T>, Vec<u8>> {
         let TypedRows {
@@ -540,7 +539,7 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
             return Err(bytes);
         }
 
-        let mut parsed = ParsedBlock::new(settled);
+        let mut parsed = ParsedBlock::new(cutoff);
         let mut unreadable = Vec::new();
         let mut has_error_to_report = false;
         let mut mixed_case = mixed_case.into_iter().peekable();
@@ -552,13 +551,12 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
                 let value = String::from_utf8_lossy(&bytes[cell.value]);
                 let field = &header.names[cell.column];
                 let notice = || mixed_case_notice(file_name, field, row_number, &value);
-                if row_number <= settled {
+                if row_number <= cutoff {
+                    parsed.last_notice = row_number;
                     let severity = NoticeSeverity::Warning;
                     parsed
                         .notices
                         .push_with("mixed_case_recommended_field", severity, notice);
-                } else {
-                    parsed.held.push((row_number, notice()));
                 }
             }
         };
@@ -691,7 +689,8 @@ fn reserve_rows<T>(rows: &mut Vec<T>, additional: usize, bytes_read: u64, file_b
 /// Loads a table from the blocks `produce` sends. `produce` runs on its own
 /// thread and returns `Ok(false)` for a file that is not there; its errors
 /// discard whatever was read before them. `keep_error` decides, given the
-/// header names, which row errors are reported.
+/// header names, which row errors are reported. A parse failure may require
+/// one more call to `produce` with the same input to recover exact counts.
 pub(crate) fn read_table<T, P>(
     file_name: &str,
     block_bytes: usize,
@@ -702,29 +701,56 @@ pub(crate) fn read_table<T, P>(
 ) -> Result<Option<CsvTable<T>>, GtfsInputError>
 where
     T: DeserializeOwned + Send + 'static,
-    P: FnOnce(BlockSender) -> Result<bool, GtfsInputError> + Send,
+    P: Fn(BlockSender) -> Result<bool, GtfsInputError> + Sync,
 {
     let batch_blocks = (rayon::current_num_threads() * 2).clamp(4, 32);
-    let (tx, rx) = sync_channel::<RawBlock>(batch_blocks);
-    std::thread::scope(|scope| {
-        let producer = scope.spawn(move || produce(BlockSender { tx, block_bytes }));
-        let mut table_notices = NoticeContainer::new();
-        let table = consume::<T>(
-            file_name,
-            batch_blocks,
-            rx,
-            &mut table_notices,
-            pool,
-            keep_error,
-        );
-        if !producer.join().expect("csv block producer panicked")? {
-            return Ok(None);
+    let read = |cutoff| {
+        let (tx, rx) = sync_channel::<RawBlock>(batch_blocks);
+        let produce = &produce;
+        std::thread::scope(|scope| {
+            let producer = scope.spawn(move || produce(BlockSender { tx, block_bytes }));
+            let mut table_notices = NoticeContainer::new();
+            let result = consume::<T>(
+                file_name,
+                batch_blocks,
+                rx,
+                &mut table_notices,
+                pool,
+                &keep_error,
+                cutoff,
+            );
+            let present = producer.join().expect("csv block producer panicked")?;
+            Ok::<_, GtfsInputError>((present, result, table_notices))
+        })
+    };
+
+    let (present, result, mut table_notices) = read(None)?;
+    if !present {
+        return Ok(None);
+    }
+    let table = match result {
+        Ok(table) => table,
+        Err(cutoff) => {
+            // A lone CR can put the CSV reader arbitrarily far ahead of
+            // Java. Only a later parse failure can invalidate those notices.
+            // Re-read that rare case with the final cutoff instead of keeping
+            // every provisional notice (or a count per row) in memory.
+            let (true, Ok(table), retry_notices) = read(Some(cutoff))? else {
+                return Err(GtfsInputError::Io {
+                    path: file_name.into(),
+                    source: io::Error::other("CSV input changed while reading"),
+                });
+            };
+            table_notices = retry_notices;
+            table
         }
-        notices.merge(table_notices);
-        Ok(Some(table))
-    })
+    };
+    notices.merge(table_notices);
+    Ok(Some(table))
 }
 
+/// On failure Java omits notices after its last completed data record.
+/// Return that record number if it invalidates a previous batch.
 fn consume<T: DeserializeOwned + Send + 'static>(
     file_name: &str,
     batch_blocks: usize,
@@ -732,19 +758,15 @@ fn consume<T: DeserializeOwned + Send + 'static>(
     notices: &mut NoticeContainer,
     pool: &StringPool,
     keep_error: impl Fn(&[String], &CsvParseError) -> bool + Sync,
-) -> CsvTable<T> {
+    retry_cutoff: Option<u64>,
+) -> Result<CsvTable<T>, u64> {
     let ctx = ValidationContextState::capture();
     let mut table = CsvTable::<T>::default();
-    let mut errors: Vec<CsvParseError> = Vec::new();
+    let mut errors = NoticeContainer::new();
     let mut header: Option<Header<T>> = None;
-    // Those not in use by a worker; they stay warm from block to block.
+    // Those not in use by a worker stay warm from block to block.
     let id_caches: Mutex<Vec<IdCache>> = Mutex::new(Vec::new());
-    // Java reads one record ahead of the row it validates. Whatever comes
-    // next, it gets to the rows up to the number of records its parser has
-    // completed (the header is row 1). The notices of later rows wait for the
-    // records after them, which may be in the next batch.
-    let mut held: Vec<(u64, ValidationNotice)> = Vec::new();
-
+    let mut last_notice = 0;
     let mut scanner = CsvByteScanner::new();
     let mut unfinished: Option<Block<T>> = None;
     let mut position = FilePosition {
@@ -874,56 +896,56 @@ fn consume<T: DeserializeOwned + Send + 'static>(
 
         let Some(header) = &header else { continue };
         let failed = scanner.has_failed();
-        let settled = scanner.records();
+        let cutoff =
+            retry_cutoff.unwrap_or_else(|| if failed { scanner.records() } else { u64::MAX });
         let parsed: Vec<ParsedBlock<T>> = jobs
             .into_par_iter()
             .with_max_len(1)
             .map(|job| {
                 with_worker_context(pool, &ctx, || {
-                    job.parse(file_name, header, settled, &keep_error)
+                    job.parse(file_name, header, cutoff, &keep_error)
                 })
             })
             .collect();
 
-        let now_settled = held.partition_point(|&(row, _)| row <= settled);
-        for (_, notice) in held.drain(..now_settled) {
-            notices.push(notice);
-        }
         let rows: usize = parsed.iter().map(|block| block.rows.len()).sum();
         if !failed {
             reserve_rows(&mut table.rows, rows, bytes_read, file_bytes);
             reserve_rows(&mut table.row_numbers, rows, bytes_read, file_bytes);
         }
         for mut block in parsed {
+            last_notice = last_notice.max(block.last_notice);
             notices.merge(block.notices);
             if failed {
                 continue;
             }
-            held.append(&mut block.held);
             table.rows.append(&mut block.rows);
             table.row_numbers.append(&mut block.row_numbers);
-            errors.append(&mut block.errors);
+            errors.merge(block.errors);
         }
     }
 
-    let empty = bytes_read == 0 || (bytes_read == 3 && position.byte == 0);
-    if empty {
+    let completed = scanner.records();
+    let scan = scanner.finish(true);
+    let cutoff = if scan.parse_failed() {
+        completed
+    } else {
+        u64::MAX
+    };
+    if last_notice > cutoff || retry_cutoff.is_some_and(|expected| cutoff != expected) {
+        return Err(cutoff);
+    }
+    if bytes_read == 0 || (bytes_read == 3 && position.byte == 0) {
         notices.push_empty_table(file_name);
-        return table;
+        return Ok(table);
     }
     let header = header.unwrap_or_else(|| Header::new(file_name, &csv::ByteRecord::new(), notices));
     table.headers = header.names;
-    let scan = scanner.finish(true);
     if !scan.parse_failed() {
-        for (_, notice) in held {
-            notices.push(notice);
-        }
-        for error in &errors {
-            notices.push_csv_error(error);
-        }
+        notices.merge(errors);
     }
     scan.apply(file_name, &mut table, notices);
-    table
+    Ok(table)
 }
 
 #[cfg(test)]
@@ -1322,6 +1344,75 @@ mod tests {
         };
         for records in MAX_ROW_NUMBER - 5..MAX_ROW_NUMBER + 2 {
             assert_eq!(parse(records, true), parse(records, false), "{records}");
+        }
+    }
+
+    #[test]
+    fn lone_carriage_returns_keep_bounded_samples_and_exact_totals() {
+        let header = "trip_id,stop_sequence\n";
+        let rows = "A,x\rB\rC,y\n".repeat(2000);
+        let mut data = format!("{header}{rows}");
+        for failure in ["", "\"bad\"quote,2\n"] {
+            data.push_str(failure);
+            for limit in [Some(0), Some(1), Some(3)] {
+                assert_same_with_limit::<Row>(limit, data.as_bytes(), [128, 4096]);
+            }
+        }
+        let _limit = set_notice_group_limit(Some(2));
+        let mut block = ParsedBlock::<Row>::new(u64::MAX);
+        for row in 2..10_002 {
+            block.push_notice(row, ValidationNotice::new("x", NoticeSeverity::Error, "x"));
+        }
+        assert_eq!(block.notices.len(), 2);
+        assert_eq!(block.notices.total_len(), 10_000);
+    }
+
+    #[test]
+    fn a_late_failure_replays_once_and_discards_provisional_notices() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let _limit = set_notice_group_limit(Some(1));
+        let header = "trip_id,stop_sequence\n";
+        // More blocks than any batch. Every physical line has three CSV
+        // records, each missing a column. Java sees just one.
+        let rows = "A\rB\rC\n".repeat(256);
+        let complete = format!("{header}{rows}");
+        let broken = format!("{complete}\"bad\"quote,2\n");
+        for (first, second, reads) in [
+            (&complete, &complete, 1),
+            (&broken, &broken, 2),
+            (&broken, &complete, 2),
+        ] {
+            let calls = AtomicUsize::new(0);
+            let mut notices = NoticeContainer::new();
+            let pool = StringPool::new();
+            let result = read_table::<Row, _>(
+                Row::FILE,
+                8,
+                &mut notices,
+                &pool,
+                |_, _| true,
+                |blocks| {
+                    let text = if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                        first
+                    } else {
+                        second
+                    };
+                    blocks.pump(text.as_bytes(), text.len() as u64).unwrap();
+                    Ok(true)
+                },
+            );
+            assert_eq!(calls.load(Ordering::Relaxed), reads);
+            if first == second {
+                let table = result.unwrap().unwrap();
+                assert_eq!(
+                    describe(&table, &notices),
+                    read_in_memory::<Row>(first.as_bytes(), &pool)
+                );
+            } else {
+                assert!(matches!(result, Err(GtfsInputError::Io { .. })));
+                assert_eq!(notices.total_len(), 0);
+            }
         }
     }
 

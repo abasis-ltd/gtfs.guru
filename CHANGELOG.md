@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Large CSV files with stray carriage returns or repeated row errors now
+  respect the report's sample limit while loading. Totals still include
+  every reported problem.
 - Large feeds need 12 to 14% less memory at peak: each `stop_times.txt` row
   takes 104 bytes instead of 136.
 - Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
