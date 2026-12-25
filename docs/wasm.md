@@ -250,12 +250,15 @@ on the same feed due to shared interner contention; native builds retain it.
 
 ## Browser Compatibility
 
-| Browser | Minimum Version |
-|---------|----------------|
-| Chrome  | 57+ |
-| Firefox | 52+ |
-| Safari  | 11+ |
-| Edge    | 16+ |
+| Browser | Minimum Version | With `GtfsValidator` |
+|---------|----------------|----------------------|
+| Chrome  | 75+ | 80+ |
+| Firefox | 79+ | 114+ |
+| Safari  | 15+ | 15+ |
+| Edge    | 79+ | 80+ |
+
+The module needs bulk memory operations and `GtfsValidator` needs module
+workers. The npm package uses neither SIMD nor threads.
 
 ## Error Handling
 

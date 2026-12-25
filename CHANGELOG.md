@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The first validation in the browser needs about 150 MB less memory and up to
+  40% less processor time. The download is about 5% smaller.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

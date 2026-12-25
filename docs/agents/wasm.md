@@ -44,10 +44,18 @@ wasm-pack build crates/gtfs_validator_wasm --target nodejs --release --out-dir p
 - `scripts/build-wasm.sh` runs `wasm-opt -Oz` when `binaryen` is installed and
   adds `--enable-threads` for the multi-threaded binary.
 - For size-sensitive builds, prefer this script and keep the optimized `.wasm` outputs.
+- `--one-caller-inline-max-function-size=0` has to stay. Without it Binaryen
+  merges most of the validator into one function of almost 400 KB. V8 compiles
+  that function while the first feed is being validated, which costs more than
+  100 MB of memory and up to 1.7 times the CPU time for a small feed.
 - The multi-threaded tier enables `simd128` by default. Set `WASM_MT_SIMD=0`
   for an A/B build without SIMD. `WASM_OPT_LEVEL` and `WASM_MT_OPT_LEVEL`
   independently select the post-link optimization level (for example `-Oz`
   versus `-O3`) without changing the portable single-threaded fallback.
+- The single-threaded package is built without SIMD. It saves less than 1% of
+  the instructions there, and the package would stop working in Chrome before
+  91, Firefox before 89 and Safari before 16.4, which includes iPhones that
+  cannot be updated past iOS 15.
 
 ## Hosting requirements
 
