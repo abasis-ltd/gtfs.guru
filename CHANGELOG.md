@@ -15,6 +15,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   of memory instead of 2.3 GiB.
 - Python: `validate` no longer copies the notices for its result. A feed with
   860,000 notices takes a quarter less memory.
+- Desktop app: at most 1,000 notices per code and severity are kept, as many as
+  the reports list. The totals stay exact and the reports are the same. The map
+  shows at most that many places per code. A feed with 860,000 notices takes a
+  third of the memory.
 
 ### Fixed
 
