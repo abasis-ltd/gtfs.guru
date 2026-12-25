@@ -15,6 +15,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
   are now `Option<StringId>`, interned in the feed's string pool like the ids.
   Read them with `feed.pool.resolve(id)`.
 
+### Fixed
+
+- `fast_travel_between_consecutive_stops` compares the two stops around a stop
+  without times. Such pairs were skipped, so too fast a trip between them went
+  unnoticed. This notice and `fast_travel_between_far_stops` now agree with
+  the canonical validator on totals, distances and rows.
+- The fast travel notices are listed in the order of the canonical validator,
+  so a report that is cut at 1,000 notices shows the same ones.
+- `single_shape_point` and `overlapping_frequency` come in the order of the
+  canonical validator. Before, the order changed with every run, and so did the
+  choice of samples in a report that is cut at 1,000 notices.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

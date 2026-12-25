@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::java_order::{java_hashmap_iteration_order, java_string_hash};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_SINGLE_SHAPE_POINT: &str = "single_shape_point";
@@ -18,18 +19,26 @@ impl Validator for SingleShapePointValidator {
         };
 
         let mut counts: HashMap<gtfs_guru_model::StringId, (usize, u64)> = HashMap::new();
+        let mut shape_ids = Vec::new();
         for (index, shape) in shapes.rows.iter().enumerate() {
             let shape_id = shape.shape_id;
             if shape_id.0 == 0 {
                 continue;
             }
-            let entry = counts
-                .entry(shape_id)
-                .or_insert((0, shapes.row_number(index)));
+            let entry = counts.entry(shape_id).or_insert_with(|| {
+                shape_ids.push(shape_id);
+                (0, shapes.row_number(index))
+            });
             entry.0 += 1;
         }
 
-        for (shape_id, (count, row_number)) in counts {
+        // The canonical validator counts in a Java hash map and reports in the
+        // order of that map.
+        let shape_ids = java_hashmap_iteration_order(&shape_ids, |shape_id| {
+            feed.pool.with_resolved(*shape_id, java_string_hash)
+        });
+        for shape_id in shape_ids {
+            let (count, row_number) = counts[&shape_id];
             if count == 1 {
                 let shape_id_value = feed.pool.resolve(shape_id);
                 let mut notice = ValidationNotice::new(
@@ -68,6 +77,29 @@ mod tests {
         SingleShapePointValidator.validate(&feed, &mut notices);
 
         assert!(notices.iter().any(|n| n.code == CODE_SINGLE_SHAPE_POINT));
+    }
+
+    #[test]
+    fn reports_in_the_canonical_order() {
+        let mut feed = GtfsFeed::default();
+        let ids = ["b", "a", "q", "a", "c"];
+        feed.shapes = Some(CsvTable {
+            headers: vec!["shape_id".into()],
+            rows: ids
+                .iter()
+                .map(|id| Shape {
+                    shape_id: feed.pool.intern(id),
+                    ..Default::default()
+                })
+                .collect(),
+            row_numbers: vec![2, 3, 4, 5, 6],
+        });
+
+        let mut notices = NoticeContainer::new();
+        SingleShapePointValidator.validate(&feed, &mut notices);
+
+        let shape_ids: Vec<_> = notices.iter().map(|n| &n.context["shapeId"]).collect();
+        assert_eq!(shape_ids, ["q", "b", "c"]);
     }
 
     #[test]
