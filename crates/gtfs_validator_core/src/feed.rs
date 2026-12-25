@@ -4,7 +4,7 @@ use gtfs_guru_model::{
     Agency, Area, Attribution, BookingRules, Calendar, CalendarDate, FareAttribute,
     FareLegJoinRule, FareLegRule, FareMedia, FareProduct, FareRule, FareTransferRule, FeedInfo,
     Frequency, Level, License, LocationGroup, LocationGroupStop, Network, Pathway, RiderCategory,
-    Route, RouteNetwork, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
+    Route, RouteNetwork, Stop, StopArea, Timeframe, Transfer, Translation, Trip,
 };
 use std::collections::HashMap;
 
@@ -28,7 +28,6 @@ use crate::input::GtfsBytesReader;
 use crate::progress::ProgressHandler;
 use crate::shape_lines::Shapes;
 use crate::trip_patterns::StopTimes;
-use crate::validation_context::until_cancelled;
 use crate::{
     CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, KeyedTable, NoticeContainer,
     NoticeSeverity, TableStatus,
@@ -147,91 +146,11 @@ pub struct GtfsFeed {
     pub pathways: Option<CsvTable<Pathway>>,
     pub translations: Option<CsvTable<Translation>>,
     pub licenses: Option<CsvTable<License>>,
-    pub stop_times_by_trip: HashMap<gtfs_guru_model::StringId, Vec<usize>>,
     pub pool: crate::StringPool,
     pub table_statuses: HashMap<&'static str, TableStatus>,
-    /// Kept in step with `stop_times_by_trip` by whatever builds that index.
-    #[doc(hidden)]
-    pub trip_order: TripOrder,
 }
-
-/// The orders rules visit trips in, computed once instead of by every rule.
-#[doc(hidden)]
-#[derive(Debug, Clone, Default)]
-pub struct TripOrder {
-    /// By each trip's first stop_times row.
-    by_first_row: Vec<gtfs_guru_model::StringId>,
-    /// As a Java `HashMap` filled in that order iterates.
-    java: Vec<gtfs_guru_model::StringId>,
-}
-
-type StopTimesIndex = HashMap<gtfs_guru_model::StringId, Vec<usize>>;
 
 impl GtfsFeed {
-    /// Rebuild stop_times_by_trip index. Call this after modifying stop_times directly.
-    pub fn rebuild_stop_times_index(&mut self) {
-        (self.stop_times_by_trip, self.trip_order) =
-            Self::build_stop_times_index(&self.stop_times, &self.pool);
-    }
-
-    /// Trip groups from `stop_times_by_trip` ordered by each trip's first
-    /// stop_times row. `HashMap` iteration order and `StringId` values both
-    /// vary between runs, so notice-emitting fan-ins must use this instead:
-    /// the per-group sample cap keeps the first N notices pushed, and a stable
-    /// order keeps that subset (and report bytes) identical across runs.
-    pub fn stop_times_by_trip_ordered(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
-        self.trip_groups(&self.trip_order.by_first_row)
-            .or_else(|| self.trip_groups(&self.trip_ids_by_first_row()))
-            .unwrap_or_default()
-    }
-
-    /// Trip groups from `stop_times_by_trip` in the order the canonical
-    /// validator iterates `GtfsStopTimeTableContainer.byTripIdAsMap()`: a Java
-    /// `HashMap` keyed by `trip_id`, filled in order of each trip's first
-    /// stop_times row. Rules ported from validators that loop over that map
-    /// use this so their notices come out in the canonical order.
-    pub fn stop_times_by_trip_java_order(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
-        self.trip_groups(&self.trip_order.java)
-            .or_else(|| {
-                let order = java_trip_order(&self.trip_ids_by_first_row(), &self.pool);
-                self.trip_groups(&order)
-            })
-            .unwrap_or_default()
-    }
-
-    /// The groups of `stop_times_by_trip` in the given order, or `None` when
-    /// it lists other trips: the index is public and may have been replaced
-    /// since the order was computed.
-    fn trip_groups(
-        &self,
-        order: &[gtfs_guru_model::StringId],
-    ) -> Option<Vec<(gtfs_guru_model::StringId, &[usize])>> {
-        if order.len() != self.stop_times_by_trip.len() {
-            return None;
-        }
-        let group = |trip_id: &gtfs_guru_model::StringId| {
-            let indices = self.stop_times_by_trip.get(trip_id)?;
-            Some((*trip_id, indices.as_slice()))
-        };
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            order.par_iter().with_min_len(4096).map(group).collect()
-        }
-        #[cfg(not(feature = "parallel"))]
-        order.iter().map(group).collect()
-    }
-
-    fn trip_ids_by_first_row(&self) -> Vec<gtfs_guru_model::StringId> {
-        let mut trips: Vec<_> = self
-            .stop_times_by_trip
-            .iter()
-            .map(|(trip_id, indices)| (indices.iter().min(), *trip_id))
-            .collect();
-        trips.sort_unstable_by_key(|(first, _)| *first);
-        trips.into_iter().map(|(_, trip_id)| trip_id).collect()
-    }
-
     pub fn table_status(&self, file_name: &str) -> TableStatus {
         self.table_statuses
             .get(file_name)
@@ -437,8 +356,6 @@ impl GtfsFeed {
         let translations = load_file!(TRANSLATIONS_FILE)?;
         let licenses = load_file!(LICENSES_FILE)?;
 
-        let (stop_times_by_trip, trip_order) = Self::build_stop_times_index(&stop_times, &pool);
-
         Ok(Self {
             agency,
             stops: stops.into(),
@@ -473,10 +390,8 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
             table_statuses,
-            trip_order,
         })
     }
 
@@ -637,7 +552,7 @@ impl GtfsFeed {
         // Group 5: All others (sequential)
 
         let (
-            (stop_times_result, (stop_times_by_trip, trip_order), n1, s1),
+            (stop_times_result, n1, s1),
             (
                 (shapes_res, n2, s2),
                 (
@@ -648,17 +563,7 @@ impl GtfsFeed {
         ) = rayon::join(
             || {
                 let (res, notices, status) = loader.load(STOP_TIMES_FILE);
-                let (res, index) = match res {
-                    Ok(Some(table)) => {
-                        let _cancellation = crate::validation_context::set_cancellation_token(
-                            loader.cancellation.clone(),
-                        );
-                        let idx = Self::build_stop_times_index(&table, &loader.pool);
-                        (Ok(Some(table)), idx)
-                    }
-                    r => (r, Default::default()),
-                };
-                (res, index, notices, status)
+                (res.map(|t| t.map(StopTimes::pack)), notices, status)
             },
             || {
                 rayon::join(
@@ -1128,7 +1033,7 @@ impl GtfsFeed {
             stops: stops.into(),
             routes: routes.into(),
             trips: trips.into(),
-            stop_times: StopTimes::pack(stop_times),
+            stop_times,
             calendar,
             calendar_dates,
             fare_attributes,
@@ -1157,56 +1062,9 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
             table_statuses,
-            trip_order,
         })
-    }
-
-    /// Row indices of every trip, sorted by stop_sequence, and the orders to
-    /// visit the trips in.
-    fn build_stop_times_index(
-        stop_times: &CsvTable<StopTime>,
-        pool: &crate::StringPool,
-    ) -> (StopTimesIndex, TripOrder) {
-        use std::collections::hash_map::Entry;
-
-        let rows = &stop_times.rows;
-        let mut index = StopTimesIndex::new();
-        let mut by_first_row = Vec::new();
-        // The rows of a trip nearly always sit together, so one lookup and one
-        // exact allocation per run of rows is enough.
-        let mut start = 0;
-        for run in until_cancelled(rows.chunk_by(|a, b| a.trip_id == b.trip_id)) {
-            let range = start..start + run.len();
-            start = range.end;
-            let trip_id = run[0].trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            match index.entry(trip_id) {
-                Entry::Vacant(entry) => {
-                    by_first_row.push(trip_id);
-                    entry.insert(range.collect());
-                }
-                Entry::Occupied(mut entry) => entry.get_mut().extend(range),
-            }
-        }
-
-        let sort = |indices: &mut Vec<usize>| {
-            indices.sort_by_key(|&i| rows[i].stop_sequence);
-        };
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            index.par_iter_mut().for_each(|(_, indices)| sort(indices));
-        }
-        #[cfg(not(feature = "parallel"))]
-        index.values_mut().for_each(sort);
-
-        let java = java_trip_order(&by_first_row, pool);
-        (index, TripOrder { by_first_row, java })
     }
 
     /// Load GTFS feed from in-memory bytes (for WASM compatibility)
@@ -1357,10 +1215,10 @@ impl GtfsFeed {
         let licenses = load_file!(LICENSES_FILE)?;
 
         let index_started = web_time::Instant::now();
-        let (stop_times_by_trip, trip_order) = Self::build_stop_times_index(&stop_times, &pool);
+        let stop_times = StopTimes::pack(stop_times);
         if let Some(timing) = timing {
             timing.record(
-                "stop_times_by_trip",
+                "trip_patterns",
                 index_started.elapsed(),
                 crate::TimingCategory::Indexing,
             );
@@ -1371,7 +1229,7 @@ impl GtfsFeed {
             stops: stops.into(),
             routes: routes.into(),
             trips: trips.into(),
-            stop_times: StopTimes::pack(stop_times),
+            stop_times,
             calendar,
             calendar_dates,
             fare_attributes,
@@ -1400,35 +1258,10 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
             table_statuses,
-            trip_order,
         })
     }
-}
-
-/// The order a Java `HashMap` keyed by `trip_id` iterates trips inserted in the
-/// given one.
-fn java_trip_order(
-    trip_ids: &[gtfs_guru_model::StringId],
-    pool: &crate::StringPool,
-) -> Vec<gtfs_guru_model::StringId> {
-    let hashed = |trip_id: &gtfs_guru_model::StringId| {
-        let hash = pool.with_resolved(*trip_id, crate::java_order::java_string_hash);
-        (*trip_id, hash)
-    };
-    #[cfg(feature = "parallel")]
-    let hashes: Vec<_> = {
-        use rayon::prelude::*;
-        trip_ids.par_iter().with_min_len(4096).map(hashed).collect()
-    };
-    #[cfg(not(feature = "parallel"))]
-    let hashes: Vec<_> = trip_ids.iter().map(hashed).collect();
-    crate::java_order::java_hashmap_iteration_order(&hashes, |(_, hash)| *hash)
-        .into_iter()
-        .map(|(trip_id, _)| trip_id)
-        .collect()
 }
 
 fn status_from_load_result<T>(

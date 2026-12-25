@@ -85,7 +85,6 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);
@@ -115,7 +114,6 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);
@@ -143,7 +141,6 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);

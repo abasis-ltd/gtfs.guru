@@ -180,8 +180,6 @@ fn generate_complex_feed(
         rows: shapes,
         row_numbers: vec![],
     }));
-    feed.stop_times_by_trip = HashMap::new();
-    feed.rebuild_stop_times_index();
     feed
 }
 

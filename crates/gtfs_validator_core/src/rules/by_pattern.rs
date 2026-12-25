@@ -316,16 +316,23 @@ mod tests {
             });
         }
         feed.stop_times = table.into();
-        feed.rebuild_stop_times_index();
         let trips = feed.stop_times.patterns().trips();
         let places = first_in_order(&feed, trips, (0..500).collect(), Order::Java, 20);
         let first: Vec<_> = places
             .iter()
             .map(|&at| trips[at as usize].trip_id)
             .collect();
-        let whole = feed.stop_times_by_trip_java_order();
-        assert!(first
+        let hashed: Vec<_> = trips
             .iter()
-            .eq(whole[..20].iter().map(|(trip_id, _)| trip_id)));
+            .map(|run| {
+                (
+                    run.trip_id,
+                    feed.pool
+                        .with_resolved(run.trip_id, crate::java_order::java_string_hash),
+                )
+            })
+            .collect();
+        let whole = crate::java_order::java_hashmap_iteration_order(&hashed, |(_, hash)| *hash);
+        assert!(first.iter().eq(whole[..20].iter().map(|(id, _)| id)));
     }
 }

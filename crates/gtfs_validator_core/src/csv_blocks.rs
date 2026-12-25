@@ -1442,21 +1442,23 @@ mod tests {
         token.cancel();
         let _guard = crate::set_cancellation_token(Some(token));
         let data = [b"trip_id\n".as_slice(), &b"T1\n".repeat(10_000)].concat();
-        let mut unread = data.as_slice();
+        let unread = Mutex::new(data.as_slice());
         let table = read_table::<Row, _>(
-            FILE,
+            "trips.txt",
             4,
             &mut NoticeContainer::new(),
             &StringPool::new(),
             |_, _| true,
             |blocks| {
-                blocks.pump(&mut unread, 0).expect("slice read");
+                blocks
+                    .pump(&mut *unread.lock().unwrap(), 0)
+                    .expect("slice read");
                 Ok(true)
             },
         )
         .expect("readable input")
         .expect("existing file");
         assert!(table.rows.is_empty());
-        assert!(unread.len() > data.len() / 2);
+        assert!(unread.into_inner().unwrap().len() > data.len() / 2);
     }
 }

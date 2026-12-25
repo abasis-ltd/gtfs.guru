@@ -50,10 +50,10 @@ mod parallel;
 pub mod progress;
 mod ring;
 pub mod rules;
-pub mod shape_lines;
 /// Shared with the report crate; not part of the public interface.
 #[doc(hidden)]
 pub mod service_days;
+pub mod shape_lines;
 pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;

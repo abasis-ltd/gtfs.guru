@@ -181,18 +181,23 @@ impl Validator for StopHeadsignFormatValidator {
 
         let invalid_chars = ['!', '$', '%', '\\', '*', '=', '_'];
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            if let Some(headsign) = stop_time.stop_headsign {
-                let headsign = feed.pool.resolve(headsign);
-                if headsign.chars().any(|c| invalid_chars.contains(&c)) {
-                    let row_number = feed.stop_times.row_number(index);
-                    let mut notice = ValidationNotice::new(
-                        "stop_headsign_invalid_char",
-                        NoticeSeverity::Warning,
-                        format!("Stop headsign contains invalid characters: {}", headsign),
-                    );
-                    notice.set_location("stop_times.txt", "stop_headsign", row_number);
-                    notices.push(notice);
+        let patterns = feed.stop_times.patterns();
+        let mut buffer = Vec::new();
+        for run in patterns.runs() {
+            let rows = patterns.read(run, &mut buffer);
+            for (index, stop_time) in rows.rows.iter().enumerate() {
+                if let Some(headsign) = stop_time.stop_headsign {
+                    let headsign = feed.pool.resolve(headsign);
+                    if headsign.chars().any(|c| invalid_chars.contains(&c)) {
+                        let row_number = rows.row_number(index);
+                        let mut notice = ValidationNotice::new(
+                            "stop_headsign_invalid_char",
+                            NoticeSeverity::Warning,
+                            format!("Stop headsign contains invalid characters: {}", headsign),
+                        );
+                        notice.set_location("stop_times.txt", "stop_headsign", row_number);
+                        notices.push(notice);
+                    }
                 }
             }
         }
@@ -306,27 +311,13 @@ impl Validator for DuplicateTripValidator {
             return;
         }
 
-        // Group stop times by trip_id
-        let mut stop_times_by_trip: std::collections::HashMap<
-            gtfs_guru_model::StringId,
-            Vec<(
-                gtfs_guru_model::StringId,
-                u32,
-                Option<gtfs_guru_model::GtfsTime>,
-                Option<gtfs_guru_model::GtfsTime>,
-            )>,
-        > = std::collections::HashMap::new();
-        for stop_time in &feed.stop_times.rows {
-            stop_times_by_trip
-                .entry(stop_time.trip_id)
-                .or_default()
-                .push((
-                    stop_time.stop_id,
-                    stop_time.stop_sequence,
-                    stop_time.arrival_time,
-                    stop_time.departure_time,
-                ));
+        // Preserve file order even for scattered trips and repeated sequences.
+        let patterns = feed.stop_times.patterns();
+        let mut runs = rustc_hash::FxHashMap::<_, Vec<_>>::default();
+        for run in patterns.runs() {
+            runs.entry(run.trip_id).or_default().push(run);
         }
+        let mut buffer = Vec::new();
 
         // Create signatures
         let mut trips_by_signature: std::collections::HashMap<u64, Vec<gtfs_guru_model::StringId>> =
@@ -347,12 +338,14 @@ impl Validator for DuplicateTripValidator {
             trip.shape_id.hash(&mut hasher);
 
             // Hash stop times
-            if let Some(stop_times) = stop_times_by_trip.get(&trip_id) {
-                for (stop_id, stop_seq, arr, dep) in stop_times {
-                    stop_id.hash(&mut hasher);
-                    stop_seq.hash(&mut hasher);
-                    arr.hash(&mut hasher);
-                    dep.hash(&mut hasher);
+            if let Some(trip_runs) = runs.get(&trip_id) {
+                for run in trip_runs {
+                    for row in patterns.read(run, &mut buffer).rows {
+                        row.stop_id.hash(&mut hasher);
+                        row.stop_sequence.hash(&mut hasher);
+                        row.arrival_time.hash(&mut hasher);
+                        row.departure_time.hash(&mut hasher);
+                    }
                 }
             } else {
                 // No stop times? Might technically be valid empty trip, but treat as empty

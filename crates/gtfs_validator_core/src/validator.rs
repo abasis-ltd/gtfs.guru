@@ -530,15 +530,6 @@ mod tests {
         ("fare_rules.txt", "fare_id,route_id,origin_id\nF,R,Z\n"),
     ];
 
-    /// Rules that still go over the rows of the written out table.
-    const WRITING_OUT: &[&str] = &[
-        "block_trips_with_overlapping_stop_times",
-        "duplicate_trip",
-        "referential_integrity",
-        "shape_to_stop_matching",
-        "stop_headsign_format",
-    ];
-
     /// Loads [`FEED`] from a directory of the test with this name.
     fn load_feed(test: &str) -> GtfsFeed {
         let dir = std::env::temp_dir().join(format!("gtfs_guru_{test}_{}", std::process::id()));
@@ -576,12 +567,12 @@ mod tests {
                 }
             }
         }
-        assert_eq!(writing, WRITING_OUT.iter().copied().collect());
+        assert!(writing.is_empty(), "{writing:?}");
     }
 
     /// The rows of shapes.txt take several times the memory of its lines.
     #[test]
-    fn only_shape_matching_writes_out_shapes() {
+    fn no_rule_writes_out_shapes() {
         let feed = load_feed("shapes");
         assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
 
@@ -599,7 +590,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(writing, ["shape_to_stop_matching"].into());
+        assert!(writing.is_empty(), "{writing:?}");
     }
 
     fn dummy_feed() -> GtfsFeed {
@@ -636,11 +627,9 @@ mod tests {
             translations: None,
             licenses: None,
             networks: None,
-            stop_times_by_trip: std::collections::HashMap::new(),
             route_networks: None,
             pool: crate::StringPool::new(),
             table_statuses: std::collections::HashMap::new(),
-            trip_order: Default::default(),
         }
     }
 

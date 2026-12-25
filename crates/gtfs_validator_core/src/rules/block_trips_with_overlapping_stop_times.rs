@@ -27,7 +27,7 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.trips.rows.is_empty() || feed.stop_times.rows.is_empty() {
+        if feed.trips.rows.is_empty() || feed.stop_times.is_empty() {
             return;
         }
         let service_dates = build_service_dates(feed);
@@ -46,16 +46,12 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
             }
             // Trips without stop times are reported elsewhere. The index is
             // already ordered by stop_sequence, like Java's byTripId().
-            let Some(stop_time_indices) = feed.stop_times_by_trip.get(&trip_id) else {
+            let patterns = feed.stop_times.patterns();
+            let Some(run) = patterns.trip(trip_id) else {
                 continue;
             };
-            let (Some(&first_index), Some(&last_index)) =
-                (stop_time_indices.first(), stop_time_indices.last())
-            else {
-                continue;
-            };
-            let first = &feed.stop_times.rows[first_index];
-            let last = &feed.stop_times.rows[last_index];
+            let first = patterns.row(run, 0);
+            let last = patterns.row(run, patterns.len_of(run) - 1);
             let (
                 Some(first_arrival),
                 Some(first_departure),
@@ -287,7 +283,6 @@ mod tests {
 
     fn run(feed: &mut GtfsFeed) -> Vec<ValidationNotice> {
         let mut notices = NoticeContainer::new();
-        feed.rebuild_stop_times_index();
         BlockTripsWithOverlappingStopTimesValidator.validate(feed, &mut notices);
         notices.iter().cloned().collect()
     }

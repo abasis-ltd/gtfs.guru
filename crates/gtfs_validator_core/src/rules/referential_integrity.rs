@@ -278,99 +278,103 @@ impl Validator for ReferentialIntegrityValidator {
         let has_levels = levels_ok && feed.levels.is_some();
 
         if stop_times_ok {
-            for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-                let row_number = feed.stop_times.row_number(index);
-                if trips_ok {
-                    let trip_id = stop_time.trip_id;
-                    if trip_id.0 != 0 && !trip_ids.contains(&trip_id) {
-                        let trip_id_value = feed.pool.resolve(trip_id);
-                        notices.push(missing_ref_notice(
-                            CODE_FOREIGN_KEY_VIOLATION,
-                            STOP_TIMES_FILE,
-                            "trip_id",
-                            TRIPS_FILE,
-                            "trip_id",
-                            trip_id_value.as_str(),
-                            row_number,
-                        ));
-                    }
-                }
-                let stop_id = stop_time.stop_id;
-                if stop_id.0 != 0 {
-                    let stop_missing = if stops_ok {
-                        !stop_ids.contains(&stop_id)
-                    } else {
-                        stops_missing
-                    };
-                    if stop_missing {
-                        let stop_id_value = feed.pool.resolve(stop_id);
-                        notices.push(missing_ref_notice(
-                            CODE_FOREIGN_KEY_VIOLATION,
-                            STOP_TIMES_FILE,
-                            "stop_id",
-                            STOPS_FILE,
-                            "stop_id",
-                            stop_id_value.as_str(),
-                            row_number,
-                        ));
-                    }
-                }
-                if location_groups_ok {
-                    if let Some(group_id) = stop_time.location_group_id.filter(|id| id.0 != 0) {
-                        if !location_group_ids.contains(&group_id) {
-                            let group_id_value = feed.pool.resolve(group_id);
+            let patterns = feed.stop_times.patterns();
+            let mut buffer = Vec::new();
+            for run in patterns.runs() {
+                let rows = patterns.read(run, &mut buffer);
+                for (index, stop_time) in rows.rows.iter().enumerate() {
+                    let row_number = rows.row_number(index);
+                    if trips_ok {
+                        let trip_id = rows.trip_id;
+                        if trip_id.0 != 0 && !trip_ids.contains(&trip_id) {
+                            let trip_id_value = feed.pool.resolve(trip_id);
                             notices.push(missing_ref_notice(
                                 CODE_FOREIGN_KEY_VIOLATION,
                                 STOP_TIMES_FILE,
-                                "location_group_id",
-                                LOCATION_GROUPS_FILE,
-                                "location_group_id",
-                                group_id_value.as_str(),
+                                "trip_id",
+                                TRIPS_FILE,
+                                "trip_id",
+                                trip_id_value.as_str(),
                                 row_number,
                             ));
                         }
                     }
-                }
-                // The canonical validator checks these against whatever
-                // booking_rules.txt holds, and an absent file holds nothing:
-                // every reference is then dangling, not exempt.
-                if booking_rules_ok {
-                    if let Some(booking_rule_id) =
-                        stop_time.pickup_booking_rule_id.filter(|id| id.0 != 0)
-                    {
-                        if !booking_rule_ids.contains(&booking_rule_id) {
-                            let booking_rule_value = feed.pool.resolve(booking_rule_id);
+                    let stop_id = stop_time.stop_id;
+                    if stop_id.0 != 0 {
+                        let stop_missing = if stops_ok {
+                            !stop_ids.contains(&stop_id)
+                        } else {
+                            stops_missing
+                        };
+                        if stop_missing {
+                            let stop_id_value = feed.pool.resolve(stop_id);
                             notices.push(missing_ref_notice(
                                 CODE_FOREIGN_KEY_VIOLATION,
                                 STOP_TIMES_FILE,
-                                "pickup_booking_rule_id",
-                                BOOKING_RULES_FILE,
-                                "booking_rule_id",
-                                booking_rule_value.as_str(),
+                                "stop_id",
+                                STOPS_FILE,
+                                "stop_id",
+                                stop_id_value.as_str(),
                                 row_number,
                             ));
                         }
                     }
-                    if let Some(booking_rule_id) =
-                        stop_time.drop_off_booking_rule_id.filter(|id| id.0 != 0)
-                    {
-                        if !booking_rule_ids.contains(&booking_rule_id) {
-                            let booking_rule_value = feed.pool.resolve(booking_rule_id);
-                            notices.push(missing_ref_notice(
-                                CODE_FOREIGN_KEY_VIOLATION,
-                                STOP_TIMES_FILE,
-                                "drop_off_booking_rule_id",
-                                BOOKING_RULES_FILE,
-                                "booking_rule_id",
-                                booking_rule_value.as_str(),
-                                row_number,
-                            ));
+                    if location_groups_ok {
+                        if let Some(group_id) = stop_time.location_group_id.filter(|id| id.0 != 0) {
+                            if !location_group_ids.contains(&group_id) {
+                                let group_id_value = feed.pool.resolve(group_id);
+                                notices.push(missing_ref_notice(
+                                    CODE_FOREIGN_KEY_VIOLATION,
+                                    STOP_TIMES_FILE,
+                                    "location_group_id",
+                                    LOCATION_GROUPS_FILE,
+                                    "location_group_id",
+                                    group_id_value.as_str(),
+                                    row_number,
+                                ));
+                            }
+                        }
+                    }
+                    // The canonical validator checks these against whatever
+                    // booking_rules.txt holds, and an absent file holds nothing:
+                    // every reference is then dangling, not exempt.
+                    if booking_rules_ok {
+                        if let Some(booking_rule_id) =
+                            stop_time.pickup_booking_rule_id.filter(|id| id.0 != 0)
+                        {
+                            if !booking_rule_ids.contains(&booking_rule_id) {
+                                let booking_rule_value = feed.pool.resolve(booking_rule_id);
+                                notices.push(missing_ref_notice(
+                                    CODE_FOREIGN_KEY_VIOLATION,
+                                    STOP_TIMES_FILE,
+                                    "pickup_booking_rule_id",
+                                    BOOKING_RULES_FILE,
+                                    "booking_rule_id",
+                                    booking_rule_value.as_str(),
+                                    row_number,
+                                ));
+                            }
+                        }
+                        if let Some(booking_rule_id) =
+                            stop_time.drop_off_booking_rule_id.filter(|id| id.0 != 0)
+                        {
+                            if !booking_rule_ids.contains(&booking_rule_id) {
+                                let booking_rule_value = feed.pool.resolve(booking_rule_id);
+                                notices.push(missing_ref_notice(
+                                    CODE_FOREIGN_KEY_VIOLATION,
+                                    STOP_TIMES_FILE,
+                                    "drop_off_booking_rule_id",
+                                    BOOKING_RULES_FILE,
+                                    "booking_rule_id",
+                                    booking_rule_value.as_str(),
+                                    row_number,
+                                ));
+                            }
                         }
                     }
                 }
             }
         }
-
         if trips_ok {
             for (index, trip) in feed.trips.rows.iter().enumerate() {
                 let row_number = feed.trips.row_number(index);

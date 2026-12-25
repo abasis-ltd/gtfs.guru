@@ -863,12 +863,11 @@ fn format_gtfs_time(total_seconds: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gtfs_guru_core::trip_patterns::StopTimes;
     use gtfs_guru_core::shape_lines::Shapes;
+    use gtfs_guru_core::trip_patterns::StopTimes;
     use gtfs_guru_core::{CsvTable, StringPool, ValidationNotice};
     use gtfs_guru_model::{
-        Agency, Calendar, CalendarDate, ExactTimes, Frequency, Route, Shape, Stop,
-        Trip,
+        Agency, Calendar, CalendarDate, ExactTimes, Frequency, Route, Shape, Stop, Trip,
     };
 
     #[test]

@@ -15,20 +15,30 @@ pub(super) fn check_in_order<T: Sync>(
     notices: &mut NoticeContainer,
     check: impl Fn(usize, &T, &mut NoticeContainer) + Sync,
 ) {
+    check_in_chunks(items, 1024, notices, check);
+}
+
+/// Use smaller chunks when a single item can represent an entire shape.
+pub(super) fn check_in_chunks<T: Sync>(
+    items: &[T],
+    chunk_size: usize,
+    notices: &mut NoticeContainer,
+    check: impl Fn(usize, &T, &mut NoticeContainer) + Sync,
+) {
+    debug_assert!(chunk_size > 0);
     #[cfg(feature = "parallel")]
     {
         use rayon::prelude::*;
-        const CHUNK: usize = 1024;
         let ctx = crate::ValidationContextState::capture();
         let results: Vec<NoticeContainer> = items
-            .par_chunks(CHUNK)
+            .par_chunks(chunk_size)
             .enumerate()
             .fold(
                 || NoticeContainer::with_group_limit(ctx.notice_group_limit),
                 |mut notices, (chunk, items)| {
                     let _guards = ctx.apply();
                     for (offset, item) in items.iter().enumerate() {
-                        check(chunk * CHUNK + offset, item, &mut notices);
+                        check(chunk * chunk_size + offset, item, &mut notices);
                     }
                     notices
                 },
