@@ -36,6 +36,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   pathways, when `stops.txt` is absent. A feed that names levels without
   having the file gets errors it did not get before, as from the canonical
   validator.
+- A row of `fare_rules.txt` that names an unknown fare or route gets one
+  `foreign_key_violation` for it, not two.
 
 ## [1.3.0] - 2026-12-22
 
