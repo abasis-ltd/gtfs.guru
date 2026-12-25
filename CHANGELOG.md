@@ -7,6 +7,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The command line downloads for Linux and macOS, which the GitHub Action uses
+  too, validate feeds faster: they are now optimized with a profile of the tool
+  at work on twelve real feeds. Reports stay the same. The Windows download and
+  `cargo install` are built as before.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed
