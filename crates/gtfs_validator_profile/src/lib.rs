@@ -471,7 +471,7 @@ fn build_counts(feed: &GtfsFeed) -> FeedCounts {
     let shapes = feed
         .shapes
         .as_ref()
-        .map(|table| unique_ids(table.rows.iter().map(|row| row.shape_id)))
+        .map(|table| table.packed().lines().len())
         .unwrap_or(0);
 
     FeedCounts {
@@ -837,10 +837,11 @@ fn format_gtfs_time(total_seconds: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtfs_guru_core::shape_lines::Shapes;
     use gtfs_guru_core::{CsvTable, StringPool, ValidationNotice};
     use gtfs_guru_model::{
-        Agency, Calendar, CalendarDate, ExactTimes, Frequency, GtfsTime, Route, Stop, StopTime,
-        Trip,
+        Agency, Calendar, CalendarDate, ExactTimes, Frequency, GtfsTime, Route, Shape, Stop,
+        StopTime, Trip,
     };
 
     #[test]
@@ -863,6 +864,25 @@ mod tests {
         );
         assert_eq!(profile.service.days[1].trips, 0);
         assert_eq!(profile.service.days[5].trips, 1);
+    }
+
+    #[test]
+    fn shapes_are_counted_in_the_packed_table() {
+        let mut feed = sample_feed();
+        let point = |shape_id| Shape {
+            shape_id: feed.pool.intern(shape_id),
+            ..Shape::default()
+        };
+        feed.shapes = Some(Shapes::pack(CsvTable {
+            rows: ["A", "A", "", "B", "A"].map(point).into(),
+            ..CsvTable::default()
+        }));
+        let monday = NaiveDate::from_ymd_opt(2026, 7, 27).unwrap();
+
+        let profile = FeedProfile::build(&feed, &NoticeContainer::new(), monday);
+
+        assert_eq!(profile.counts.shapes, 2);
+        assert!(feed.shapes.is_some_and(|shapes| !shapes.is_written_out()));
     }
 
     #[test]
