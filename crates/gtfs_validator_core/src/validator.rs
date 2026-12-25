@@ -498,8 +498,10 @@ mod tests {
         ),
         (
             "translations.txt",
-            "table_name,field_name,language,translation,record_id,record_sub_id\n\
-             stop_times,stop_headsign,de,Y,T1,1\n",
+            "table_name,field_name,language,translation,record_id,record_sub_id,field_value\n\
+             stop_times,stop_headsign,de,Y,T1,1,\n\
+             stop_times,stop_headsign,fr,Y,,,X\n\
+             stop_times,trip_id,fr,Y,,,T1\n",
         ),
         (
             "booking_rules.txt",
@@ -549,7 +551,6 @@ mod tests {
         "stop_times_shape_dist_traveled_presence",
         "timepoint_time",
         "too_many_consecutive_stop_times_with_same_time",
-        "translation_field_and_reference",
         "trip_headsign_matches_intermediate_stop",
         "trip_shape_distance",
         "trip_with_shape_dist_traveled_but_no_shape_distances",
