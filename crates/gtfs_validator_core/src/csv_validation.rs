@@ -445,6 +445,15 @@ impl RowValidator {
         }
     }
 
+    /// Nothing is reported for the cells of this column, whatever they hold.
+    #[cfg(all(test, feature = "parallel"))]
+    pub(crate) fn is_ignored(&self, column: usize) -> bool {
+        let plan = &self.columns[column];
+        !plan.is_schema_field && !plan.is_mixed_case && matches!(plan.check, ValueCheck::None)
+    }
+
+    /// `csv_typed` skips this for rows that it takes for clean, so a check that
+    /// is added or made stricter here has to be made there as well.
     pub fn validate_row(&self, record: &StringRecord, row_number: u64) -> Vec<ValidationNotice> {
         let mut notices = Vec::new();
         let header_len = self.columns.len();
@@ -1562,7 +1571,7 @@ fn populate_field_notice(
     ];
 }
 
-fn mixed_case_notice(
+pub(crate) fn mixed_case_notice(
     file: &str,
     field_name: &str,
     row_number: u64,
@@ -1960,7 +1969,11 @@ pub fn is_value_validated_field(field: &str) -> bool {
 /// trailing ones; lengths are UTF-16 units; case tests are `\p{Ll}`/`\p{Lu}`.
 /// The generated `\d` tests can never match a letters-only token, so they are
 /// omitted.
-fn is_mixed_case_violation(value: &str) -> bool {
+pub(crate) fn is_mixed_case_violation(value: &str) -> bool {
+    // One token with both cases settles it, and most names have one.
+    if has_mixed_case_word(value) {
+        return false;
+    }
     let tokens = java_split_on_non_letters(value);
 
     if tokens.len() == 1 {
@@ -1980,6 +1993,17 @@ fn is_mixed_case_violation(value: &str) -> bool {
         }
     }
     no_number_tokens >= 2 && !has_mixed_case_token
+}
+
+/// Finds an upper and a lower case letter in a run of ASCII letters.
+fn has_mixed_case_word(value: &str) -> bool {
+    let (mut has_upper, mut has_lower) = (false, false);
+    value.bytes().any(|byte| {
+        let is_letter = byte.is_ascii_alphabetic();
+        has_upper = is_letter && (has_upper || byte.is_ascii_uppercase());
+        has_lower = is_letter && (has_lower || byte.is_ascii_lowercase());
+        has_upper && has_lower
+    })
 }
 
 fn utf16_len(token: &str) -> usize {
@@ -2048,7 +2072,7 @@ fn trim_java_whitespace(value: &str) -> &str {
     value.trim_matches(|ch| ch <= ' ')
 }
 
-fn is_valid_url(value: &str) -> bool {
+pub(crate) fn is_valid_url(value: &str) -> bool {
     Url::parse(value).is_ok()
 }
 
@@ -2106,7 +2130,7 @@ fn is_valid_language_code(value: &str) -> bool {
     true
 }
 
-fn is_valid_timezone(value: &str) -> bool {
+pub(crate) fn is_valid_timezone(value: &str) -> bool {
     let zones = valid_timezones();
     if zones.is_empty() {
         return true;
