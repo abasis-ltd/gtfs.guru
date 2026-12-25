@@ -15,6 +15,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Large zone polygons in `locations.geojson` are checked for crossing edges with
   an index, so feeds with detailed zones load faster. Reports do not change.
 
+### Fixed
+
+- `invalid_geometry` is also reported if an inner ring of a zone polygon crosses
+  itself, or if a ring does not end where it starts or has too few points, as in
+  the canonical validator.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

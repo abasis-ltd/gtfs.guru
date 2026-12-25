@@ -215,18 +215,13 @@ impl LocationsGeoJson {
                                         index,
                                         &points,
                                     );
-                                    // Check for self-intersecting polygon
-                                    if let Some(ring) = coords.as_array().and_then(|a| a.first()) {
-                                        if let Some(ring_points) = ring.as_array() {
-                                            if is_self_intersecting(ring_points) {
-                                                notices.push(invalid_geometry_notice(
-                                                    feature_id_str.as_str(),
-                                                    index,
-                                                    geometry_type,
-                                                    "polygon ring is self-intersecting".into(),
-                                                ));
-                                            }
-                                        }
+                                    if let Some(message) = invalid_ring_message(coords) {
+                                        notices.push(invalid_geometry_notice(
+                                            feature_id_str.as_str(),
+                                            index,
+                                            geometry_type,
+                                            message.into(),
+                                        ));
                                     }
                                     if let Some(bounds) = bounds_from_points(points) {
                                         bounds_by_id.entry(feature_id).or_insert(bounds);
@@ -248,6 +243,8 @@ impl LocationsGeoJson {
                             {
                                 notices.push(geojson_duplicated_element_notice(&signature));
                             }
+                            // The canonical validator reports no invalid ring of a
+                            // MultiPolygon, so its rings are not checked here.
                             match points_from_multipolygon(coords) {
                                 Ok(points) => {
                                     check_points(
@@ -439,20 +436,34 @@ fn check_points(
     }
 }
 
-/// Check if a polygon ring is self-intersecting by checking if any two non-adjacent edges cross
-fn is_self_intersecting(ring: &[Value]) -> bool {
-    let points: Vec<(f64, f64)> = ring
+/// What is wrong with the rings of a polygon, the outer one and the inner ones.
+/// Like the canonical validator, this gives one message per polygon and looks for
+/// crossing edges last.
+fn invalid_ring_message(polygon: &Value) -> Option<&'static str> {
+    let rings: Vec<Vec<(f64, f64)>> = polygon
+        .as_array()?
         .iter()
-        .filter_map(|p| {
-            let arr = p.as_array()?;
-            if arr.len() < 2 {
-                return None;
-            }
-            Some((arr[0].as_f64()?, arr[1].as_f64()?))
-        })
+        .filter_map(Value::as_array)
+        .map(|ring| ring.iter().filter_map(point_from_value).collect())
         .collect();
+    // An empty ring is fine. Points that repeat the one before do not count.
+    let has_too_few_points = |ring: &Vec<(f64, f64)>| {
+        !ring.is_empty() && ring.windows(2).filter(|edge| edge[0] != edge[1]).count() < 3
+    };
+    if rings.iter().any(|ring| ring.first() != ring.last()) {
+        Some("polygon ring is not closed")
+    } else if rings.iter().any(has_too_few_points) {
+        Some("polygon ring has too few points")
+    } else if rings.iter().any(|ring| crate::ring::crosses_itself(ring)) {
+        Some("polygon ring is self-intersecting")
+    } else {
+        None
+    }
+}
 
-    crate::ring::crosses_itself(&points)
+fn point_from_value(point: &Value) -> Option<(f64, f64)> {
+    let coords = point.as_array()?;
+    Some((coords.first()?.as_f64()?, coords.get(1)?.as_f64()?))
 }
 
 fn geojson_unknown_element_notice(unknown: &str) -> ValidationNotice {
@@ -682,6 +693,63 @@ mod tests {
             .map(|n| n.context["unknownElement"].as_str().unwrap())
             .collect();
         assert_eq!(fields, ["a", "z", "a", "z", "a", "z"]);
+    }
+
+    fn invalid_geometry_messages(geometry_type: &str, coordinates: Value) -> Vec<String> {
+        let collection = serde_json::json!({
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "id": "zone",
+                "properties": {},
+                "geometry": {"type": geometry_type, "coordinates": coordinates},
+            }],
+        });
+        let collection = serde_json::from_value(collection).expect("feature collection");
+        LocationsGeoJson::new(collection, &crate::StringPool::default())
+            .notices
+            .iter()
+            .filter(|notice| notice.code == "invalid_geometry")
+            .map(|notice| notice.context["message"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn checks_every_ring_of_a_polygon() {
+        let outer = serde_json::json!([[0, 0], [9, 0], [9, 9], [0, 9], [0, 0]]);
+        let inner = serde_json::json!([[2, 2], [4, 2], [4, 4], [2, 4], [2, 2]]);
+        let crossing = serde_json::json!([[2, 2], [4, 4], [4, 2], [2, 4], [2, 2]]);
+        let open = serde_json::json!([[5, 5], [7, 5], [7, 7], [5, 7]]);
+        let point = serde_json::json!([[5, 5]]);
+        let line = serde_json::json!([[5, 5], [7, 5], [7, 5], [5, 5]]);
+        let triangle = serde_json::json!([[5, 5], [7, 5], [7, 7], [5, 5]]);
+        let empty = serde_json::json!([]);
+
+        for (rings, expected) in [
+            (vec![&outer], None),
+            (vec![&outer, &inner], None),
+            (vec![&crossing], Some("polygon ring is self-intersecting")),
+            (
+                vec![&outer, &inner, &crossing],
+                Some("polygon ring is self-intersecting"),
+            ),
+            (vec![&outer, &triangle, &empty], None),
+            (vec![&point], Some("polygon ring has too few points")),
+            (vec![&outer, &line], Some("polygon ring has too few points")),
+            (vec![&open], Some("polygon ring is not closed")),
+            (vec![&outer, &open], Some("polygon ring is not closed")),
+            // One notice per polygon, whatever else is wrong with it.
+            (
+                vec![&crossing, &crossing],
+                Some("polygon ring is self-intersecting"),
+            ),
+            (vec![&crossing, &open], Some("polygon ring is not closed")),
+        ] {
+            let messages = invalid_geometry_messages("Polygon", serde_json::json!(rings));
+            assert_eq!(messages, Vec::from_iter(expected), "{rings:?}");
+            let messages = invalid_geometry_messages("MultiPolygon", serde_json::json!([rings]));
+            assert!(messages.is_empty(), "{rings:?}");
+        }
     }
 
     #[test]
