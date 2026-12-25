@@ -1083,6 +1083,9 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
             if failed {
                 continue;
             }
+            scanner
+                .blanks()
+                .locate_shapes(file_name, &mut block.row_numbers);
             table.append(&mut block.rows, &mut block.row_numbers);
             if reuse && block.rows.capacity() > spare.capacity() {
                 block.rows.clear();

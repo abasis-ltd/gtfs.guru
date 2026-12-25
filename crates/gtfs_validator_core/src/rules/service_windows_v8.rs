@@ -101,6 +101,9 @@ fn validate_feed_window(
                 .then_some(trip.service_id)
         })
         .collect();
+    let service_ids = crate::java_order::java_hashmap_iteration_order(&service_ids, |id| {
+        crate::java_order::java_string_hash(feed.pool.resolve(*id).as_str())
+    });
     let service_windows: Vec<_> = service_ids
         .iter()
         .filter_map(|service_id| {

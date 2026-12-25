@@ -14,6 +14,9 @@ impl Validator for OverlappingFrequencyValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
+        if feed.table_has_errors(crate::feed::FREQUENCIES_FILE) {
+            return;
+        }
         let Some(frequencies) = &feed.frequencies else {
             return;
         };

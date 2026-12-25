@@ -24,6 +24,9 @@ impl Validator for FeedExpirationDateValidator {
         let threshold_30_days = validation_date + Duration::days(30);
 
         for (index, info) in feed_info.rows.iter().enumerate() {
+            if !super::feed_info::has_required_fields(info) {
+                continue;
+            }
             let row_number = feed_info.row_number(index);
             let Some(feed_end_date_raw) = info.feed_end_date else {
                 continue;
@@ -32,14 +35,14 @@ impl Validator for FeedExpirationDateValidator {
                 continue;
             };
 
-            if feed_end_date <= threshold_7_days {
+            if feed_end_date < threshold_7_days {
                 notices.push(expiration_notice_7_days(
                     row_number,
                     validation_date,
                     feed_end_date,
                     threshold_7_days,
                 ));
-            } else if feed_end_date <= threshold_30_days {
+            } else if feed_end_date < threshold_30_days {
                 notices.push(expiration_notice_30_days(
                     row_number,
                     validation_date,
@@ -128,6 +131,36 @@ mod tests {
     use super::*;
     use crate::CsvTable;
     use gtfs_guru_model::FeedInfo;
+
+    #[test]
+    fn expiration_windows_exclude_the_last_day() {
+        let _guard =
+            crate::set_validation_date(Some(NaiveDate::from_ymd_opt(2024, 5, 18).unwrap()));
+        for (date, expected) in [
+            ("20240525", Some(CODE_FEED_EXPIRATION_DATE_30_DAYS)),
+            ("20240617", None),
+        ] {
+            let mut feed = GtfsFeed::default();
+            feed.feed_info = Some(CsvTable {
+                headers: vec!["feed_end_date".into()],
+                rows: vec![FeedInfo {
+                    feed_end_date: Some(GtfsDate::parse(date).unwrap()),
+                    feed_publisher_name: "Test".into(),
+                    feed_publisher_url: feed.pool.intern("https://example.com"),
+                    feed_lang: feed.pool.intern("en"),
+                    feed_start_date: None,
+                    feed_version: None,
+                    feed_contact_email: None,
+                    feed_contact_url: None,
+                    default_lang: None,
+                }],
+                row_numbers: vec![2],
+            });
+            let mut notices = NoticeContainer::new();
+            FeedExpirationDateValidator.validate(&feed, &mut notices);
+            assert_eq!(notices.iter().next().map(|n| n.code.as_str()), expected);
+        }
+    }
 
     #[test]
     fn detects_expiration_within_7_days() {

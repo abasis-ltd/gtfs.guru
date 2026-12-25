@@ -551,12 +551,19 @@ impl RowValidator {
             }
 
             if plan.check_non_ascii && !has_only_printable_ascii(trimmed) {
-                notices.push(non_ascii_notice(
-                    &self.file_name,
-                    header_name,
-                    row_number,
-                    trimmed,
-                ));
+                let notice = non_ascii_notice(&self.file_name, header_name, row_number, trimmed);
+                // The generated Java trip reader checks the primary key first,
+                // even if service_id precedes it in the file. Order matters at
+                // the sample limit, so do this before merging the row.
+                if self.file_name == "trips.txt" && header_name == "trip_id" {
+                    let pos = notices
+                        .iter()
+                        .position(|n| n.code == notice.code)
+                        .unwrap_or(notices.len());
+                    notices.insert(pos, notice);
+                } else {
+                    notices.push(notice);
+                }
             }
 
             // Java raises this from a generated SingleEntityValidator, which
@@ -846,7 +853,9 @@ pub fn validate_headers(file_name: &str, headers: &[String], notices: &mut Notic
             .iter()
             .map(|value| value.as_str())
             .collect();
-        for required in schema.required_fields {
+        let mut required_fields = schema.required_fields.to_vec();
+        required_fields.sort_unstable();
+        for required in &required_fields {
             if !header_set.contains(required) {
                 notices.push(missing_required_column_notice(file_name, required));
             }
@@ -2966,6 +2975,15 @@ mod tests_non_ascii {
                     .to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn trip_id_is_reported_before_service_id() {
+        let data = "route_id,service_id,trip_id\n1,毎日,赤".as_bytes();
+        assert_eq!(
+            non_ascii_fields("trips.txt", data),
+            vec!["trip_id", "service_id"]
+        );
     }
 
     #[test]

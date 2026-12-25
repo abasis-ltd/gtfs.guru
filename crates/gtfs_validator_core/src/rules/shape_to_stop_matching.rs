@@ -2,8 +2,8 @@ use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
 use super::sphere::{
-    approx_equals, distance_meters_vec, haversine_meters, lat_lng_distance_meters,
-    lat_lng_on_segment, lat_lng_to_vec, slerp_lat_lng, LatLng, NearSegment, Polyline,
+    distance_meters_vec, interpolate, lat_lng_distance_meters, lat_lng_to_vec, vec_to_lat_lng,
+    LatLng, Polyline, Vec3,
 };
 use crate::validation_context::thorough_mode_enabled;
 use crate::{
@@ -60,6 +60,9 @@ impl Validator for ShapeToStopMatchingValidator {
 
         let patterns = feed.stop_times.patterns();
         let lines: Vec<_> = shapes.packed().lines().collect();
+        let lines = crate::java_order::java_hashmap_iteration_order(&lines, |line| {
+            crate::java_order::java_string_hash(feed.pool.resolve(line.shape_id()).as_str())
+        });
         super::in_order::check_in_chunks(&lines, 8, notices, |_, line, local_notices| {
             if crate::is_cancelled() {
                 return;
@@ -335,7 +338,10 @@ fn stop_has_too_many_matches_notice(
         "stopName",
         stop_name_by_id(stops_by_id, problem.stop_time.stop_id),
     );
-    notice.insert_context_field("match", lat_lng_array(problem.match_result.location));
+    notice.insert_context_field(
+        "match",
+        lat_lng_array(vec_to_lat_lng(problem.match_result.location)),
+    );
     notice.insert_context_field("matchCount", problem.match_count);
     notice.field_order = vec![
         "tripCsvRowNumber".into(),
@@ -382,7 +388,10 @@ fn stops_match_out_of_order_notice(
         "stopName1",
         stop_name_by_id(stops_by_id, problem.stop_time.stop_id),
     );
-    notice.insert_context_field("match1", lat_lng_array(problem.match_result.location));
+    notice.insert_context_field(
+        "match1",
+        lat_lng_array(vec_to_lat_lng(problem.match_result.location)),
+    );
     notice.insert_context_field(
         "stopTimeCsvRowNumber2",
         stop_time_row(stop_times, prev_stop_time),
@@ -395,7 +404,7 @@ fn stops_match_out_of_order_notice(
         "stopName2",
         stop_name_by_id(stops_by_id, prev_stop_time.stop_id),
     );
-    notice.insert_context_field("match2", lat_lng_array(prev_match.location));
+    notice.insert_context_field("match2", lat_lng_array(vec_to_lat_lng(prev_match.location)));
     notice.field_order = vec![
         "tripCsvRowNumber".into(),
         "shapeId".into(),
@@ -444,7 +453,10 @@ fn populate_stop_too_far_notice(
     if let Some(stop_location) = stop_location {
         notice.insert_context_field("stopLocation", lat_lng_array(stop_location));
     }
-    notice.insert_context_field("match", lat_lng_array(problem.match_result.location));
+    notice.insert_context_field(
+        "match",
+        lat_lng_array(vec_to_lat_lng(problem.match_result.location)),
+    );
     notice.insert_context_field(
         "geoDistanceToShape",
         problem.match_result.geo_distance_to_shape,
@@ -464,7 +476,9 @@ fn populate_stop_too_far_notice(
                 .iter()
                 .map(|point| NoticeGeometryPoint::new(point[0], point[1]))
                 .collect(),
-            nearest_point: Some(notice_geometry_point(problem.match_result.location)),
+            nearest_point: Some(notice_geometry_point(vec_to_lat_lng(
+                problem.match_result.location,
+            ))),
         });
     }
 
@@ -915,8 +929,12 @@ impl ShapePoints {
         }
         if self.points.len() == 1 {
             let mut best_match = StopToShapeMatch::new();
-            let closest = self.points[0].location;
-            best_match.keep_best_match(closest, haversine_meters(location, closest), 0);
+            let closest = self.line.vertex(0);
+            best_match.keep_best_match(
+                closest,
+                distance_meters_vec(lat_lng_to_vec(location), closest),
+                0,
+            );
             if best_match.has_best_match() {
                 self.fill_location_match(&mut best_match);
             }
@@ -925,11 +943,7 @@ impl ShapePoints {
 
         let mut best_match = StopToShapeMatch::new();
         if let Some(segment) = self.line.nearest_segment(lat_lng_to_vec(location)) {
-            best_match.keep_best_match(
-                self.nearest_location(&segment),
-                segment.distance,
-                segment.index,
-            );
+            best_match.keep_best_match(segment.nearest, segment.distance, segment.index);
             self.fill_location_match(&mut best_match);
         }
         best_match
@@ -973,11 +987,7 @@ impl ShapePoints {
                 matches.push(local_match.clone());
                 local_match.clear_best_match();
             }
-            local_match.keep_best_match(
-                self.nearest_location(&segment),
-                segment.distance,
-                segment.index,
-            );
+            local_match.keep_best_match(segment.nearest, segment.distance, segment.index);
 
             next_index = segment.index + 1;
             distance_to_end_previous_segment =
@@ -1032,32 +1042,27 @@ impl ShapePoints {
             self.points[prev_index + 1]
         };
         let fraction = vertex_dist.fraction;
-        let location = if approx_equals(prev_point.location, next_point.location) {
-            prev_point.location
-        } else {
-            slerp_lat_lng(prev_point.location, next_point.location, fraction)
-        };
+        let location = interpolate(
+            self.line.vertex(prev_index),
+            self.line
+                .vertex((prev_index + 1).min(self.points.len() - 1)),
+            fraction,
+        );
         StopToShapeMatch::from_parts(
             prev_index,
             prev_point.user_distance
                 + fraction * (next_point.user_distance - prev_point.user_distance),
             prev_point.geo_distance
                 + fraction * (next_point.geo_distance - prev_point.geo_distance),
-            haversine_meters(stop_location, location),
+            distance_meters_vec(lat_lng_to_vec(stop_location), location),
             location,
         )
-    }
-
-    /// Coordinates of the point where a segment comes nearest to the stop.
-    fn nearest_location(&self, segment: &NearSegment) -> LatLng {
-        let end = |index: usize| (self.points[index].location, self.line.vertex(index));
-        lat_lng_on_segment(segment.nearest, end(segment.index), end(segment.index + 1))
     }
 
     fn fill_location_match(&self, match_result: &mut StopToShapeMatch) {
         let shape_point = self.points[match_result.index];
         match_result.geo_distance = shape_point.geo_distance
-            + haversine_meters(match_result.location, shape_point.location);
+            + distance_meters_vec(match_result.location, self.line.vertex(match_result.index));
         match_result.user_distance = 0.0;
     }
 }
@@ -1087,7 +1092,7 @@ struct StopToShapeMatch {
     user_distance: f64,
     geo_distance: f64,
     geo_distance_to_shape: f64,
-    location: LatLng,
+    location: Vec3,
 }
 
 impl StopToShapeMatch {
@@ -1097,7 +1102,7 @@ impl StopToShapeMatch {
             user_distance: 0.0,
             geo_distance: 0.0,
             geo_distance_to_shape: f64::INFINITY,
-            location: LatLng { lat: 0.0, lon: 0.0 },
+            location: Vec3::ZERO,
         }
     }
 
@@ -1106,7 +1111,7 @@ impl StopToShapeMatch {
         user_distance: f64,
         geo_distance: f64,
         geo_distance_to_shape: f64,
-        location: LatLng,
+        location: Vec3,
     ) -> Self {
         Self {
             index,
@@ -1121,7 +1126,7 @@ impl StopToShapeMatch {
         self.geo_distance_to_shape = f64::INFINITY;
     }
 
-    fn keep_best_match(&mut self, location: LatLng, geo_distance_to_shape: f64, index: usize) {
+    fn keep_best_match(&mut self, location: Vec3, geo_distance_to_shape: f64, index: usize) {
         if geo_distance_to_shape < self.geo_distance_to_shape {
             self.geo_distance_to_shape = geo_distance_to_shape;
             self.location = location;

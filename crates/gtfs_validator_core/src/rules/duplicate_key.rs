@@ -25,14 +25,16 @@ impl Validator for DuplicateKeyValidator {
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let pool = &feed.pool;
-        check_ids(
-            notices,
-            pool,
-            &feed.agency,
-            AGENCY_FILE,
-            "agency_id",
-            |row| row.agency_id.unwrap_or_default(),
-        );
+        if !feed.table_has_errors(AGENCY_FILE) {
+            check_ids(
+                notices,
+                pool,
+                &feed.agency,
+                AGENCY_FILE,
+                "agency_id",
+                |row| row.agency_id.unwrap_or_default(),
+            );
+        }
         if feed.stops.has_repeated_ids() {
             check_ids(notices, pool, &feed.stops, STOPS_FILE, "stop_id", |row| {
                 row.stop_id
@@ -225,7 +227,11 @@ impl Validator for DuplicateKeyValidator {
                 ));
             }
         }
-        if let Some(frequencies) = &feed.frequencies {
+        if let Some(frequencies) = feed
+            .frequencies
+            .as_ref()
+            .filter(|_| !feed.table_has_errors(FREQUENCIES_FILE))
+        {
             check_duplicate_keys(
                 notices,
                 &feed.pool,

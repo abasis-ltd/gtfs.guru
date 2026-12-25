@@ -102,7 +102,7 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        // Names that only differ in ASCII case have the same number.
+        // Names that only differ in case have the same number.
         let mut numbers = HashMap::new();
         let mut names = FxHashMap::default();
         for stop in &feed.stops.rows {
@@ -110,7 +110,7 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
             let number = stop
                 .stop_name
                 .as_ref()
-                .map(|name| *numbers.entry(name.to_ascii_lowercase()).or_insert(next));
+                .map(|name| *numbers.entry(name.to_lowercase()).or_insert(next));
             // The last row wins for a duplicated stop_id, blank or not.
             names.insert(stop.stop_id, number);
         }
@@ -137,7 +137,7 @@ impl Validator for TripHeadsignMatchesIntermediateStopValidator {
             else {
                 return;
             };
-            let Some(&name) = numbers.get(&headsign.to_ascii_lowercase()) else {
+            let Some(&name) = numbers.get(&headsign.to_lowercase()) else {
                 return;
             };
             let Some(run) = patterns.trip(trip.trip_id) else {
@@ -434,7 +434,13 @@ mod tests {
             "Elsewhere",
             "depot",
         ];
-        let found = [(2, "A", 1), (2, "C", 3), (4, "B", 2), (8, "", 5)];
+        let found = [
+            (2, "A", 1),
+            (2, "C", 3),
+            (4, "B", 2),
+            (5, "B", 2),
+            (8, "", 5),
+        ];
         assert_eq!(
             matches(&stops, &stop_times, &headsigns),
             found.map(|(row, stop_id, stop_sequence)| (

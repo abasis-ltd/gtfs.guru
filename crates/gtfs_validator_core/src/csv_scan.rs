@@ -57,6 +57,8 @@ pub struct UnescapedQuote {
     pub record: u64,
     /// The quoted value parsed up to the offending quote.
     pub parsed_content: String,
+    /// First character after whitespace following a closing quote, if any.
+    unexpected: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +67,38 @@ struct ColumnLimit {
     line_index: u64,
     record: u64,
     in_header: bool,
+}
+
+/// Runs of blank lines, indexed by the next data record (zero based).
+/// Even a file consisting entirely of newlines stores only one entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct BlankLines(Vec<(u64, u64)>);
+
+impl BlankLines {
+    fn add(&mut self, record: u64, count: u64) {
+        if let Some((at, total)) = self.0.last_mut() {
+            if *at == record {
+                *total += count;
+                return;
+            }
+        }
+        let previous = self.0.last().map_or(0, |entry| entry.1);
+        self.0.push((record, previous + count));
+    }
+
+    /// Shape runs carry the original file line for each vertex. Apply
+    /// offsets before packing, after filtering invalid records.
+    pub(crate) fn locate_shapes(&self, file: &str, rows: &mut [u64]) {
+        if self.0.is_empty() || file != "shapes.txt" {
+            return;
+        }
+        for row in rows {
+            let end = self.0.partition_point(|&(record, _)| record + 2 <= *row);
+            if end > 0 {
+                *row += self.0[end - 1].1;
+            }
+        }
+    }
 }
 
 /// Incremental scanner; feed bytes in any chunking (BOM already stripped),
@@ -83,7 +117,10 @@ pub struct CsvByteScanner {
     newlines: u64,
     column: u64,
     record: u64,
+    blanks: BlankLines,
     line_has_content: bool,
+    line_has_spaces: bool,
+    space_rows: u64,
     in_header: bool,
     field: Vec<u8>,
     headers: Vec<String>,
@@ -130,7 +167,10 @@ impl CsvByteScanner {
             newlines: 0,
             column: 0,
             record: 0,
+            blanks: BlankLines::default(),
             line_has_content: false,
+            line_has_spaces: false,
+            space_rows: 0,
             in_header: true,
             field: Vec::new(),
             headers: Vec::new(),
@@ -155,6 +195,11 @@ impl CsvByteScanner {
     /// find `lines` line feeds, `records` whole records and nothing to report.
     #[cfg(feature = "parallel")]
     pub(crate) fn clean(bytes: &[u8], lines: u64, records: u64) -> Self {
+        if lines + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n")) > records {
+            let mut scanner = Self::resume(false);
+            scanner.push(bytes);
+            return scanner;
+        }
         let chars = if bytes.is_ascii() {
             bytes.len() as u64
         } else {
@@ -201,6 +246,14 @@ impl CsvByteScanner {
         self.chars += next.chars;
         self.newlines += next.newlines;
         self.column = next.column;
+        let mut previous = 0;
+        for (record, total) in next.blanks.0 {
+            self.blanks
+                .add(self.record + self.space_rows + record, total - previous);
+            previous = total;
+        }
+        self.space_rows += next.space_rows;
+        self.line_has_spaces = next.line_has_spaces;
         self.record += next.record;
         self.line_has_content = next.line_has_content;
         self.field = next.field;
@@ -208,6 +261,11 @@ impl CsvByteScanner {
             self.in_header = next.in_header;
             self.headers = next.headers;
         }
+    }
+
+    #[cfg(feature = "parallel")]
+    pub(crate) fn blanks(&self) -> &BlankLines {
+        &self.blanks
     }
 
     /// Data records completed so far, or before the failure if there was one.
@@ -280,6 +338,16 @@ impl CsvByteScanner {
             self.inspect_line_ending(b);
             if self.state != QuoteState::Failed {
                 self.inspect_quote(b);
+            } else if let Some(quote) = &mut self.unescaped_quote {
+                // A code point can straddle two input buffers.
+                let bytes = &mut quote.unexpected;
+                if !bytes.is_empty()
+                    && bytes.len() < 4
+                    && bytes[0].leading_ones() as usize > bytes.len()
+                    && b & 0xc0 == 0x80
+                {
+                    bytes.push(b);
+                }
             }
         }
     }
@@ -297,6 +365,7 @@ impl CsvByteScanner {
             self.end_header_field();
         }
         ScanReport {
+            blanks: self.blanks,
             invalid_line_ending: self.invalid_line_ending,
             unescaped_quote: self.unescaped_quote,
             column_limit: self.column_limit,
@@ -339,6 +408,7 @@ impl CsvByteScanner {
                 if b == b'\n' {
                     self.end_line();
                 } else if is_ws(b) {
+                    self.line_has_spaces |= b != b'\r';
                 } else if b == b'"' {
                     self.line_has_content = true;
                     self.field.clear();
@@ -383,7 +453,7 @@ impl CsvByteScanner {
                 } else if is_ws(b) {
                     self.state = QuoteState::AfterQuoted;
                 } else {
-                    self.fail();
+                    self.fail(b);
                 }
             }
             QuoteState::AfterQuoted => {
@@ -392,15 +462,20 @@ impl CsvByteScanner {
                 } else if b == b'\n' {
                     self.end_line();
                 } else if !is_ws(b) {
-                    self.fail();
+                    self.fail(b);
                 }
             }
             QuoteState::Failed => {}
         }
     }
 
-    fn fail(&mut self) {
+    fn fail(&mut self, b: u8) {
         self.unescaped_quote = Some(UnescapedQuote {
+            unexpected: if self.state == QuoteState::AfterQuoted {
+                vec![b]
+            } else {
+                Vec::new()
+            },
             char_index: self.chars,
             column_index: self.column,
             line_index: self.newlines,
@@ -444,7 +519,13 @@ impl CsvByteScanner {
             } else {
                 self.record += 1;
             }
+        } else if self.line_has_spaces {
+            // csv_univocity keeps whitespace-only rows for empty_row.
+            self.space_rows += 1;
+        } else {
+            self.blanks.add(self.record + self.space_rows, 1);
         }
+        self.line_has_spaces = false;
         self.field.clear();
         self.column = 0;
         self.line_has_content = false;
@@ -470,6 +551,7 @@ impl CsvByteScanner {
 /// What a scan found in one file.
 #[derive(Debug, Default, Clone)]
 pub struct ScanReport {
+    blanks: BlankLines,
     /// 1-based line number and kind (`CR` or `CRCRLF`) of the first bad line
     /// ending.
     pub invalid_line_ending: Option<(u64, &'static str)>,
@@ -579,6 +661,8 @@ impl ScanReport {
         if self.parse_failed() {
             table.rows.clear();
             table.row_numbers.clear();
+        } else {
+            self.blanks.locate_shapes(file_name, &mut table.row_numbers);
         }
         self.report(file_name, notices);
     }
@@ -665,8 +749,13 @@ fn unescaped_quote_notice(
         headers.join(", "),
         quote.parsed_content,
     );
+    let reason = if quote.unexpected.is_empty() {
+        "Unescaped quote character '\"' inside quoted value of CSV field. To allow unescaped quotes, set 'parseUnescapedQuotes' to 'true' in the CSV parser settings. Cannot parse CSV input.".to_owned()
+    } else {
+        format!("Unexpected character '{}' following quoted value of CSV field. Expecting ','. Cannot parse CSV input.",String::from_utf8_lossy(&quote.unexpected))
+    };
     let message = format!(
-        "com.univocity.parsers.common.TextParsingException - Unescaped quote character '\"' inside quoted value of CSV field. To allow unescaped quotes, set 'parseUnescapedQuotes' to 'true' in the CSV parser settings. Cannot parse CSV input.\n{state}\nParser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null\n{state}",
+        "com.univocity.parsers.common.TextParsingException - {reason}\n{state}\nParser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null\n{state}",
         max_chars = max_chars_per_column(file_name),
     );
     parse_error_notice(
@@ -749,6 +838,31 @@ mod tests {
 
     fn ending(data: &str) -> Option<(u64, &'static str)> {
         scan(data.as_bytes()).invalid_line_ending
+    }
+
+    #[test]
+    fn identifies_character_after_whitespace_across_buffers() {
+        let data = "name\n\"stop\" Еnd".as_bytes();
+        for split in 0..=data.len() {
+            let mut scanner = CsvByteScanner::new();
+            scanner.push(&data[..split]);
+            scanner.push(&data[split..]);
+            let error = scanner.finish(true).unescaped_quote.unwrap();
+            let notice = unescaped_quote_notice("stops.txt", &error, &[]);
+            assert!(notice.context["message"]
+                .as_str()
+                .unwrap()
+                .contains("Unexpected character 'Е' following quoted value"));
+        }
+    }
+
+    #[test]
+    fn shape_line_numbers_skip_blank_runs_and_rejected_rows() {
+        let scan = scan(b"header\r\n1\r\n\r\n\r\n2\r\n3\r\n\r\n4");
+        let mut rows = [2, 4, 5];
+        scan.blanks.locate_shapes("shapes.txt", &mut rows);
+        assert_eq!(rows, [2, 6, 8]);
+        assert_eq!(scan.blanks.0.len(), 2);
     }
 
     #[test]

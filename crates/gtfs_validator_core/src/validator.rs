@@ -8,6 +8,10 @@ use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice};
 
 pub trait Validator: Send + Sync {
     fn name(&self) -> &'static str;
+    /// Single-entity rules run in the same order as their source tables.
+    fn source_file(&self) -> Option<&'static str> {
+        None
+    }
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer);
 }
 
@@ -90,6 +94,21 @@ impl ValidatorRunner {
         }
     }
 
+    fn ordered(&self, feed: &GtfsFeed) -> Vec<(usize, &dyn Validator)> {
+        let mut validators: Vec<_> = self
+            .validators
+            .iter()
+            .enumerate()
+            .map(|(index, validator)| (index, validator.as_ref()))
+            .collect();
+        validators.sort_by_key(|(_, validator)| {
+            validator
+                .source_file()
+                .map_or(usize::MAX, |file| feed.file_index(file))
+        });
+        validators
+    }
+
     #[cfg(feature = "parallel")]
     fn run_parallel(
         &self,
@@ -99,13 +118,12 @@ impl ValidatorRunner {
         timing: Option<&crate::timing::TimingCollector>,
     ) -> (NoticeContainer, Option<Incomplete>) {
         let notice_limit = ctx.notice_group_limit;
-        self.validators
-            .par_iter()
-            .enumerate()
+        self.ordered(feed)
+            .into_par_iter()
             .map(|(index, validator)| {
                 // Propagate thread-local context to worker thread
                 let _guards = ctx.apply();
-                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
+                self.run_tracked(index, validator, feed, progress, timing)
             })
             .reduce(
                 // rayon may call the identity on worker threads where the
@@ -129,12 +147,9 @@ impl ValidatorRunner {
         // Set context once for sequential execution
         let _guards = ctx.apply();
 
-        self.validators
-            .iter()
-            .enumerate()
-            .map(|(index, validator)| {
-                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
-            })
+        self.ordered(feed)
+            .into_iter()
+            .map(|(index, validator)| self.run_tracked(index, validator, feed, progress, timing))
             .fold(
                 (
                     NoticeContainer::with_group_limit(ctx.notice_group_limit),
@@ -595,6 +610,7 @@ mod tests {
 
     fn dummy_feed() -> GtfsFeed {
         GtfsFeed {
+            file_order: Vec::new(),
             agency: empty_table(),
             stops: empty_table().into(),
             routes: empty_table().into(),

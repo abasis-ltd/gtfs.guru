@@ -32,6 +32,7 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
         }
         let service_dates = build_service_dates(feed);
         let mut intersections = ServiceIntersectionCache::new(&service_dates);
+        let mut keys = Vec::new();
         let mut blocks: HashMap<StringId, Vec<TripInterval>> = HashMap::new();
 
         for (index, trip) in until_cancelled(feed.trips.rows.iter().enumerate()) {
@@ -39,6 +40,10 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
             let Some(block_id) = trip.block_id.filter(|id| id.0 != 0) else {
                 continue;
             };
+            blocks.entry(block_id).or_insert_with(|| {
+                keys.push(block_id);
+                Vec::new()
+            });
             let trip_id = trip.trip_id;
             let service_id = trip.service_id;
             if trip_id.0 == 0 || service_id.0 == 0 {
@@ -79,12 +84,13 @@ impl Validator for BlockTripsWithOverlappingStopTimesValidator {
             });
         }
 
-        let mut groups: Vec<_> = blocks.into_iter().collect();
-        groups.sort_by(|(left_id, _), (right_id, _)| {
-            feed.pool
-                .resolve(*left_id)
-                .cmp(&feed.pool.resolve(*right_id))
+        let order = crate::java_order::java_hashmap_iteration_order(&keys, |id| {
+            crate::java_order::java_string_hash(feed.pool.resolve(*id).as_str())
         });
+        let mut groups: Vec<_> = order
+            .into_iter()
+            .map(|id| (id, blocks.remove(&id).unwrap()))
+            .collect();
         for (_, intervals) in &mut groups {
             // Stable, like Collections.sort: ties keep trips.txt order.
             intervals.sort_by_key(|interval| {

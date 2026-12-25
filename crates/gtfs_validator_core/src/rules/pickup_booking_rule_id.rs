@@ -14,7 +14,10 @@ impl Validator for PickupBookingRuleIdValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.booking_rules.is_none() {
+        if feed.booking_rules.is_none()
+            || feed.table_has_errors(crate::feed::BOOKING_RULES_FILE)
+            || feed.table_has_errors(crate::feed::STOP_TIMES_FILE)
+        {
             return;
         }
 

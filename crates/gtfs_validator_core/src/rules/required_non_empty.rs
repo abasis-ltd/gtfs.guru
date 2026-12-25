@@ -22,12 +22,14 @@ impl Validator for RequiredTablesNotEmptyValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let (agency, routes, trips) = (&feed.agency, &feed.routes, &feed.trips);
         let stop_times = &feed.stop_times;
-        for (file, headers, row_count) in [
+        let mut files = [
             (AGENCY_FILE, &agency.headers[..], agency.rows.len()),
             (ROUTES_FILE, &routes.headers[..], routes.rows.len()),
             (TRIPS_FILE, &trips.headers[..], trips.rows.len()),
             (STOP_TIMES_FILE, stop_times.headers(), stop_times.len()),
-        ] {
+        ];
+        files.sort_by_key(|(file, _, _)| feed.file_index(file));
+        for (file, headers, row_count) in files {
             if headers.is_empty() || row_count > 0 {
                 continue;
             }

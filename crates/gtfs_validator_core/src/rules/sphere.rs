@@ -20,7 +20,7 @@ pub(super) struct Vec3 {
 }
 
 impl Vec3 {
-    const ZERO: Self = Self {
+    pub(super) const ZERO: Self = Self {
         x: 0.0,
         y: 0.0,
         z: 0.0,
@@ -202,28 +202,22 @@ impl Cap {
     }
 }
 
-pub(super) fn approx_equals(a: LatLng, b: LatLng) -> bool {
-    (a.lat - b.lat).abs() < 1e-9 && (a.lon - b.lon).abs() < 1e-9
-}
-
 pub(super) fn lat_lng_to_vec(point: LatLng) -> Vec3 {
     let lat = point.lat.to_radians();
     let lon = point.lon.to_radians();
-    let cos_lat = lat.cos();
+    let cos_lat = super::java_trig::cos(lat);
     Vec3 {
-        x: cos_lat * lon.cos(),
-        y: cos_lat * lon.sin(),
-        z: lat.sin(),
+        x: cos_lat * super::java_trig::cos(lon),
+        y: cos_lat * super::java_trig::sin(lon),
+        z: super::java_trig::sin(lat),
     }
 }
 
 /// `new S2LatLng(S2Point)`: `atan2(z, sqrt(x² + y²))` and `atan2(y, x)` on
 /// the point as given, so reported match coordinates round the same way.
-fn vec_to_lat_lng(point: Vec3) -> LatLng {
-    let lat = point
-        .z
-        .atan2((point.x * point.x + point.y * point.y).sqrt());
-    let lon = point.y.atan2(point.x);
+pub(super) fn vec_to_lat_lng(point: Vec3) -> LatLng {
+    let lat = libm::atan2(point.z, (point.x * point.x + point.y * point.y).sqrt());
+    let lon = libm::atan2(point.y, point.x);
     LatLng {
         lat: lat.to_degrees(),
         lon: lon.to_degrees(),
@@ -241,7 +235,7 @@ fn angular_distance(a: Vec3, b: Vec3) -> f64 {
     let cross = a.cross(b);
     let sin = cross.norm();
     let cos = a.dot(b);
-    sin.atan2(cos)
+    libm::atan2(sin, cos)
 }
 
 pub(super) fn distance_meters_vec(a: Vec3, b: Vec3) -> f64 {
@@ -388,27 +382,20 @@ fn s2_distance2(x: Vec3, a: Vec3) -> f64 {
     dx * dx + dy * dy + dz * dz
 }
 
-pub(super) fn haversine_meters(a: LatLng, b: LatLng) -> f64 {
-    distance_meters_vec(lat_lng_to_vec(a), lat_lng_to_vec(b))
-}
-
-pub(super) fn slerp_lat_lng(a: LatLng, b: LatLng, fraction: f64) -> LatLng {
-    let a_vec = lat_lng_to_vec(a);
-    let b_vec = lat_lng_to_vec(b);
-    let mut dot = a_vec.dot(b_vec);
-    if dot > 1.0 {
-        dot = 1.0;
-    } else if dot < -1.0 {
-        dot = -1.0;
-    }
-    let theta = dot.acos();
-    if theta.abs() < 1e-12 {
+/// S2EdgeUtil.interpolate uses the angle of the edge, including for
+/// very short edges where acos(dot) would round the angle to zero.
+pub(super) fn interpolate(a: Vec3, b: Vec3, fraction: f64) -> Vec3 {
+    let angle = angular_distance(a, b);
+    if angle <= 1e-15 || fraction == 0.0 {
         return a;
     }
-    let sin_theta = theta.sin();
-    let w1 = ((1.0 - fraction) * theta).sin() / sin_theta;
-    let w2 = (fraction * theta).sin() / sin_theta;
-    vec_to_lat_lng(a_vec.scale(w1).add(b_vec.scale(w2)))
+    if fraction == 1.0 {
+        return b;
+    }
+    let distance = fraction * angle;
+    let w2 = super::java_trig::sin(distance) / super::java_trig::sin(angle);
+    let w1 = super::java_trig::cos(distance) - w2 * super::java_trig::cos(angle);
+    s2_normalize(a.scale(w1).add(b.scale(w2)))
 }
 
 #[cfg(test)]

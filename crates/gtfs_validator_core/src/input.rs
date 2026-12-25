@@ -208,6 +208,13 @@ impl GtfsInputReader {
     }
 
     pub fn get_files_with_sizes(&self) -> Result<HashMap<String, u64>, GtfsInputError> {
+        self.files_in_order().map(|(sizes, _)| sizes)
+    }
+
+    pub(crate) fn files_in_order(
+        &self,
+    ) -> Result<(HashMap<String, u64>, Vec<String>), GtfsInputError> {
+        let mut order = Vec::new();
         match self.source {
             GtfsInputSource::Directory => {
                 let mut files = HashMap::new();
@@ -233,10 +240,12 @@ impl GtfsInputReader {
                                 source: err,
                             })?
                             .len();
+                        order.push(name.clone());
                         files.insert(name, size);
                     }
                 }
-                Ok(files)
+                order.sort();
+                Ok((files, order))
             }
             GtfsInputSource::Zip => {
                 let mut archive = self.open_archive()?;
@@ -253,11 +262,12 @@ impl GtfsInputReader {
                         // Only include root-level files (mirroring current logic)
                         let name = file.name().to_string();
                         if !(name.contains('/') || name.contains('\\')) {
-                            files.insert(name, file.size());
+                            order.push(name.clone());
+                            files.entry(name).or_insert(file.size());
                         }
                     }
                 }
-                Ok(files)
+                Ok((files, order))
             }
         }
     }

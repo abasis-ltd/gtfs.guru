@@ -14,6 +14,7 @@ default = ["parallel"]
 parallel = ["rayon", "dep:csv-core", "dep:memchr", "dep:crc32fast"]
 
 [dependencies]
+libm = "0.2.15"
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }

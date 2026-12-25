@@ -24,8 +24,10 @@ impl Validator for ShapeIncreasingDistanceValidator {
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         if let Some(shapes) = &feed.shapes {
-            let mut lines: Vec<ShapeLine> = shapes.packed().lines().collect();
-            lines.sort_by_cached_key(|line| feed.pool.resolve(line.shape_id()));
+            let lines: Vec<ShapeLine> = shapes.packed().lines().collect();
+            let lines = crate::java_order::java_hashmap_iteration_order(&lines, |line| {
+                crate::java_order::java_string_hash(feed.pool.resolve(line.shape_id()).as_str())
+            });
 
             let check_jumps = thorough_mode_enabled() && !feed.table_has_errors(SHAPES_FILE);
             for line in &lines {
@@ -73,7 +75,7 @@ impl Validator for ShapeIncreasingDistanceValidator {
                         continue;
                     }
 
-                    let distance = haversine_meters(prev.0, prev.1, curr.0, curr.1);
+                    let distance = haversine_meters(curr.0, curr.1, prev.0, prev.1);
                     if distance >= DISTANCE_THRESHOLD_METERS {
                         notices.push(shape_notice(
                             CODE_EQUAL_SHAPE_DISTANCE_DIFF_COORDS,
@@ -206,17 +208,7 @@ fn shape_notice(
 }
 
 fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    // S2Earth's radius, matching the canonical validator's measurements.
-    let radius_meters = 6_371_010.0;
-    let lat1_rad = lat1.to_radians();
-    let lat2_rad = lat2.to_radians();
-    let delta_lat = (lat2 - lat1).to_radians();
-    let delta_lon = (lon2 - lon1).to_radians();
-
-    let a = (delta_lat / 2.0).sin().powi(2)
-        + lat1_rad.cos() * lat2_rad.cos() * (delta_lon / 2.0).sin().powi(2);
-    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
-    radius_meters * c
+    super::s2_earth::distance_meters(lat1, lon1, lat2, lon2)
 }
 
 #[cfg(test)]

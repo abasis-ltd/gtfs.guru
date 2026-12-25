@@ -14,6 +14,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Default CLI JSON follows MobilityData 9.0.1. Use `--thorough` for
+  `service_never_active` and extra map fields in samples. HTML retains the
+  full map data. Rust callers constructing a `GtfsFeed` directly should set
+  `file_order` to the input table names or use an empty vector.
+- Match the Java expiration boundaries, required and recommended fields,
+  booking and frequency checks, Unicode headsign comparisons, shape line
+  numbers and CSV errors. Merge diagnostics in source order before sampling.
+  Spherical projections retain their 3D coordinates through distance and
+  ordering checks to match the Java reference near shared vertices.
+
 - The CLI shares one ZIP directory across loaders. Large trips and shapes
   are packed as their CSV blocks arrive. Repeated trips share stop sequences
   and relative times. Validation no longer needs a row index per trip.

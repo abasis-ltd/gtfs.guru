@@ -12,6 +12,10 @@ const CODE_MISSING_RECOMMENDED_FIELD: &str = "missing_recommended_field";
 pub struct TripHeadsignRecommendedValidator;
 
 impl Validator for TripHeadsignRecommendedValidator {
+    fn source_file(&self) -> Option<&'static str> {
+        Some(crate::feed::TRIPS_FILE)
+    }
+
     fn name(&self) -> &'static str {
         "trip_headsign_recommended"
     }

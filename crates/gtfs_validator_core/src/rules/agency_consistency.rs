@@ -11,6 +11,10 @@ const CODE_INCONSISTENT_AGENCY_LANG: &str = "inconsistent_agency_lang";
 pub struct AgencyConsistencyValidator;
 
 impl Validator for AgencyConsistencyValidator {
+    fn source_file(&self) -> Option<&'static str> {
+        Some(crate::feed::AGENCY_FILE)
+    }
+
     fn name(&self) -> &'static str {
         "agency_consistency"
     }

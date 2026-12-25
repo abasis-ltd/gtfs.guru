@@ -35,7 +35,7 @@ impl Validator for TransferDistanceValidator {
             let Some((to_lat, to_lon)) = stop_or_parent_coords(to_stop_id, feed) else {
                 continue;
             };
-            let distance_meters = haversine_meters(from_lat, from_lon, to_lat, to_lon);
+            let distance_meters = point_distance_meters(from_lat, from_lon, to_lat, to_lon);
             let distance_km = distance_meters / 1000.0;
 
             if distance_meters > MAX_DISTANCE_METERS {
@@ -118,18 +118,19 @@ fn transfer_distance_notice(
     notice
 }
 
-fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    // S2Earth's radius, matching the canonical validator's measurements.
-    let radius_meters = 6_371_010.0;
-    let lat1_rad = lat1.to_radians();
-    let lat2_rad = lat2.to_radians();
-    let delta_lat = (lat2 - lat1).to_radians();
-    let delta_lon = (lon2 - lon1).to_radians();
-
-    let a = (delta_lat / 2.0).sin().powi(2)
-        + lat1_rad.cos() * lat2_rad.cos() * (delta_lon / 2.0).sin().powi(2);
-    let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
-    radius_meters * c
+fn point_distance_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    use super::sphere::{distance_meters_vec, lat_lng_to_vec, LatLng};
+    // TransferDistanceValidator calls the S2Point overload.
+    distance_meters_vec(
+        lat_lng_to_vec(LatLng {
+            lat: lat1,
+            lon: lon1,
+        }),
+        lat_lng_to_vec(LatLng {
+            lat: lat2,
+            lon: lon2,
+        }),
+    )
 }
 
 #[cfg(test)]

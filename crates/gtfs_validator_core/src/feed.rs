@@ -147,10 +147,47 @@ pub struct GtfsFeed {
     pub translations: Option<CsvTable<Translation>>,
     pub licenses: Option<CsvTable<License>>,
     pub pool: crate::StringPool,
+    /// Table order in the input, used for deterministic notice sampling.
+    pub file_order: Vec<&'static str>,
     pub table_statuses: HashMap<&'static str, TableStatus>,
 }
 
+// Java merges per-file loader diagnostics in input order. Do this before
+// applying the global sample cap, independently of worker completion order.
+fn merge_file_notices(
+    names: Vec<String>,
+    mut batches: Vec<(&'static str, NoticeContainer)>,
+    notices: &mut NoticeContainer,
+) -> Vec<&'static str> {
+    let order: Vec<_> = names
+        .iter()
+        .filter_map(|name| {
+            GTFS_FILE_NAMES
+                .iter()
+                .copied()
+                .find(|file| file.eq_ignore_ascii_case(name))
+        })
+        .collect();
+    batches.sort_by_key(|(file, _)| {
+        order
+            .iter()
+            .position(|name| name == file)
+            .unwrap_or(usize::MAX)
+    });
+    for (_, batch) in batches {
+        notices.merge(batch);
+    }
+    order
+}
+
 impl GtfsFeed {
+    pub(crate) fn file_index(&self, file: &str) -> usize {
+        self.file_order
+            .iter()
+            .position(|name| *name == file)
+            .unwrap_or(usize::MAX)
+    }
+
     pub fn table_status(&self, file_name: &str) -> TableStatus {
         self.table_statuses
             .get(file_name)
@@ -239,7 +276,7 @@ impl GtfsFeed {
         notices: &mut NoticeContainer,
         progress: Option<&dyn ProgressHandler>,
     ) -> Result<Self, GtfsInputError> {
-        let file_sizes = reader.get_files_with_sizes()?;
+        let (file_sizes, names) = reader.files_in_order()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let mut loaded_bytes = 0u64;
 
@@ -256,6 +293,7 @@ impl GtfsFeed {
 
         let mut table_statuses = HashMap::new();
 
+        let mut batches = Vec::new();
         macro_rules! load_file {
             ($file:expr) => {{
                 if let Some(p) = progress {
@@ -264,7 +302,7 @@ impl GtfsFeed {
                 let mut local_notices = NoticeContainer::new();
                 let res = reader.read_optional_csv_with_notices($file, &mut local_notices, &pool);
                 record_table_status(&mut table_statuses, $file, &res, &local_notices);
-                notices.merge(local_notices);
+                batches.push(($file, local_notices));
                 if let Some(p) = progress {
                     if let Some(size) = file_sizes.get($file) {
                         loaded_bytes += size;
@@ -355,6 +393,7 @@ impl GtfsFeed {
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
         let licenses = load_file!(LICENSES_FILE)?;
+        let file_order = merge_file_notices(names, batches, notices);
 
         Ok(Self {
             agency,
@@ -391,6 +430,7 @@ impl GtfsFeed {
             translations,
             licenses,
             pool,
+            file_order,
             table_statuses,
         })
     }
@@ -547,7 +587,7 @@ impl GtfsFeed {
         use crate::csv_blocks::Runs;
         use crate::shape_lines::LineBuilder;
         use crate::trip_patterns::PatternBuilder;
-        let file_sizes = reader.get_files_with_sizes()?;
+        let (file_sizes, names) = reader.files_in_order()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let loaded_bytes = AtomicU64::new(0);
 
@@ -826,16 +866,34 @@ impl GtfsFeed {
                                             },
                                         );
 
-                                        let mut n = NoticeContainer::new();
-                                        // Merge all notices
-                                        for container in [
-                                            n_a, n_b, n_c, n_d, n_e, n_f, n_g, n_h, n_i, n_j, n_k,
-                                            n_l, n_m, n_n, n_o, n_p, n_q, n_r, n_s, n_t, n_u, n_v,
-                                            n_w, n_x, n_y, n_z,
-                                        ] {
-                                            n.merge(container);
-                                        }
-
+                                        let n = vec![
+                                            (AGENCY_FILE, n_a),
+                                            (CALENDAR_FILE, n_b),
+                                            (FARE_ATTRIBUTES_FILE, n_c),
+                                            (FARE_RULES_FILE, n_d),
+                                            (FARE_MEDIA_FILE, n_e),
+                                            (FARE_PRODUCTS_FILE, n_f),
+                                            (FARE_LEG_RULES_FILE, n_g),
+                                            (FARE_TRANSFER_RULES_FILE, n_h),
+                                            (FARE_LEG_JOIN_RULES_FILE, n_i),
+                                            (AREAS_FILE, n_j),
+                                            (STOP_AREAS_FILE, n_k),
+                                            (TIMEFRAMES_FILE, n_l),
+                                            (RIDER_CATEGORIES_FILE, n_m),
+                                            (FREQUENCIES_FILE, n_n),
+                                            (TRANSFERS_FILE, n_o),
+                                            (LOCATION_GROUPS_FILE, n_p),
+                                            (LOCATION_GROUP_STOPS_FILE, n_q),
+                                            (LOCATIONS_GEOJSON_FILE, n_r),
+                                            (BOOKING_RULES_FILE, n_s),
+                                            (NETWORKS_FILE, n_t),
+                                            (ROUTE_NETWORKS_FILE, n_u),
+                                            (FEED_INFO_FILE, n_v),
+                                            (ATTRIBUTIONS_FILE, n_w),
+                                            (LEVELS_FILE, n_x),
+                                            (PATHWAYS_FILE, n_y),
+                                            (TRANSLATIONS_FILE, n_z),
+                                        ];
                                         (
                                             (
                                                 (
@@ -883,14 +941,16 @@ impl GtfsFeed {
             },
         );
 
-        // Merge all notices
-        notices.merge(n1);
-        notices.merge(n2);
-        notices.merge(n3);
-        notices.merge(n4);
-        notices.merge(n5);
-        notices.merge(n6);
-        notices.merge(n7);
+        let mut batches = n7;
+        batches.extend([
+            (STOP_TIMES_FILE, n1),
+            (SHAPES_FILE, n2),
+            (TRIPS_FILE, n3),
+            (CALENDAR_DATES_FILE, n4),
+            (STOPS_FILE, n5),
+            (ROUTES_FILE, n6),
+        ]);
+        let file_order = merge_file_notices(names, batches, notices);
 
         // Unpack "others"
         let (
@@ -1079,6 +1139,7 @@ impl GtfsFeed {
             translations,
             licenses,
             pool,
+            file_order,
             table_statuses,
         })
     }
@@ -1130,6 +1191,8 @@ impl GtfsFeed {
 
         let mut table_statuses = HashMap::new();
 
+        let names = reader.list_files()?;
+        let mut batches = Vec::new();
         macro_rules! load_file {
             ($file:expr) => {{
                 if let Some(p) = progress {
@@ -1146,7 +1209,7 @@ impl GtfsFeed {
                     );
                 }
                 record_table_status(&mut table_statuses, $file, &res, &local_notices);
-                notices.merge(local_notices);
+                batches.push(($file, local_notices));
                 if let Some(p) = progress {
                     p.on_finish_file_load($file);
                 }
@@ -1229,6 +1292,7 @@ impl GtfsFeed {
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
         let licenses = load_file!(LICENSES_FILE)?;
+        let file_order = merge_file_notices(names, batches, notices);
 
         let index_started = web_time::Instant::now();
         let stop_times = StopTimes::pack(stop_times);
@@ -1275,6 +1339,7 @@ impl GtfsFeed {
             translations,
             licenses,
             pool,
+            file_order,
             table_statuses,
         })
     }

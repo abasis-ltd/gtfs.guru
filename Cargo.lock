@@ -1739,6 +1739,7 @@ dependencies = [
  "flate2",
  "gtfs-guru-model",
  "hashbrown 0.16.1",
+ "libm",
  "memchr",
  "rayon",
  "regex",

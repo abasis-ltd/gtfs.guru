@@ -60,6 +60,22 @@ pub struct ValidationReport {
 }
 
 impl ValidationReport {
+    /// Omit the extra map data from canonical CLI samples. HTML and adapters
+    /// that render interactive maps keep the complete notice contexts.
+    pub fn without_map_extensions(mut self) -> Self {
+        for group in &mut self.notices {
+            for sample in &mut group.sample_notices {
+                sample.fields.retain(|(field, _)| {
+                    !matches!(
+                        field.as_str(),
+                        "geometry" | "stopLocation" | "shapePath" | "matchIndex"
+                    )
+                });
+            }
+        }
+        self
+    }
+
     pub fn from_container(container: &NoticeContainer) -> Self {
         Self {
             summary: None,

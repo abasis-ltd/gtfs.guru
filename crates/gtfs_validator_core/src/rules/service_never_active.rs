@@ -19,6 +19,10 @@ impl Validator for ServiceNeverActiveValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
+        // This is an additional diagnostic, absent from MobilityData 9.
+        if !crate::validation_context::thorough_mode_enabled() {
+            return;
+        }
         let Some(calendar) = &feed.calendar else {
             return;
         };
@@ -100,6 +104,7 @@ mod tests {
         });
 
         let mut notices = NoticeContainer::new();
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
         ServiceNeverActiveValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -127,6 +132,7 @@ mod tests {
         });
 
         let mut notices = NoticeContainer::new();
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
         ServiceNeverActiveValidator.validate(&feed, &mut notices);
 
         assert!(notices.is_empty());
@@ -152,6 +158,7 @@ mod tests {
         });
 
         let mut notices = NoticeContainer::new();
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
         ServiceNeverActiveValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 1);
@@ -169,6 +176,7 @@ mod tests {
         });
 
         let mut notices = NoticeContainer::new();
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
         ServiceNeverActiveValidator.validate(&feed, &mut notices);
 
         assert!(notices.is_empty());

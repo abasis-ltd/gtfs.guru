@@ -93,6 +93,11 @@ impl Validator for FrequenciesValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         if let Some(frequencies) = &feed.frequencies {
             for (index, freq) in frequencies.rows.iter().enumerate() {
+                // Zero is rejected as a non-positive headway before the
+                // canonical range validator sees the row.
+                if freq.headway_secs == 0 {
+                    continue;
+                }
                 let row_number = frequencies.row_number(index);
                 let trip_id = freq.trip_id;
                 let trip_id_value = feed.pool.resolve(trip_id);

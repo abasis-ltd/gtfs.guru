@@ -27,6 +27,16 @@ impl Validator for BookingRulesEntityValidator {
         };
 
         for (index, rule) in booking_rules.rows.iter().enumerate() {
+            if [rule.info_url, rule.booking_url]
+                .into_iter()
+                .flatten()
+                .any(|id| {
+                    id.0 != 0
+                        && !crate::csv_validation::is_valid_url(feed.pool.resolve(id).as_str())
+                })
+            {
+                continue;
+            }
             let row_number = booking_rules.row_number(index);
             let booking_rule_id = feed.pool.resolve(rule.booking_rule_id);
             let booking_rule_id = booking_rule_id.as_str();
