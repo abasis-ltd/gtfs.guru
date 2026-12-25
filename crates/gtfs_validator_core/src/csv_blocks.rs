@@ -33,7 +33,8 @@ use rayon::prelude::*;
 use serde::de::DeserializeOwned;
 
 use crate::csv_reader::{
-    deserialize_validate_record, map_csv_error, with_worker_context, CsvParseError, CsvTable,
+    deserialize_validate_record, map_csv_error, reserve_rows, with_worker_context, CsvParseError,
+    CsvTable,
 };
 use crate::csv_scan::CsvByteScanner;
 use crate::csv_typed::{IdCache, Plan, TypedRows, PADDING};
@@ -50,6 +51,9 @@ pub(crate) const BLOCK_BYTES: usize = if cfg!(gtfs_small_blocks) {
 } else {
     1 << 20
 };
+
+/// How far a table may grow in one step, see [`reserve_rows`].
+const MAX_GROWTH: f64 = 4.0;
 
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
@@ -659,33 +663,6 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
     }
 }
 
-/// See [`reserve_rows`].
-const MAX_GROWTH: f64 = 4.0;
-
-/// Grows `rows` to the expected size of the table instead of doubling it: for
-/// tens of millions of rows the spare half, and the old copy that is alive
-/// while it is being moved, outweigh the table itself.
-///
-/// The size of a zip member is whatever the archive says, so it only steers
-/// the estimate: no step reserves more than `MAX_GROWTH` times the rows that
-/// were really read. The steps are fractions of the expected size, so the last
-/// move happens a quarter of the way in, while two copies are still small.
-fn reserve_rows<T>(rows: &mut Vec<T>, additional: usize, bytes_read: u64, file_bytes: u64) {
-    if rows.capacity() - rows.len() >= additional {
-        return;
-    }
-    let needed = rows.len() + additional;
-    let mut expected = needed as f64 * (file_bytes as f64 / bytes_read.max(1) as f64) * 1.125;
-    while expected > needed as f64 * MAX_GROWTH {
-        expected /= MAX_GROWTH;
-    }
-    let target = expected as usize;
-    if target > needed {
-        // Falls back to ordinary growth if the memory is not there.
-        let _ = rows.try_reserve_exact(target - rows.len());
-    }
-}
-
 /// Loads a table from the blocks `produce` sends. `produce` runs on its own
 /// thread and returns `Ok(false)` for a file that is not there; its errors
 /// discard whatever was read before them. `keep_error` decides, given the
@@ -913,8 +890,14 @@ fn consume<T: DeserializeOwned + Send + 'static>(
 
         let rows: usize = parsed.iter().map(|block| block.rows.len()).sum();
         if !failed {
-            reserve_rows(&mut table.rows, rows, bytes_read, file_bytes);
-            reserve_rows(&mut table.row_numbers, rows, bytes_read, file_bytes);
+            reserve_rows(&mut table.rows, rows, bytes_read, file_bytes, MAX_GROWTH);
+            reserve_rows(
+                &mut table.row_numbers,
+                rows,
+                bytes_read,
+                file_bytes,
+                MAX_GROWTH,
+            );
         }
         for mut block in parsed {
             last_notice = last_notice.max(block.last_notice);
@@ -1475,23 +1458,5 @@ mod tests {
         .expect("existing file");
         assert!(table.rows.is_empty());
         assert!(unread.len() > data.len() / 2);
-    }
-
-    #[test]
-    fn reserves_the_expected_size_but_only_in_proportion_to_rows_read() {
-        // A third of the file read: the rest is reserved in one step.
-        let mut rows: Vec<u64> = Vec::new();
-        reserve_rows(&mut rows, 1000, 10_000, 30_000);
-        assert!((3000..4000).contains(&rows.capacity()));
-
-        // An archive that claims 4 GiB gets no more than the rows read earn.
-        let mut rows: Vec<u64> = Vec::new();
-        reserve_rows(&mut rows, 1000, 10_000, 4 << 30);
-        assert!(rows.capacity() <= 4000);
-
-        // The step before the last one stops at a quarter of the file.
-        let mut rows: Vec<u64> = Vec::new();
-        reserve_rows(&mut rows, 1000, 10_000, 80_000);
-        assert!((2000..3000).contains(&rows.capacity()));
     }
 }

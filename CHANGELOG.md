@@ -64,6 +64,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
   straight piece of a shape, are no longer reported as too far from it.
 - A coordinate written as `NaN` in `stops.txt` or `shapes.txt` no longer stops
   the check of stops against shapes with `runtime_exception_in_validator_error`.
+### Added
+
+- npm package: callers that do not need the HTML report can leave it out with
+  `includeHtml: false`.
+
+### Changed
+
+- The first validation in the browser needs about 150 MB less memory and up to
+  40% less processor time. The download is about 5% smaller.
+- The browser validator keeps the uploaded ZIP file in memory once, not twice,
+  and no longer reserves room for up to twice the rows of a table. Larger feeds
+  usually need 40 to 60% less memory.
 
 ## [1.3.0] - 2026-12-22
 

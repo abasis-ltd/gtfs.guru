@@ -81,6 +81,7 @@ self.onmessage = async (event) => {
           new Uint8Array(zipBytes),
           countryCode || null,
           date || null,
+          includeHtml,
         );
 
         const elapsed = performance.now() - startTime;

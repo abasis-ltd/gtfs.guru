@@ -12,7 +12,7 @@ use zip::ZipArchive;
 #[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
 use crate::csv_reader::read_csv_from_reader_parallel;
 #[cfg(any(not(feature = "parallel"), target_arch = "wasm32"))]
-use crate::csv_reader::read_csv_from_reader_with_validation;
+use crate::csv_reader::read_csv_of_size_with_validation;
 use crate::csv_reader::{read_csv_from_reader, CsvParseError, CsvTable};
 use crate::csv_validation::is_value_validated_field;
 use crate::csv_validation::{validate_headers, RowValidator};
@@ -706,7 +706,7 @@ fn read_csv_bytes_with_notices<T: DeserializeOwned>(
     let validator = RowValidator::new(file_name, headers);
 
     let (mut table, errors, row_notices) =
-        read_csv_from_reader_with_validation(data, file_name, |record, line| {
+        read_csv_of_size_with_validation(data, data.len() as u64, file_name, |record, line| {
             if has_header_errors {
                 Vec::new()
             } else {
@@ -1422,6 +1422,7 @@ impl GtfsBytesReader {
                 file: file_name.to_string(),
                 source: err,
             })?;
+        let file_bytes = zipped.size();
         let capped = CappedReader::new(
             zipped,
             Path::new("<memory>"),
@@ -1437,7 +1438,7 @@ impl GtfsBytesReader {
         let capped = crate::csv_scan::ScanningReader::new(capped, &mut scanner, &mut reached_eof);
         let capped = crate::csv_univocity::NormalizingReader::new(capped);
         let (mut table, errors, row_notices) =
-            read_csv_from_reader_with_validation(capped, file_name, |record, line| {
+            read_csv_of_size_with_validation(capped, file_bytes, file_name, |record, line| {
                 if has_header_errors {
                     Vec::new()
                 } else {
@@ -2093,6 +2094,44 @@ mod tests {
             err.to_string().contains("no complete header row"),
             "unexpected error: {err}"
         );
+    }
+
+    #[cfg(any(not(feature = "parallel"), target_arch = "wasm32"))]
+    #[test]
+    fn a_wrong_declared_size_does_not_change_the_table() {
+        let mut buffer = Vec::new();
+        let mut zip = ZipWriter::new(Cursor::new(&mut buffer));
+        zip.start_file("stops.txt", FileOptions::default())
+            .expect("zip file");
+        zip.write_all(b"a,b\n").expect("zip data");
+        for row in 0..5000 {
+            zip.write_all(format!("{row},7\n").as_bytes())
+                .expect("zip data");
+        }
+        zip.finish().expect("finish zip");
+        drop(zip);
+
+        // The uncompressed size in the central directory, 24 bytes into the entry.
+        let entry = buffer
+            .windows(4)
+            .rposition(|bytes| bytes == b"PK\x01\x02")
+            .expect("central directory");
+        for declared in [1_u32, 1 << 20, u32::MAX - 1] {
+            buffer[entry + 24..entry + 28].copy_from_slice(&declared.to_le_bytes());
+            let reader = GtfsBytesReader::from_slice(&buffer);
+            let sizes = reader.get_files_with_sizes().expect("readable archive");
+            assert_eq!(sizes["stops.txt"], u64::from(declared));
+            let table = reader
+                .read_optional_csv_with_notices::<ExampleRow>(
+                    "stops.txt",
+                    &mut NoticeContainer::new(),
+                    &crate::StringPool::new(),
+                )
+                .expect("readable file")
+                .expect("existing file");
+            assert_eq!(table.rows.len(), 5000);
+            assert!(table.rows.iter().zip(0..).all(|(row, a)| row.a == a));
+        }
     }
 
     #[test]

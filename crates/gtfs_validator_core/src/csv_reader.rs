@@ -156,6 +156,29 @@ where
     R: Read,
     V: Fn(&csv::StringRecord, u64) -> Vec<ValidationNotice>,
 {
+    read_csv_of_size_with_validation(reader, 0, file_name, validator)
+}
+
+/// How far [`read_csv_of_size_with_validation`] lets a table grow in one step,
+/// see [`reserve_rows`]. The memory of a WASM module never shrinks, so the
+/// blocks that a growing table has left behind count as well. With steps this
+/// large they add up to a fifteenth of the table.
+const MAX_GROWTH: f64 = 16.0;
+
+/// [`read_csv_from_reader_with_validation`] for a file of `file_bytes` bytes.
+/// The size only steers how much memory is reserved: it may be wrong, and 0
+/// stands for a size that is not known.
+pub(crate) fn read_csv_of_size_with_validation<T, R, V>(
+    reader: R,
+    file_bytes: u64,
+    file_name: impl Into<String>,
+    validator: V,
+) -> Result<(CsvTable<T>, Vec<CsvParseError>, Vec<ValidationNotice>), CsvParseError>
+where
+    T: DeserializeOwned,
+    R: Read,
+    V: Fn(&csv::StringRecord, u64) -> Vec<ValidationNotice>,
+{
     let file = file_name.into();
     let mut buf_reader = BufReader::new(reader);
     if let Err(err) = skip_utf8_bom(&mut buf_reader) {
@@ -196,6 +219,7 @@ where
             .position()
             .map(|position| position.record() + 1)
             .unwrap_or((index + 2) as u64);
+        let bytes_read = record.position().map_or(0, |position| position.byte());
 
         let (_, parsed, row_notices) = deserialize_validate_one::<T, _>(
             record,
@@ -221,12 +245,17 @@ where
 
         match parsed {
             Ok(row) => {
+                reserve_rows(&mut rows, 1, bytes_read, file_bytes, MAX_GROWTH);
+                reserve_rows(&mut row_numbers, 1, bytes_read, file_bytes, MAX_GROWTH);
                 rows.push(row);
                 row_numbers.push(line_number);
             }
             Err(err) => errors.push(err),
         }
     }
+    // The next tables can use the room that was not needed.
+    rows.shrink_to_fit();
+    row_numbers.shrink_to_fit();
 
     Ok((
         CsvTable {
@@ -237,6 +266,37 @@ where
         errors,
         notices,
     ))
+}
+
+/// Grows `rows` to the expected size of the table instead of doubling it: for
+/// tens of millions of rows the spare half, and the old copy that is alive
+/// while it is being moved, outweigh the table itself.
+///
+/// The size of a zip member is whatever the archive says, so it only steers
+/// the estimate: no step reserves more than `max_growth` times the rows that
+/// were really read. The steps are fractions of the expected size, so with a
+/// `max_growth` of 4 the last move happens a quarter of the way in, while two
+/// copies are still small.
+pub(crate) fn reserve_rows<T>(
+    rows: &mut Vec<T>,
+    additional: usize,
+    bytes_read: u64,
+    file_bytes: u64,
+    max_growth: f64,
+) {
+    if rows.capacity() - rows.len() >= additional {
+        return;
+    }
+    let needed = rows.len() + additional;
+    let mut expected = needed as f64 * (file_bytes as f64 / bytes_read.max(1) as f64) * 1.125;
+    while expected > needed as f64 * max_growth {
+        expected /= max_growth;
+    }
+    let target = expected as usize;
+    if target > needed {
+        // Falls back to ordinary growth if the memory is not there.
+        let _ = rows.try_reserve_exact(target - rows.len());
+    }
 }
 
 pub(crate) fn map_csv_error(
@@ -721,6 +781,53 @@ mod tests {
         assert_eq!(table.rows.len(), 2);
         assert!(errors.is_empty());
         assert_eq!(notices.len(), 1);
+    }
+
+    #[test]
+    fn a_wrong_file_size_does_not_change_the_table() {
+        let rows = 5000;
+        let data: String = std::iter::once("a,b\n".to_string())
+            .chain((0..rows).map(|row| format!("{row},{}\n", row % 7)))
+            .collect();
+        for file_bytes in [0, 1, data.len() as u64 / 3, data.len() as u64, u64::MAX] {
+            let (table, errors, _) = read_csv_of_size_with_validation::<ExampleRow, _, _>(
+                data.as_bytes(),
+                file_bytes,
+                "rows.csv",
+                |_, _| Vec::new(),
+            )
+            .expect("parse csv");
+
+            assert!(errors.is_empty());
+            assert_eq!(table.rows.len(), rows);
+            assert!(table.rows.iter().zip(0..).all(|(row, a)| row.a == a));
+            assert!(table.row_numbers.iter().copied().eq(2..rows as u64 + 2));
+        }
+    }
+
+    #[test]
+    fn reserves_the_expected_size_but_only_in_proportion_to_rows_read() {
+        // A third of the file read: the rest is reserved in one step.
+        let mut rows: Vec<u64> = Vec::new();
+        reserve_rows(&mut rows, 1000, 10_000, 30_000, 4.0);
+        assert!((3000..4000).contains(&rows.capacity()));
+
+        // An archive that claims 4 GiB gets no more than the rows read earn.
+        let mut rows: Vec<u64> = Vec::new();
+        reserve_rows(&mut rows, 1000, 10_000, 4 << 30, 4.0);
+        assert!(rows.capacity() <= 4000);
+
+        // The step before the last one stops at a quarter of the file.
+        let mut rows: Vec<u64> = Vec::new();
+        reserve_rows(&mut rows, 1000, 10_000, 80_000, 4.0);
+        assert!((2000..3000).contains(&rows.capacity()));
+
+        // Without a size, or with too small a one, the vector grows as usual.
+        for file_bytes in [0, 5_000] {
+            let mut rows: Vec<u64> = Vec::new();
+            reserve_rows(&mut rows, 1000, 10_000, file_bytes, 4.0);
+            assert_eq!(rows.capacity(), 0);
+        }
     }
 
     #[test]
