@@ -322,7 +322,8 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::{Cursor, Write};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::sync::mpsc::Sender;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     fn temp_dir(prefix: &str) -> std::path::PathBuf {
         let nanos = SystemTime::now()
@@ -351,13 +352,71 @@ mod tests {
             validate_input(&input, &runner)
         };
 
+        assert_only_the_cancellation(&outcome);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    fn assert_only_the_cancellation(outcome: &ValidationOutcome) {
         assert!(outcome.feed.is_none());
         let notices: Vec<_> = outcome.notices.iter().collect();
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert_eq!(notices[0].code, "runtime_exception_in_validator_error");
         assert_eq!(notices[0].context["exception"], "cancelled");
         assert_eq!(notices[0].context["validator"], "feed_loader");
+    }
 
+    /// Sends the name of every file the loader turns to.
+    struct StartedFiles(Sender<String>);
+
+    impl crate::ProgressHandler for StartedFiles {
+        fn on_start_file_load(&self, file: &str) {
+            self.0.send(file.to_string()).ok();
+        }
+        fn on_finish_file_load(&self, _: &str) {}
+        fn on_start_validation(&self, _: &str) {}
+        fn on_finish_validation(&self, _: &str) {}
+        fn set_total_validators(&self, _: usize) {}
+        fn increment_validator_progress(&self) {}
+    }
+
+    #[test]
+    fn a_run_cancelled_during_the_check_of_a_zone_ends_soon() {
+        let dir = temp_dir("gtfs_cancelled_zone");
+        fs::create_dir_all(&dir).expect("create dir");
+        // Numbers this small are compared edge by edge, so the check is still going
+        // on when the run is cancelled.
+        let ring: Vec<String> = (0..100_000)
+            .map(|i| format!("[{i}e-120,{}e-120]", i % 2))
+            .chain(["[0,-1e-120]".to_string(), "[0,0]".to_string()])
+            .collect();
+        let zone = format!(
+            r#"{{"type":"FeatureCollection","features":[{{"type":"Feature","id":"zone",
+            "properties":{{}},"geometry":{{"type":"Polygon","coordinates":[[{}]]}}}}]}}"#,
+            ring.join(",")
+        );
+        fs::write(dir.join("locations.geojson"), zone).expect("write file");
+
+        let (started, files) = std::sync::mpsc::channel();
+        let token = crate::CancellationToken::new();
+        let cancelling = std::thread::spawn({
+            let token = token.clone();
+            move || {
+                files.iter().find(|file| file == "locations.geojson");
+                std::thread::sleep(Duration::from_secs(1));
+                token.cancel();
+                Instant::now()
+            }
+        });
+        let input = GtfsInput::from_path(&dir).expect("input");
+        let outcome = {
+            let _guard = crate::set_cancellation_token(Some(token));
+            let runner = crate::default_runner();
+            validate_input_and_progress(&input, &runner, Some(&StartedFiles(started)))
+        };
+        let elapsed = cancelling.join().expect("cancelling thread").elapsed();
+
+        assert!(elapsed < Duration::from_secs(5), "took {elapsed:?}");
+        assert_only_the_cancellation(&outcome);
         fs::remove_dir_all(&dir).ok();
     }
 

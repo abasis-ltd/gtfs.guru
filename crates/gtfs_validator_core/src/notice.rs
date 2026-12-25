@@ -331,6 +331,10 @@ impl NoticeContainer {
         }
     }
 
+    pub(crate) fn empty_with_same_limit(&self) -> Self {
+        Self::with_group_limit(self.group_limit)
+    }
+
     pub fn push(&mut self, notice: ValidationNotice) {
         let sev = severity_index(notice.severity);
         self.severity_totals[sev] += 1;
@@ -352,6 +356,31 @@ impl NoticeContainer {
         self.notices.push(notice);
     }
 
+    /// Pushes the notice `build` makes. Once the group cap would drop it, it
+    /// is counted without being built: a rule that finds something on every
+    /// row of a large table spends most of its time on building otherwise.
+    pub(crate) fn push_with(
+        &mut self,
+        code: &str,
+        severity: NoticeSeverity,
+        build: impl FnOnce() -> ValidationNotice,
+    ) {
+        let sev = severity_index(severity);
+        let limit = self.group_limit.unwrap_or(usize::MAX);
+        match self.group_tallies.get_mut(code) {
+            Some(tallies) if tallies[sev].stored >= limit => {
+                tallies[sev].total += 1;
+                self.severity_totals[sev] += 1;
+            }
+            None if limit == 0 => self.count_without_storing(code, severity),
+            _ => {
+                let notice = build();
+                debug_assert_eq!((notice.code.as_str(), notice.severity), (code, severity));
+                self.push(notice);
+            }
+        }
+    }
+
     /// Counts a notice without storing it, as if the group cap had dropped
     /// it. Rules that can emit huge numbers of one code use this past a
     /// storage bound so totals stay exact without building every notice.
@@ -364,6 +393,21 @@ impl NoticeContainer {
             let mut tallies = <[GroupTally; 3]>::default();
             tallies[sev].total = 1;
             self.group_tallies.insert(code.to_string(), tallies);
+        }
+    }
+
+    /// [`Self::count_without_storing`] for as many as `count` notices.
+    pub fn count_many_without_storing(
+        &mut self,
+        code: &str,
+        severity: NoticeSeverity,
+        count: usize,
+    ) {
+        if count > 0 {
+            self.count_without_storing(code, severity);
+            let sev = severity_index(severity);
+            self.severity_totals[sev] += count - 1;
+            self.group_tallies.entry(code.to_string()).or_default()[sev].total += count - 1;
         }
     }
 
@@ -548,6 +592,28 @@ mod tests {
     }
 
     #[test]
+    fn push_with_builds_only_what_is_stored() {
+        for limit in [None, Some(0), Some(3)] {
+            let mut pushed = NoticeContainer::with_group_limit(limit);
+            let mut lazy = NoticeContainer::with_group_limit(limit);
+            let mut built = 0;
+            for _ in 0..5 {
+                for severity in [NoticeSeverity::Error, NoticeSeverity::Warning] {
+                    pushed.push(notice("code_a", severity));
+                    lazy.push_with("code_a", severity, || {
+                        built += 1;
+                        notice("code_a", severity)
+                    });
+                }
+            }
+            assert_eq!(built, lazy.len());
+            assert_eq!(lazy.len(), pushed.len());
+            assert_eq!(lazy.group_counts(), pushed.group_counts());
+            assert_eq!(lazy.severity_counts(), pushed.severity_counts());
+        }
+    }
+
+    #[test]
     fn count_without_storing_keeps_totals_through_merge() {
         let mut local = NoticeContainer::with_group_limit(None);
         local.push(notice("code_a", NoticeSeverity::Warning));
@@ -592,6 +658,26 @@ mod tests {
         assert_eq!(container.severity_counts(), (10, 2, 0));
         assert_eq!(container.group_total("code_a", NoticeSeverity::Error), 10);
         assert_eq!(container.group_total("code_b", NoticeSeverity::Warning), 2);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn push_with_builds_only_the_notices_it_stores() {
+        for limit in [None, Some(0), Some(2)] {
+            let mut pushed = NoticeContainer::with_group_limit(limit);
+            let mut container = NoticeContainer::with_group_limit(limit);
+            let mut built = 0;
+            for severity in [NoticeSeverity::Warning, NoticeSeverity::Error].repeat(4) {
+                pushed.push(notice("code_a", severity));
+                container.push_with("code_a", severity, || {
+                    built += 1;
+                    notice("code_a", severity)
+                });
+            }
+            assert_eq!(built, container.len());
+            assert_eq!(container.len(), pushed.len());
+            assert_eq!(container.group_counts(), pushed.group_counts());
+        }
     }
 
     #[test]

@@ -47,12 +47,7 @@ impl Validator for FareAttributeAgencyIdValidator {
                 notice.insert_context_field("csvRowNumber", row_number);
                 notice.insert_context_field("filename", FARE_ATTRIBUTES_FILE);
                 if total_agencies > 1 {
-                    notice.insert_context_field("agencyName", Option::<String>::None);
-                    notice.field_order = vec![
-                        "filename".into(),
-                        "csvRowNumber".into(),
-                        "agencyName".into(),
-                    ];
+                    notice.field_order = vec!["filename".into(), "csvRowNumber".into()];
                 } else {
                     notice.insert_context_field("fieldName", "agency_id");
                     notice.field_order =

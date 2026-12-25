@@ -4,7 +4,7 @@ use gtfs_guru_model::{
     Agency, Area, Attribution, BookingRules, Calendar, CalendarDate, FareAttribute,
     FareLegJoinRule, FareLegRule, FareMedia, FareProduct, FareRule, FareTransferRule, FeedInfo,
     Frequency, Level, License, LocationGroup, LocationGroupStop, Network, Pathway, RiderCategory,
-    Route, RouteNetwork, Shape, Stop, StopArea, StopTime, Timeframe, Transfer, Translation, Trip,
+    Route, RouteNetwork, Stop, StopArea, Timeframe, Transfer, Translation, Trip,
 };
 use std::collections::HashMap;
 
@@ -14,16 +14,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Files at least this many bytes (uncompressed) use the streaming parallel
 /// reader, which overlaps unzip + boundary scan with the parallel parse. Below
 /// this size the producer-thread/channel overhead isn't worth it, so the
-/// in-memory parallel reader is used instead.
+/// in-memory parallel reader is used instead. Test builds with
+/// `gtfs_small_blocks` stream every table.
 #[cfg(feature = "parallel")]
-const STREAMING_THRESHOLD_BYTES: u64 = 32 * 1024 * 1024;
+const STREAMING_THRESHOLD_BYTES: u64 = if cfg!(gtfs_small_blocks) {
+    1
+} else {
+    32 * 1024 * 1024
+};
 
 use crate::geojson::{GeoJsonFeatureCollection, LocationsGeoJson};
 use crate::input::GtfsBytesReader;
 use crate::progress::ProgressHandler;
+use crate::shape_lines::Shapes;
+use crate::trip_patterns::StopTimes;
 use crate::{
-    CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, NoticeContainer, NoticeSeverity,
-    TableStatus,
+    CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, KeyedTable, NoticeContainer,
+    NoticeSeverity, TableStatus,
 };
 
 pub const AGENCY_FILE: &str = "agency.txt";
@@ -107,10 +114,10 @@ pub const GTFS_FILE_NAMES: &[&str] = &[
 #[derive(Debug, Clone, Default)]
 pub struct GtfsFeed {
     pub agency: CsvTable<Agency>,
-    pub stops: CsvTable<Stop>,
-    pub routes: CsvTable<Route>,
-    pub trips: CsvTable<Trip>,
-    pub stop_times: CsvTable<StopTime>,
+    pub stops: KeyedTable<Stop>,
+    pub routes: KeyedTable<Route>,
+    pub trips: KeyedTable<Trip>,
+    pub stop_times: StopTimes,
     pub calendar: Option<CsvTable<Calendar>>,
     pub calendar_dates: Option<CsvTable<CalendarDate>>,
     pub fare_attributes: Option<CsvTable<FareAttribute>>,
@@ -124,7 +131,7 @@ pub struct GtfsFeed {
     pub stop_areas: Option<CsvTable<StopArea>>,
     pub timeframes: Option<CsvTable<Timeframe>>,
     pub rider_categories: Option<CsvTable<RiderCategory>>,
-    pub shapes: Option<CsvTable<Shape>>,
+    pub shapes: Option<Shapes>,
     pub frequencies: Option<CsvTable<Frequency>>,
     pub transfers: Option<CsvTable<Transfer>>,
     pub location_groups: Option<CsvTable<LocationGroup>>,
@@ -139,89 +146,46 @@ pub struct GtfsFeed {
     pub pathways: Option<CsvTable<Pathway>>,
     pub translations: Option<CsvTable<Translation>>,
     pub licenses: Option<CsvTable<License>>,
-    pub stop_times_by_trip: HashMap<gtfs_guru_model::StringId, Vec<usize>>,
     pub pool: crate::StringPool,
+    /// Table order in the input, used for deterministic notice sampling.
+    pub file_order: Vec<&'static str>,
     pub table_statuses: HashMap<&'static str, TableStatus>,
-    /// Kept in step with `stop_times_by_trip` by whatever builds that index.
-    #[doc(hidden)]
-    pub trip_order: TripOrder,
 }
 
-/// The orders rules visit trips in, computed once instead of by every rule.
-#[doc(hidden)]
-#[derive(Debug, Clone, Default)]
-pub struct TripOrder {
-    /// By each trip's first stop_times row.
-    by_first_row: Vec<gtfs_guru_model::StringId>,
-    /// As a Java `HashMap` filled in that order iterates.
-    java: Vec<gtfs_guru_model::StringId>,
+// Java merges per-file loader diagnostics in input order. Do this before
+// applying the global sample cap, independently of worker completion order.
+fn merge_file_notices(
+    names: Vec<String>,
+    mut batches: Vec<(&'static str, NoticeContainer)>,
+    notices: &mut NoticeContainer,
+) -> Vec<&'static str> {
+    let order: Vec<_> = names
+        .iter()
+        .filter_map(|name| {
+            GTFS_FILE_NAMES
+                .iter()
+                .copied()
+                .find(|file| file.eq_ignore_ascii_case(name))
+        })
+        .collect();
+    batches.sort_by_key(|(file, _)| {
+        order
+            .iter()
+            .position(|name| name == file)
+            .unwrap_or(usize::MAX)
+    });
+    for (_, batch) in batches {
+        notices.merge(batch);
+    }
+    order
 }
-
-type StopTimesIndex = HashMap<gtfs_guru_model::StringId, Vec<usize>>;
 
 impl GtfsFeed {
-    /// Rebuild stop_times_by_trip index. Call this after modifying stop_times directly.
-    pub fn rebuild_stop_times_index(&mut self) {
-        (self.stop_times_by_trip, self.trip_order) =
-            Self::build_stop_times_index(&self.stop_times, &self.pool);
-    }
-
-    /// Trip groups from `stop_times_by_trip` ordered by each trip's first
-    /// stop_times row. `HashMap` iteration order and `StringId` values both
-    /// vary between runs, so notice-emitting fan-ins must use this instead:
-    /// the per-group sample cap keeps the first N notices pushed, and a stable
-    /// order keeps that subset (and report bytes) identical across runs.
-    pub fn stop_times_by_trip_ordered(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
-        self.trip_groups(&self.trip_order.by_first_row)
-            .or_else(|| self.trip_groups(&self.trip_ids_by_first_row()))
-            .unwrap_or_default()
-    }
-
-    /// Trip groups from `stop_times_by_trip` in the order the canonical
-    /// validator iterates `GtfsStopTimeTableContainer.byTripIdAsMap()`: a Java
-    /// `HashMap` keyed by `trip_id`, filled in order of each trip's first
-    /// stop_times row. Rules ported from validators that loop over that map
-    /// use this so their notices come out in the canonical order.
-    pub fn stop_times_by_trip_java_order(&self) -> Vec<(gtfs_guru_model::StringId, &[usize])> {
-        self.trip_groups(&self.trip_order.java)
-            .or_else(|| {
-                let order = java_trip_order(&self.trip_ids_by_first_row(), &self.pool);
-                self.trip_groups(&order)
-            })
-            .unwrap_or_default()
-    }
-
-    /// The groups of `stop_times_by_trip` in the given order, or `None` when
-    /// it lists other trips: the index is public and may have been replaced
-    /// since the order was computed.
-    fn trip_groups(
-        &self,
-        order: &[gtfs_guru_model::StringId],
-    ) -> Option<Vec<(gtfs_guru_model::StringId, &[usize])>> {
-        if order.len() != self.stop_times_by_trip.len() {
-            return None;
-        }
-        let group = |trip_id: &gtfs_guru_model::StringId| {
-            let indices = self.stop_times_by_trip.get(trip_id)?;
-            Some((*trip_id, indices.as_slice()))
-        };
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            order.par_iter().with_min_len(4096).map(group).collect()
-        }
-        #[cfg(not(feature = "parallel"))]
-        order.iter().map(group).collect()
-    }
-
-    fn trip_ids_by_first_row(&self) -> Vec<gtfs_guru_model::StringId> {
-        let mut trips: Vec<_> = self
-            .stop_times_by_trip
+    pub(crate) fn file_index(&self, file: &str) -> usize {
+        self.file_order
             .iter()
-            .map(|(trip_id, indices)| (indices.iter().min(), *trip_id))
-            .collect();
-        trips.sort_unstable_by_key(|(first, _)| *first);
-        trips.into_iter().map(|(_, trip_id)| trip_id).collect()
+            .position(|name| *name == file)
+            .unwrap_or(usize::MAX)
     }
 
     pub fn table_status(&self, file_name: &str) -> TableStatus {
@@ -312,7 +276,7 @@ impl GtfsFeed {
         notices: &mut NoticeContainer,
         progress: Option<&dyn ProgressHandler>,
     ) -> Result<Self, GtfsInputError> {
-        let file_sizes = reader.get_files_with_sizes()?;
+        let (file_sizes, names) = reader.files_in_order()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let mut loaded_bytes = 0u64;
 
@@ -329,6 +293,7 @@ impl GtfsFeed {
 
         let mut table_statuses = HashMap::new();
 
+        let mut batches = Vec::new();
         macro_rules! load_file {
             ($file:expr) => {{
                 if let Some(p) = progress {
@@ -337,7 +302,7 @@ impl GtfsFeed {
                 let mut local_notices = NoticeContainer::new();
                 let res = reader.read_optional_csv_with_notices($file, &mut local_notices, &pool);
                 record_table_status(&mut table_statuses, $file, &res, &local_notices);
-                notices.merge(local_notices);
+                batches.push(($file, local_notices));
                 if let Some(p) = progress {
                     if let Some(size) = file_sizes.get($file) {
                         loaded_bytes += size;
@@ -356,10 +321,7 @@ impl GtfsFeed {
             notices.push_missing_file(AGENCY_FILE);
             CsvTable::default()
         });
-        let stops = load_file!(STOPS_FILE)?.unwrap_or_else(|| {
-            notices.push_missing_file(STOPS_FILE);
-            CsvTable::default()
-        });
+        let stops = load_file!(STOPS_FILE)?.unwrap_or_default();
         let routes = load_file!(ROUTES_FILE)?.unwrap_or_else(|| {
             notices.push_missing_file(ROUTES_FILE);
             CsvTable::default()
@@ -386,7 +348,7 @@ impl GtfsFeed {
         let stop_areas = load_file!(STOP_AREAS_FILE)?;
         let timeframes = load_file!(TIMEFRAMES_FILE)?;
         let rider_categories = load_file!(RIDER_CATEGORIES_FILE)?;
-        let shapes = load_file!(SHAPES_FILE)?;
+        let shapes = load_file!(SHAPES_FILE)?.map(Shapes::pack);
         let frequencies = load_file!(FREQUENCIES_FILE)?;
         let transfers = load_file!(TRANSFERS_FILE)?;
         let location_groups = load_file!(LOCATION_GROUPS_FILE)?;
@@ -400,7 +362,7 @@ impl GtfsFeed {
             match reader.read_optional_json::<GeoJsonFeatureCollection>(LOCATIONS_GEOJSON_FILE) {
                 Ok(data) => data.map(|c| LocationsGeoJson::new(c, &pool)),
                 Err(GtfsInputError::Json { file, source }) if file == LOCATIONS_GEOJSON_FILE => {
-                    Some(LocationsGeoJson::malformed_json(source.to_string()))
+                    Some(LocationsGeoJson::from_parse_error(&source))
                 }
                 Err(err) => return Err(err),
             };
@@ -428,15 +390,14 @@ impl GtfsFeed {
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
         let licenses = load_file!(LICENSES_FILE)?;
-
-        let (stop_times_by_trip, trip_order) = Self::build_stop_times_index(&stop_times, &pool);
+        let file_order = merge_file_notices(names, batches, notices);
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
-            stop_times,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
+            stop_times: StopTimes::pack(stop_times),
             calendar,
             calendar_dates,
             fare_attributes,
@@ -465,10 +426,9 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
+            file_order,
             table_statuses,
-            trip_order,
         })
     }
 
@@ -506,11 +466,25 @@ impl GtfsFeed {
         }
 
         impl<'a> ParallelLoader<'a> {
-            fn load<T: serde::de::DeserializeOwned + Send>(
+            fn load<T: serde::de::DeserializeOwned + Send + 'static>(
                 &self,
                 filename: &str,
             ) -> (
                 Result<Option<CsvTable<T>>, GtfsInputError>,
+                NoticeContainer,
+                TableStatus,
+            ) {
+                self.build::<T, CsvTable<T>>(filename)
+            }
+
+            fn build<
+                T: serde::de::DeserializeOwned + Send + 'static,
+                B: crate::csv_blocks::TableBuilder<T>,
+            >(
+                &self,
+                filename: &str,
+            ) -> (
+                Result<Option<B::Output>, GtfsInputError>,
                 NoticeContainer,
                 TableStatus,
             ) {
@@ -549,22 +523,27 @@ impl GtfsFeed {
                 // file (stop_times) is the first arm of the top-level rayon::join,
                 // so it runs on the calling thread and never blocks a worker on
                 // the producer channel.
+                // For packed tables streaming also avoids holding all rows
+                // alongside the packed result, even on medium-sized feeds.
+                let threshold = if matches!(filename, STOP_TIMES_FILE | SHAPES_FILE) {
+                    STREAMING_THRESHOLD_BYTES.min(1 << 20)
+                } else {
+                    STREAMING_THRESHOLD_BYTES
+                };
                 let is_large = self
                     .file_sizes
                     .get(filename)
-                    .is_some_and(|&size| size >= STREAMING_THRESHOLD_BYTES);
+                    .is_some_and(|&size| size >= threshold);
                 let result = if is_large {
-                    self.reader.read_optional_csv_streaming(
+                    self.reader.read_optional_csv_streaming::<T, B>(
                         filename,
                         &mut local_notices,
                         &self.pool,
                     )
                 } else {
-                    self.reader.read_optional_csv_with_notices(
-                        filename,
-                        &mut local_notices,
-                        &self.pool,
-                    )
+                    self.reader
+                        .read_optional_csv_with_notices(filename, &mut local_notices, &self.pool)
+                        .map(|t| t.map(B::from_table))
                 };
 
                 // Output per-file timing if GTFS_PERF_DEBUG is set (native only).
@@ -575,7 +554,7 @@ impl GtfsFeed {
                         .as_ref()
                         .ok()
                         .and_then(|r| r.as_ref())
-                        .map(|t| t.rows.len())
+                        .map(B::len)
                         .unwrap_or(0);
                     eprintln!(
                         "[PERF] {} loaded: {:?} ({} rows)",
@@ -602,7 +581,10 @@ impl GtfsFeed {
             }
         }
 
-        let file_sizes = reader.get_files_with_sizes()?;
+        use crate::csv_blocks::Runs;
+        use crate::shape_lines::LineBuilder;
+        use crate::trip_patterns::PatternBuilder;
+        let (file_sizes, names) = reader.files_in_order()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let loaded_bytes = AtomicU64::new(0);
 
@@ -629,7 +611,7 @@ impl GtfsFeed {
         // Group 5: All others (sequential)
 
         let (
-            (stop_times_result, (stop_times_by_trip, trip_order), n1, s1),
+            (stop_times_result, n1, s1),
             (
                 (shapes_res, n2, s2),
                 (
@@ -638,20 +620,10 @@ impl GtfsFeed {
                 ),
             ),
         ) = rayon::join(
-            || {
-                let (res, notices, status) = loader.load(STOP_TIMES_FILE);
-                let (res, index) = match res {
-                    Ok(Some(table)) => {
-                        let idx = Self::build_stop_times_index(&table, &loader.pool);
-                        (Ok(Some(table)), idx)
-                    }
-                    r => (r, Default::default()),
-                };
-                (res, index, notices, status)
-            },
+            || loader.build::<_, Runs<_, PatternBuilder>>(STOP_TIMES_FILE),
             || {
                 rayon::join(
-                    || loader.load(SHAPES_FILE),
+                    || loader.build::<_, Runs<_, LineBuilder>>(SHAPES_FILE),
                     || {
                         rayon::join(
                             || {
@@ -795,20 +767,39 @@ impl GtfsFeed {
                                                         let _g5 = crate::validation_context::set_notice_group_limit(
                                                             loader.notice_group_limit,
                                                         );
-                                                        let (locations, n4) = match reader
-                                                            .read_optional_json::<GeoJsonFeatureCollection>(
+                                                        let _g6 = crate::validation_context::set_cancellation_token(
+                                                            loader.cancellation.clone(),
+                                                        );
+                                                        // As in `load`, a cancelled run reads nothing more.
+                                                        let collection = if crate::is_cancelled() {
+                                                            Ok(None)
+                                                        } else {
+                                                            reader.read_optional_json::<GeoJsonFeatureCollection>(
                                                                 LOCATIONS_GEOJSON_FILE,
-                                                            ) {
-                                                            Ok(data) => (Ok(data.map(|d| LocationsGeoJson::new(d, &loader.pool))), NoticeContainer::new()),
-                                                            Err(GtfsInputError::Json { file, source })
-                                                                if file == LOCATIONS_GEOJSON_FILE =>
+                                                            )
+                                                        };
+                                                        let (locations, n4) = match collection {
+                                                            Ok(data) => (
+                                                                Ok(data.map(|d| {
+                                                                    LocationsGeoJson::new(
+                                                                        d,
+                                                                        &loader.pool,
+                                                                    )
+                                                                })),
+                                                                NoticeContainer::new(),
+                                                            ),
+                                                            Err(GtfsInputError::Json {
+                                                                file,
+                                                                source,
+                                                            }) if file
+                                                                == LOCATIONS_GEOJSON_FILE =>
                                                             {
                                                                 let n = NoticeContainer::new();
-                                                                (Ok(Some(LocationsGeoJson::malformed_json(
-                                                                    source.to_string(),
-                                                                ))), n)
+                                                                (Ok(Some(LocationsGeoJson::from_parse_error(&source))), n)
                                                             }
-                                                            Err(err) => (Err(err), NoticeContainer::new()),
+                                                            Err(err) => {
+                                                                (Err(err), NoticeContainer::new())
+                                                            }
                                                         };
                                                         if let Some(p) = loader.progress {
                                                             p.on_finish_file_load(
@@ -870,16 +861,34 @@ impl GtfsFeed {
                                             },
                                         );
 
-                                        let mut n = NoticeContainer::new();
-                                        // Merge all notices
-                                        for container in [
-                                            n_a, n_b, n_c, n_d, n_e, n_f, n_g, n_h, n_i, n_j, n_k,
-                                            n_l, n_m, n_n, n_o, n_p, n_q, n_r, n_s, n_t, n_u, n_v,
-                                            n_w, n_x, n_y, n_z,
-                                        ] {
-                                            n.merge(container);
-                                        }
-
+                                        let n = vec![
+                                            (AGENCY_FILE, n_a),
+                                            (CALENDAR_FILE, n_b),
+                                            (FARE_ATTRIBUTES_FILE, n_c),
+                                            (FARE_RULES_FILE, n_d),
+                                            (FARE_MEDIA_FILE, n_e),
+                                            (FARE_PRODUCTS_FILE, n_f),
+                                            (FARE_LEG_RULES_FILE, n_g),
+                                            (FARE_TRANSFER_RULES_FILE, n_h),
+                                            (FARE_LEG_JOIN_RULES_FILE, n_i),
+                                            (AREAS_FILE, n_j),
+                                            (STOP_AREAS_FILE, n_k),
+                                            (TIMEFRAMES_FILE, n_l),
+                                            (RIDER_CATEGORIES_FILE, n_m),
+                                            (FREQUENCIES_FILE, n_n),
+                                            (TRANSFERS_FILE, n_o),
+                                            (LOCATION_GROUPS_FILE, n_p),
+                                            (LOCATION_GROUP_STOPS_FILE, n_q),
+                                            (LOCATIONS_GEOJSON_FILE, n_r),
+                                            (BOOKING_RULES_FILE, n_s),
+                                            (NETWORKS_FILE, n_t),
+                                            (ROUTE_NETWORKS_FILE, n_u),
+                                            (FEED_INFO_FILE, n_v),
+                                            (ATTRIBUTIONS_FILE, n_w),
+                                            (LEVELS_FILE, n_x),
+                                            (PATHWAYS_FILE, n_y),
+                                            (TRANSLATIONS_FILE, n_z),
+                                        ];
                                         (
                                             (
                                                 (
@@ -927,14 +936,16 @@ impl GtfsFeed {
             },
         );
 
-        // Merge all notices
-        notices.merge(n1);
-        notices.merge(n2);
-        notices.merge(n3);
-        notices.merge(n4);
-        notices.merge(n5);
-        notices.merge(n6);
-        notices.merge(n7);
+        let mut batches = n7;
+        batches.extend([
+            (STOP_TIMES_FILE, n1),
+            (SHAPES_FILE, n2),
+            (TRIPS_FILE, n3),
+            (CALENDAR_DATES_FILE, n4),
+            (STOPS_FILE, n5),
+            (ROUTES_FILE, n6),
+        ]);
+        let file_order = merge_file_notices(names, batches, notices);
 
         // Unpack "others"
         let (
@@ -1048,7 +1059,7 @@ impl GtfsFeed {
 
         // Required files
         let agency = unwrap_required(agency, AGENCY_FILE, notices)?;
-        let stops = unwrap_required(stops_res, STOPS_FILE, notices)?;
+        let stops = stops_res?.unwrap_or_default();
         let routes = unwrap_required(routes_res, ROUTES_FILE, notices)?;
         let trips = unwrap_required(trips_res, TRIPS_FILE, notices)?;
         let stop_times = unwrap_required(stop_times_result, STOP_TIMES_FILE, notices)?;
@@ -1090,9 +1101,9 @@ impl GtfsFeed {
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
             stop_times,
             calendar,
             calendar_dates,
@@ -1122,56 +1133,10 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
+            file_order,
             table_statuses,
-            trip_order,
         })
-    }
-
-    /// Row indices of every trip, sorted by stop_sequence, and the orders to
-    /// visit the trips in.
-    fn build_stop_times_index(
-        stop_times: &CsvTable<StopTime>,
-        pool: &crate::StringPool,
-    ) -> (StopTimesIndex, TripOrder) {
-        use std::collections::hash_map::Entry;
-
-        let rows = &stop_times.rows;
-        let mut index = StopTimesIndex::new();
-        let mut by_first_row = Vec::new();
-        // The rows of a trip nearly always sit together, so one lookup and one
-        // exact allocation per run of rows is enough.
-        let mut start = 0;
-        for run in rows.chunk_by(|a, b| a.trip_id == b.trip_id) {
-            let range = start..start + run.len();
-            start = range.end;
-            let trip_id = run[0].trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            match index.entry(trip_id) {
-                Entry::Vacant(entry) => {
-                    by_first_row.push(trip_id);
-                    entry.insert(range.collect());
-                }
-                Entry::Occupied(mut entry) => entry.get_mut().extend(range),
-            }
-        }
-
-        let sort = |indices: &mut Vec<usize>| {
-            indices.sort_by_key(|&i| rows[i].stop_sequence);
-        };
-        #[cfg(feature = "parallel")]
-        {
-            use rayon::prelude::*;
-            index.par_iter_mut().for_each(|(_, indices)| sort(indices));
-        }
-        #[cfg(not(feature = "parallel"))]
-        index.values_mut().for_each(sort);
-
-        let java = java_trip_order(&by_first_row, pool);
-        (index, TripOrder { by_first_row, java })
     }
 
     /// Load GTFS feed from in-memory bytes (for WASM compatibility)
@@ -1221,6 +1186,8 @@ impl GtfsFeed {
 
         let mut table_statuses = HashMap::new();
 
+        let names = reader.list_files()?;
+        let mut batches = Vec::new();
         macro_rules! load_file {
             ($file:expr) => {{
                 if let Some(p) = progress {
@@ -1237,7 +1204,7 @@ impl GtfsFeed {
                     );
                 }
                 record_table_status(&mut table_statuses, $file, &res, &local_notices);
-                notices.merge(local_notices);
+                batches.push(($file, local_notices));
                 if let Some(p) = progress {
                     p.on_finish_file_load($file);
                 }
@@ -1249,10 +1216,7 @@ impl GtfsFeed {
             notices.push_missing_file(AGENCY_FILE);
             CsvTable::default()
         });
-        let stops = load_file!(STOPS_FILE)?.unwrap_or_else(|| {
-            notices.push_missing_file(STOPS_FILE);
-            CsvTable::default()
-        });
+        let stops = load_file!(STOPS_FILE)?.unwrap_or_default();
         let routes = load_file!(ROUTES_FILE)?.unwrap_or_else(|| {
             notices.push_missing_file(ROUTES_FILE);
             CsvTable::default()
@@ -1279,7 +1243,7 @@ impl GtfsFeed {
         let stop_areas = load_file!(STOP_AREAS_FILE)?;
         let timeframes = load_file!(TIMEFRAMES_FILE)?;
         let rider_categories = load_file!(RIDER_CATEGORIES_FILE)?;
-        let shapes = load_file!(SHAPES_FILE)?;
+        let shapes = load_file!(SHAPES_FILE)?.map(Shapes::pack);
         let frequencies = load_file!(FREQUENCIES_FILE)?;
         let transfers = load_file!(TRANSFERS_FILE)?;
         let location_groups = load_file!(LOCATION_GROUPS_FILE)?;
@@ -1289,7 +1253,7 @@ impl GtfsFeed {
             match reader.read_optional_json::<GeoJsonFeatureCollection>(LOCATIONS_GEOJSON_FILE) {
                 Ok(data) => data.map(|c| LocationsGeoJson::new(c, &pool)),
                 Err(GtfsInputError::Json { file, source }) if file == LOCATIONS_GEOJSON_FILE => {
-                    Some(LocationsGeoJson::malformed_json(source.to_string()))
+                    Some(LocationsGeoJson::from_parse_error(&source))
                 }
                 Err(err) => return Err(err),
             };
@@ -1320,12 +1284,13 @@ impl GtfsFeed {
         let pathways = load_file!(PATHWAYS_FILE)?;
         let translations = load_file!(TRANSLATIONS_FILE)?;
         let licenses = load_file!(LICENSES_FILE)?;
+        let file_order = merge_file_notices(names, batches, notices);
 
         let index_started = web_time::Instant::now();
-        let (stop_times_by_trip, trip_order) = Self::build_stop_times_index(&stop_times, &pool);
+        let stop_times = StopTimes::pack(stop_times);
         if let Some(timing) = timing {
             timing.record(
-                "stop_times_by_trip",
+                "trip_patterns",
                 index_started.elapsed(),
                 crate::TimingCategory::Indexing,
             );
@@ -1333,9 +1298,9 @@ impl GtfsFeed {
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
             stop_times,
             calendar,
             calendar_dates,
@@ -1365,35 +1330,11 @@ impl GtfsFeed {
             pathways,
             translations,
             licenses,
-            stop_times_by_trip,
             pool,
+            file_order,
             table_statuses,
-            trip_order,
         })
     }
-}
-
-/// The order a Java `HashMap` keyed by `trip_id` iterates trips inserted in the
-/// given one.
-fn java_trip_order(
-    trip_ids: &[gtfs_guru_model::StringId],
-    pool: &crate::StringPool,
-) -> Vec<gtfs_guru_model::StringId> {
-    let hashed = |trip_id: &gtfs_guru_model::StringId| {
-        let hash = pool.with_resolved(*trip_id, crate::java_order::java_string_hash);
-        (*trip_id, hash)
-    };
-    #[cfg(feature = "parallel")]
-    let hashes: Vec<_> = {
-        use rayon::prelude::*;
-        trip_ids.par_iter().with_min_len(4096).map(hashed).collect()
-    };
-    #[cfg(not(feature = "parallel"))]
-    let hashes: Vec<_> = trip_ids.iter().map(hashed).collect();
-    crate::java_order::java_hashmap_iteration_order(&hashes, |(_, hash)| *hash)
-        .into_iter()
-        .map(|(trip_id, _)| trip_id)
-        .collect()
 }
 
 fn status_from_load_result<T>(
@@ -1486,6 +1427,34 @@ mod tests {
     }
 
     #[test]
+    fn missing_stops_depends_on_the_presence_of_locations() {
+        let dir = temp_dir("gtfs_flex");
+        fs::create_dir_all(&dir).unwrap();
+        for has_locations in [false, true] {
+            if has_locations {
+                write_file(
+                    &dir,
+                    LOCATIONS_GEOJSON_FILE,
+                    r#"{"type":"FeatureCollection","features":[]}"#,
+                );
+            }
+            let input = GtfsInput::from_path(&dir).unwrap();
+            let outcome = crate::engine::validate_input(&input, &crate::rules::default_runner());
+            assert!(outcome.feed.is_some());
+            let missing = outcome
+                .notices
+                .iter()
+                .filter(|n| {
+                    n.code == crate::notice::NOTICE_CODE_MISSING_FILE
+                        && n.context["filename"] == STOPS_FILE
+                })
+                .count();
+            assert_eq!(missing, usize::from(!has_locations));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn captures_malformed_geojson_as_notice() {
         let dir = temp_dir("gtfs_geojson");
         fs::create_dir_all(&dir).expect("create dir");
@@ -1515,6 +1484,12 @@ mod tests {
 
         assert_eq!(locations.notices.len(), 1);
         assert_eq!(locations.notices[0].code, "malformed_json");
+        write_file(&dir, LOCATIONS_GEOJSON_FILE, "");
+        let locations = GtfsFeed::from_input(&input).unwrap().locations.unwrap();
+        assert_eq!(
+            locations.notices[0].context["message"],
+            "Expected a JSON object at the root"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }

@@ -185,7 +185,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: Vec::new(),
             rows: vec![gtfs_guru_model::Route {
@@ -195,9 +196,10 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
-        feed.trips = CsvTable::default();
-        feed.stop_times = CsvTable::default();
+        }
+        .into();
+        feed.trips = CsvTable::default().into();
+        feed.stop_times = CsvTable::default().into();
         feed
     }
 

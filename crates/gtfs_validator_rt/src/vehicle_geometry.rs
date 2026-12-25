@@ -1,11 +1,12 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use gtfs_guru_core::{
     feed::{SHAPES_FILE, STOPS_FILE},
     rules::{shape_to_stop_matching::nearest_point_on_segment, spherical_distance_meters},
+    shape_lines::ShapeLines,
     GtfsFeed, NoticeGeometry, NoticeGeometryPoint,
 };
-use gtfs_guru_model::{DirectionId, Route, RouteType, Shape, StringId, Trip};
+use gtfs_guru_model::{DirectionId, Route, RouteType, Trip};
 use gtfs_guru_report::RealtimeDetourSummary;
 
 use crate::proto::{
@@ -21,7 +22,7 @@ type Point = (f64, f64);
 
 pub(crate) struct VehicleGeometry<'a> {
     feed: &'a GtfsFeed,
-    shapes: HashMap<StringId, Vec<&'a Shape>>,
+    shapes: Option<&'a ShapeLines>,
     coverage: Option<CoverageBounds>,
     detours: Vec<Detour<'a>>,
 }
@@ -38,20 +39,15 @@ impl<'a> VehicleGeometry<'a> {
         rt: &'a RtFeed,
         companion_alerts: Option<&'a FeedMessage>,
     ) -> Self {
-        let mut shapes = HashMap::<_, Vec<_>>::new();
-        let shape_rows = feed
+        let shapes = feed
             .shapes
             .as_ref()
             .filter(|_| !feed.table_has_errors(SHAPES_FILE))
-            .map_or(&[][..], |table| &table.rows);
-        for shape in shape_rows {
-            shapes.entry(shape.shape_id).or_default().push(shape);
-        }
-        for points in shapes.values_mut() {
-            points.sort_by_key(|point| point.shape_pt_sequence);
-        }
-        let coverage =
-            CoverageBounds::new(shape_rows.iter().filter_map(shape_point)).or_else(|| {
+            .map(|shapes| shapes.packed());
+        let runs = shapes.into_iter().flat_map(|shapes| shapes.runs());
+        let points = runs.flat_map(|run| run.points());
+        let coverage = CoverageBounds::new(points.filter_map(|(lat, lon)| valid_point(lat, lon)))
+            .or_else(|| {
                 if feed.table_has_errors(STOPS_FILE) {
                     return None;
                 }
@@ -117,21 +113,23 @@ impl<'a> VehicleGeometry<'a> {
         }
 
         let Some(trip) = trip else { return };
-        let Some(shape_id) = trip.shape_id else {
+        let Some((shapes, shape_id)) = self.shapes.zip(trip.shape_id) else {
             return;
         };
-        let Some(points) = self.shapes.get(&shape_id) else {
+        let Some(index) = shapes.position(shape_id) else {
             return;
         };
+        let points: Vec<Option<Point>> = shapes
+            .line(index)
+            .points()
+            .map(|(lat, lon)| valid_point(lat, lon))
+            .collect();
         let Some((line, nearest, distance)) = points
-            .split(|row| shape_point(row).is_none())
+            .split(|point| point.is_none())
             .flat_map(|line| {
                 line.windows(2).filter_map(move |pair| {
-                    let (nearest, distance) = nearest_point_on_segment(
-                        position,
-                        shape_point(pair[0])?,
-                        shape_point(pair[1])?,
-                    );
+                    let (nearest, distance) =
+                        nearest_point_on_segment(position, pair[0]?, pair[1]?);
                     Some((line, nearest, distance))
                 })
             })
@@ -155,11 +153,7 @@ impl<'a> VehicleGeometry<'a> {
             .notice(Rule::OffTripShape, "vehicle.position", location)
             .with_geometry(NoticeGeometry::PointAndLine {
                 point: geometry_point(position),
-                line: line
-                    .iter()
-                    .filter_map(|row| shape_point(row))
-                    .map(geometry_point)
-                    .collect(),
+                line: line.iter().flatten().copied().map(geometry_point).collect(),
                 nearest_point: Some(geometry_point(nearest)),
             });
         notice.insert_context_field("shapeId", self.feed.pool.resolve(shape_id));
@@ -294,10 +288,6 @@ impl DetourTarget<'_> {
 
 fn agrees<T: PartialEq>(constraint: Option<T>, value: Option<T>) -> bool {
     constraint.is_none() || constraint == value
-}
-
-fn shape_point(row: &Shape) -> Option<Point> {
-    valid_point(row.shape_pt_lat, row.shape_pt_lon)
 }
 
 fn geometry_point((lat, lon): Point) -> NoticeGeometryPoint {

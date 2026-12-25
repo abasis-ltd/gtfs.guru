@@ -44,10 +44,18 @@ wasm-pack build crates/gtfs_validator_wasm --target nodejs --release --out-dir p
 - `scripts/build-wasm.sh` runs `wasm-opt -Oz` when `binaryen` is installed and
   adds `--enable-threads` for the multi-threaded binary.
 - For size-sensitive builds, prefer this script and keep the optimized `.wasm` outputs.
+- `--one-caller-inline-max-function-size=0` has to stay. Without it Binaryen
+  merges most of the validator into one function of almost 400 KB. V8 compiles
+  that function while the first feed is being validated, which costs more than
+  100 MB of memory and up to 1.7 times the CPU time for a small feed.
 - The multi-threaded tier enables `simd128` by default. Set `WASM_MT_SIMD=0`
   for an A/B build without SIMD. `WASM_OPT_LEVEL` and `WASM_MT_OPT_LEVEL`
   independently select the post-link optimization level (for example `-Oz`
   versus `-O3`) without changing the portable single-threaded fallback.
+- The single-threaded package is built without SIMD. It saves less than 1% of
+  the instructions there, and the package would stop working in Chrome before
+  91, Firefox before 89 and Safari before 16.4, which includes iPhones that
+  cannot be updated past iOS 15.
 
 ## Hosting requirements
 
@@ -80,12 +88,23 @@ deserialization remains sequential on WASM: browser benchmarks showed severe
 contention for larger feeds, while validator execution still uses Rayon. ZIP
 members are streamed directly into the sequential CSV reader, so the full
 uncompressed `stop_times.txt` or `shapes.txt` is not buffered in WASM memory.
+The reader estimates the rows of a table from the size in the ZIP directory and
+reserves them in a few large steps. A vector that doubles would leave its old
+blocks behind, and WASM memory never shrinks.
+
+A page validates one feed after the other in the same module. Data that outlives
+a validation has to be created before the feed is loaded: a few bytes behind the
+stop times are enough to split the free memory, so that the next feed does not
+fit there. `tests/memory.rs` checks this.
 
 WASM retains at most 1,000 sample notices for each `(code, severity)` pair while
 keeping exact totals. JSON samples expose `totalNotices`, and HTML/summary counts
 use the exact totals. `ValidationResult.timings_json` reports aggregate feed
 loading, parsing time for each GTFS table, index construction, and all
-per-validator timings; workers return the parsed breakdown as `timings`.
+per-validator timings; workers return the parsed breakdown as `timings`. The HTML
+report is left out when a caller passes `includeHtml: false`. Workers move the
+reports out with `take_json()` and `take_html()`, because the getters copy them
+inside WASM memory first.
 
 CI builds through `scripts/build-wasm.sh` and runs
 `scripts/test-wasm-browser.mjs` in Chromium. It requires the isolated host to

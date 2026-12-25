@@ -1,10 +1,8 @@
 //! Port of the canonical `TripShapeIdConditionalValidator` (gtfs-validator v9.0.0).
 
-use std::collections::HashMap;
-
 use crate::feed::{ROUTES_FILE, STOP_TIMES_FILE, TRIPS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{ContinuousPickupDropOff, Route, StringId};
+use gtfs_guru_model::{ContinuousPickupDropOff, StopTime};
 
 const CODE_MISSING_REQUIRED_FIELD: &str = "missing_required_field";
 
@@ -31,24 +29,30 @@ impl Validator for TripShapeIdConditionalValidator {
             return;
         }
         if !has_continuous_column(&feed.routes.headers)
-            && !has_continuous_column(&feed.stop_times.headers)
+            && !has_continuous_column(feed.stop_times.headers())
         {
             return;
         }
 
-        // The first row wins for a duplicated route_id, as in the canonical index.
-        let mut routes_by_id: HashMap<StringId, &Route> = HashMap::new();
-        for route in &feed.routes.rows {
-            if route.route_id.0 != 0 {
-                routes_by_id.entry(route.route_id).or_insert(route);
-            }
-        }
-
+        let patterns = feed.stop_times.patterns();
+        let continuous = patterns.map(|trip| Continuous::of(trip.rows));
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             if trip.shape_id.is_some_and(|shape_id| shape_id.0 != 0) {
                 continue;
             }
-            if has_continuous_behavior(feed, trip, &routes_by_id) {
+            let own = patterns
+                .trip(trip.trip_id)
+                .map_or(Continuous::WITHOUT_STOP_TIMES, |run| {
+                    continuous[run.pattern as usize]
+                });
+            // The first row wins for a duplicated route_id, as in the canonical index.
+            let route = feed.routes.by_id(trip.route_id);
+            let route_pickup = route.and_then(|route| route.continuous_pickup);
+            let route_drop_off = route.and_then(|route| route.continuous_drop_off);
+            if own.is_set
+                || own.leaves_pickup && is_continuous(route_pickup)
+                || own.leaves_drop_off && is_continuous(route_drop_off)
+            {
                 notices.push(missing_shape_id_notice(feed.trips.row_number(index)));
             }
         }
@@ -61,30 +65,33 @@ fn has_continuous_column(headers: &[String]) -> bool {
         .any(|header| header == "continuous_pickup" || header == "continuous_drop_off")
 }
 
-/// True if any stop time of the trip has continuous pickup or drop-off
-/// behavior, falling back to the route's values where the stop time sets none.
-fn has_continuous_behavior(
-    feed: &GtfsFeed,
-    trip: &gtfs_guru_model::Trip,
-    routes_by_id: &HashMap<StringId, &Route>,
-) -> bool {
-    let route = routes_by_id.get(&trip.route_id);
-    let route_pickup = route.and_then(|route| route.continuous_pickup);
-    let route_drop_off = route.and_then(|route| route.continuous_drop_off);
+/// What the stop times of a trip say about continuous pickup and drop-off.
+#[derive(Debug, Clone, Copy)]
+struct Continuous {
+    /// One of them has a continuous value.
+    is_set: bool,
+    /// One of them has no value, so that of the route holds there.
+    leaves_pickup: bool,
+    leaves_drop_off: bool,
+}
 
-    let stop_time_indices = feed
-        .stop_times_by_trip
-        .get(&trip.trip_id)
-        .map(|indices| indices.as_slice())
-        .unwrap_or(&[]);
-    if stop_time_indices.is_empty() {
-        return is_continuous(route_pickup) || is_continuous(route_drop_off);
+impl Continuous {
+    const WITHOUT_STOP_TIMES: Self = Self {
+        is_set: false,
+        leaves_pickup: true,
+        leaves_drop_off: true,
+    };
+
+    fn of(stop_times: &[StopTime]) -> Self {
+        let any = |test: fn(&StopTime) -> bool| stop_times.iter().any(test);
+        Self {
+            is_set: any(|row| {
+                is_continuous(row.continuous_pickup) || is_continuous(row.continuous_drop_off)
+            }),
+            leaves_pickup: any(|row| row.continuous_pickup.is_none()),
+            leaves_drop_off: any(|row| row.continuous_drop_off.is_none()),
+        }
     }
-    stop_time_indices.iter().any(|&index| {
-        let stop_time = &feed.stop_times.rows[index];
-        is_continuous(stop_time.continuous_pickup.or(route_pickup))
-            || is_continuous(stop_time.continuous_drop_off.or(route_drop_off))
-    })
 }
 
 fn is_continuous(value: Option<ContinuousPickupDropOff>) -> bool {
@@ -115,7 +122,7 @@ fn missing_shape_id_notice(row_number: u64) -> ValidationNotice {
 mod tests {
     use super::*;
     use crate::CsvTable;
-    use gtfs_guru_model::{StopTime, Trip};
+    use gtfs_guru_model::{Route, Trip};
     use serde_json::json;
 
     struct Case {
@@ -157,7 +164,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec![
                 "route_id".into(),
@@ -173,7 +181,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let rows: Vec<StopTime> = case
             .stop_times
             .iter()
@@ -195,8 +204,8 @@ mod tests {
                 .collect(),
             row_numbers: (2..2 + rows.len() as u64).collect(),
             rows,
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
         let mut notices = NoticeContainer::new();
         TripShapeIdConditionalValidator.validate(&feed, &mut notices);
         notices.into_vec()
@@ -277,6 +286,57 @@ mod tests {
             ..Default::default()
         });
         assert!(notices.is_empty());
+    }
+
+    #[test]
+    fn trips_with_equal_stop_times_have_their_own_routes() {
+        let mut feed = GtfsFeed::default();
+        let [with, without, unknown] = ["R1", "R2", "R3"].map(|id| feed.pool.intern(id));
+        let route = |(route_id, continuous_pickup)| Route {
+            route_id,
+            continuous_pickup,
+            ..Default::default()
+        };
+        let continuous = Some(ContinuousPickupDropOff::Continuous);
+        feed.routes = CsvTable {
+            headers: vec!["route_id".into(), "continuous_pickup".into()],
+            rows: [(with, continuous), (without, None), (without, continuous)]
+                .map(route)
+                .to_vec(),
+            row_numbers: vec![2, 3, 4],
+        }
+        .into();
+        let trips = [("T1", without), ("T2", with), ("T3", unknown), ("T4", with)]
+            .map(|(trip_id, route_id)| Trip {
+                trip_id: feed.pool.intern(trip_id),
+                route_id,
+                ..Default::default()
+            })
+            .to_vec();
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into()],
+            rows: trips
+                .iter()
+                .flat_map(|trip| [trip.trip_id; 2])
+                .map(|trip_id| StopTime {
+                    trip_id,
+                    ..Default::default()
+                })
+                .collect(),
+            row_numbers: (2..10).collect(),
+        }
+        .into();
+        feed.trips = CsvTable {
+            headers: vec!["trip_id".into(), "route_id".into()],
+            rows: trips,
+            row_numbers: (2..6).collect(),
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TripShapeIdConditionalValidator.validate(&feed, &mut notices);
+        let rows = notices.iter().map(|notice| &notice.context["csvRowNumber"]);
+        assert!(rows.eq([&json!(3), &json!(5)]));
     }
 
     #[test]

@@ -1,7 +1,8 @@
+use crate::service_days::{naive_date, running_weekdays, ServiceDays};
+use crate::validation_context::until_cancelled;
 use crate::{
     google_rules_enabled, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
-use chrono::Datelike;
 use gtfs_guru_model::TransferType;
 
 const MAX_ROUTE_SHORT_NAME_LENGTH: usize = 6;
@@ -180,17 +181,23 @@ impl Validator for StopHeadsignFormatValidator {
 
         let invalid_chars = ['!', '$', '%', '\\', '*', '=', '_'];
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            if let Some(headsign) = &stop_time.stop_headsign {
-                if headsign.chars().any(|c| invalid_chars.contains(&c)) {
-                    let row_number = feed.stop_times.row_number(index);
-                    let mut notice = ValidationNotice::new(
-                        "stop_headsign_invalid_char",
-                        NoticeSeverity::Warning,
-                        format!("Stop headsign contains invalid characters: {}", headsign),
-                    );
-                    notice.set_location("stop_times.txt", "stop_headsign", row_number);
-                    notices.push(notice);
+        let patterns = feed.stop_times.patterns();
+        let mut buffer = Vec::new();
+        for run in patterns.runs() {
+            let rows = patterns.read(run, &mut buffer);
+            for (index, stop_time) in rows.rows.iter().enumerate() {
+                if let Some(headsign) = stop_time.stop_headsign {
+                    let headsign = feed.pool.resolve(headsign);
+                    if headsign.chars().any(|c| invalid_chars.contains(&c)) {
+                        let row_number = rows.row_number(index);
+                        let mut notice = ValidationNotice::new(
+                            "stop_headsign_invalid_char",
+                            NoticeSeverity::Warning,
+                            format!("Stop headsign contains invalid characters: {}", headsign),
+                        );
+                        notice.set_location("stop_times.txt", "stop_headsign", row_number);
+                        notices.push(notice);
+                    }
                 }
             }
         }
@@ -216,76 +223,55 @@ impl Validator for GoogleServiceGapValidator {
             return;
         }
 
-        let mut active_services: std::collections::HashMap<
-            gtfs_guru_model::StringId,
-            std::collections::HashSet<chrono::NaiveDate>,
-        > = std::collections::HashMap::new();
+        let mut active_services: std::collections::HashMap<gtfs_guru_model::StringId, ServiceDays> =
+            std::collections::HashMap::new();
 
         if let Some(calendar) = &feed.calendar {
-            for row in &calendar.rows {
-                // Convert start/end to NaiveDate
-                let start_opt = chrono::NaiveDate::from_ymd_opt(
-                    row.start_date.year(),
-                    row.start_date.month() as u32,
-                    row.start_date.day() as u32,
-                );
-                let end_opt = chrono::NaiveDate::from_ymd_opt(
-                    row.end_date.year(),
-                    row.end_date.month() as u32,
-                    row.end_date.day() as u32,
-                );
-
-                if let (Some(start), Some(end)) = (start_opt, end_opt) {
-                    let mut dates = std::collections::HashSet::new();
-                    let mut current = start;
-                    while current <= end {
-                        if is_service_active(row, current) {
-                            dates.insert(current);
-                        }
-                        current = current.succ_opt().unwrap_or(end); // Should not wrap around
-                    }
-                    active_services.insert(row.service_id, dates);
+            for row in until_cancelled(&calendar.rows) {
+                if let (Some(start), Some(end)) =
+                    (naive_date(row.start_date), naive_date(row.end_date))
+                {
+                    let mut days = ServiceDays::default();
+                    days.add_range(start, end, running_weekdays(row));
+                    active_services.insert(row.service_id, days);
                 }
             }
         }
 
         if let Some(calendar_dates) = &feed.calendar_dates {
-            for row in &calendar_dates.rows {
-                if let Some(date) = chrono::NaiveDate::from_ymd_opt(
-                    row.date.year(),
-                    row.date.month() as u32,
-                    row.date.day() as u32,
-                ) {
+            for row in until_cancelled(&calendar_dates.rows) {
+                if let Some(date) = naive_date(row.date) {
+                    let days = active_services.entry(row.service_id).or_default();
                     if row.exception_type == gtfs_guru_model::ExceptionType::Added {
-                        active_services
-                            .entry(row.service_id)
-                            .or_default()
-                            .insert(date);
+                        days.set_date(date, true);
                     } else if row.exception_type == gtfs_guru_model::ExceptionType::Removed {
-                        if let Some(dates) = active_services.get_mut(&row.service_id) {
-                            dates.remove(&date);
-                        }
+                        days.set_date(date, false);
                     }
                 }
             }
         }
 
-        let mut all_dates: Vec<chrono::NaiveDate> = active_services
-            .values()
-            .flat_map(|dates| dates.iter())
-            .cloned()
-            .collect();
-
-        all_dates.sort();
-        all_dates.dedup();
-
-        if all_dates.len() < 2 {
+        if crate::is_cancelled() {
             return;
         }
 
-        for i in 0..all_dates.len() - 1 {
-            let current = all_dates[i];
-            let next = all_dates[i + 1];
+        // The last day of the spans that start on a date. Inside a span at most
+        // six days pass without service, so only the days before one can be too
+        // many.
+        let mut last_by_first: std::collections::BTreeMap<chrono::NaiveDate, chrono::NaiveDate> =
+            std::collections::BTreeMap::new();
+        for span in active_services
+            .into_values()
+            .flat_map(ServiceDays::into_spans)
+        {
+            let last = last_by_first.entry(span.first).or_insert(span.last);
+            *last = span.last.max(*last);
+        }
+
+        let mut last_active: Option<chrono::NaiveDate> = None;
+        for (next, last) in last_by_first {
+            let current = last_active.unwrap_or(next);
+            last_active = Some(last.max(current));
 
             // diff is duration. .num_days()
             let diff = (next - current).num_days();
@@ -311,18 +297,6 @@ impl Validator for GoogleServiceGapValidator {
     }
 }
 
-fn is_service_active(calendar: &gtfs_guru_model::Calendar, date: chrono::NaiveDate) -> bool {
-    use gtfs_guru_model::ServiceAvailability;
-    match date.weekday() {
-        chrono::Weekday::Mon => calendar.monday == ServiceAvailability::Available,
-        chrono::Weekday::Tue => calendar.tuesday == ServiceAvailability::Available,
-        chrono::Weekday::Wed => calendar.wednesday == ServiceAvailability::Available,
-        chrono::Weekday::Thu => calendar.thursday == ServiceAvailability::Available,
-        chrono::Weekday::Fri => calendar.friday == ServiceAvailability::Available,
-        chrono::Weekday::Sat => calendar.saturday == ServiceAvailability::Available,
-        chrono::Weekday::Sun => calendar.sunday == ServiceAvailability::Available,
-    }
-}
 // ===================================
 #[derive(Debug, Default)]
 pub struct DuplicateTripValidator;
@@ -337,27 +311,13 @@ impl Validator for DuplicateTripValidator {
             return;
         }
 
-        // Group stop times by trip_id
-        let mut stop_times_by_trip: std::collections::HashMap<
-            gtfs_guru_model::StringId,
-            Vec<(
-                gtfs_guru_model::StringId,
-                u32,
-                Option<gtfs_guru_model::GtfsTime>,
-                Option<gtfs_guru_model::GtfsTime>,
-            )>,
-        > = std::collections::HashMap::new();
-        for stop_time in &feed.stop_times.rows {
-            stop_times_by_trip
-                .entry(stop_time.trip_id)
-                .or_default()
-                .push((
-                    stop_time.stop_id,
-                    stop_time.stop_sequence,
-                    stop_time.arrival_time,
-                    stop_time.departure_time,
-                ));
+        // Preserve file order even for scattered trips and repeated sequences.
+        let patterns = feed.stop_times.patterns();
+        let mut runs = rustc_hash::FxHashMap::<_, Vec<_>>::default();
+        for run in patterns.runs() {
+            runs.entry(run.trip_id).or_default().push(run);
         }
+        let mut buffer = Vec::new();
 
         // Create signatures
         let mut trips_by_signature: std::collections::HashMap<u64, Vec<gtfs_guru_model::StringId>> =
@@ -378,12 +338,14 @@ impl Validator for DuplicateTripValidator {
             trip.shape_id.hash(&mut hasher);
 
             // Hash stop times
-            if let Some(stop_times) = stop_times_by_trip.get(&trip_id) {
-                for (stop_id, stop_seq, arr, dep) in stop_times {
-                    stop_id.hash(&mut hasher);
-                    stop_seq.hash(&mut hasher);
-                    arr.hash(&mut hasher);
-                    dep.hash(&mut hasher);
+            if let Some(trip_runs) = runs.get(&trip_id) {
+                for run in trip_runs {
+                    for row in patterns.read(run, &mut buffer).rows {
+                        row.stop_id.hash(&mut hasher);
+                        row.stop_sequence.hash(&mut hasher);
+                        row.arrival_time.hash(&mut hasher);
+                        row.departure_time.hash(&mut hasher);
+                    }
                 }
             } else {
                 // No stop times? Might technically be valid empty trip, but treat as empty
@@ -439,7 +401,10 @@ impl Validator for DuplicateTripValidator {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, HashMap};
+
     use super::*;
+    use crate::service_days::tests::{feed_with_odd_calendars, runs_on, Random};
     use crate::{set_google_rules_enabled, CsvTable};
     use gtfs_guru_model::GtfsDate;
 
@@ -493,6 +458,48 @@ mod tests {
     }
 
     #[test]
+    fn service_gaps_match_day_by_day_search() {
+        let _guard = enable_google_rules();
+        for seed in 1..=3000 {
+            let feed = feed_with_odd_calendars(&mut Random::new(seed));
+            let mut active_services: HashMap<_, BTreeSet<chrono::NaiveDate>> = HashMap::new();
+            for row in &feed.calendar.as_ref().unwrap().rows {
+                let end = naive_date(row.end_date).unwrap();
+                let days = naive_date(row.start_date).unwrap().iter_days();
+                let days = days.take_while(|date| *date <= end);
+                let dates = days.filter(|date| runs_on(row, *date)).collect();
+                active_services.insert(row.service_id, dates);
+            }
+            for row in &feed.calendar_dates.as_ref().unwrap().rows {
+                let date = naive_date(row.date).unwrap();
+                let dates = active_services.entry(row.service_id).or_default();
+                if row.exception_type == gtfs_guru_model::ExceptionType::Added {
+                    dates.insert(date);
+                } else if row.exception_type == gtfs_guru_model::ExceptionType::Removed {
+                    dates.remove(&date);
+                }
+            }
+            let dates: BTreeSet<_> = active_services.into_values().flatten().collect();
+            let gaps: Vec<_> = dates
+                .iter()
+                .zip(dates.iter().skip(1))
+                .filter(|(from, to)| (**to - **from).num_days() >= 14)
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect();
+
+            let mut notices = NoticeContainer::new();
+            GoogleServiceGapValidator.validate(&feed, &mut notices);
+            let found: Vec<_> = notices
+                .iter()
+                .map(|notice| ["firstDate", "nextDate"].map(|field| &notice.context[field]))
+                .map(|[first, next]| (first.as_str().unwrap(), next.as_str().unwrap()))
+                .map(|(first, next)| (first.to_string(), next.to_string()))
+                .collect();
+            assert_eq!(found, gaps, "seed {seed}");
+        }
+    }
+
+    #[test]
     fn test_duplicate_trip() {
         let _guard = enable_google_rules();
         let mut feed = GtfsFeed::default();
@@ -512,7 +519,8 @@ mod tests {
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateTripValidator.validate(&feed, &mut notices);
@@ -586,7 +594,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RouteShortNameLengthValidator.validate(&feed, &mut notices);
@@ -606,20 +615,21 @@ mod tests {
         feed.stop_times = CsvTable {
             rows: vec![
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Destination".into()), // Valid
+                    stop_headsign: Some(feed.pool.intern("Destination")), // Valid
                     ..Default::default()
                 },
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Start vs End".into()), // Valid
+                    stop_headsign: Some(feed.pool.intern("Start vs End")), // Valid
                     ..Default::default()
                 },
                 gtfs_guru_model::StopTime {
-                    stop_headsign: Some("Test!Special".into()), // Invalid - contains !
+                    stop_headsign: Some(feed.pool.intern("Test!Special")), // Invalid - contains !
                     ..Default::default()
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopHeadsignFormatValidator.validate(&feed, &mut notices);

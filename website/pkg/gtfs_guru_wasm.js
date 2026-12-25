@@ -224,7 +224,7 @@ export class ValidationResult {
         }
     }
     /**
-     * Get the full validation report as HTML
+     * Get the full validation report as HTML, empty if it was not asked for
      * @returns {string}
      */
     get html() {
@@ -378,6 +378,7 @@ export function init() {
  * * `zip_bytes` - The raw bytes of a GTFS ZIP file
  * * `country_code` - Optional ISO 3166-1 alpha-2 country code for country-specific validation
  * * `date` - Optional validation date in YYYY-MM-DD format
+ * * `include_html` - Whether to build the HTML report as well, true if omitted
  *
  * # Returns
  * A ValidationResult containing the JSON report and summary counts
@@ -388,9 +389,10 @@ export function init() {
  * @param {Uint8Array} zip_bytes
  * @param {string | null} [country_code]
  * @param {string | null} [date]
+ * @param {boolean | null} [include_html]
  * @returns {ValidationResult}
  */
-export function validate_gtfs(zip_bytes, country_code, date) {
+export function validate_gtfs(zip_bytes, country_code, date, include_html) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passArray8ToWasm0(zip_bytes, wasm.__wbindgen_export3);
@@ -399,7 +401,7 @@ export function validate_gtfs(zip_bytes, country_code, date) {
         var len1 = WASM_VECTOR_LEN;
         var ptr2 = isLikeNone(date) ? 0 : passStringToWasm0(date, wasm.__wbindgen_export3, wasm.__wbindgen_export4);
         var len2 = WASM_VECTOR_LEN;
-        wasm.validate_gtfs(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        wasm.validate_gtfs(retptr, ptr0, len0, ptr1, len1, ptr2, len2, isLikeNone(include_html) ? 0xFFFFFF : include_html ? 1 : 0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);

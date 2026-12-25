@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use crate::feed::{LOCATIONS_GEOJSON_FILE, STOP_TIMES_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -23,29 +24,31 @@ impl Validator for LocationIdForeignKeyValidator {
         }
         if !feed
             .stop_times
-            .headers
+            .headers()
             .iter()
             .any(|header| header.eq_ignore_ascii_case("location_id"))
         {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let Some(location_id) = stop_time.location_id.filter(|id| id.0 != 0) else {
-                continue;
-            };
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let Some(location_id) = stop_time.location_id.filter(|id| id.0 != 0) else {
+                    continue;
+                };
 
-            let found = locations
-                .map(|locations| locations.location_ids.contains(&location_id))
-                .unwrap_or(false);
-            if !found {
-                let location_id_value = feed.pool.resolve(location_id);
-                notices.push(missing_ref_notice(
-                    location_id_value.as_str(),
-                    feed.stop_times.row_number(index),
-                ));
+                let found = locations
+                    .map(|locations| locations.location_ids.contains(&location_id))
+                    .unwrap_or(false);
+                if !found {
+                    let location_id_value = feed.pool.resolve(location_id);
+                    notices.push(missing_ref_notice(
+                        location_id_value.as_str(),
+                        trip.row_number(index),
+                    ));
+                }
             }
-        }
+        });
     }
 }
 
@@ -91,7 +94,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let mut locations = LocationsGeoJson::default();
         locations.location_ids = HashSet::from([feed.pool.intern("L2")]);
         feed.locations = Some(locations);
@@ -117,7 +121,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let mut locations = LocationsGeoJson::default();
         locations.location_ids = HashSet::from([feed.pool.intern("L1")]);
         feed.locations = Some(locations);
@@ -139,7 +144,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = Some(LocationsGeoJson::default());
 
         let mut notices = NoticeContainer::new();

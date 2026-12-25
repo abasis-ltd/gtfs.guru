@@ -8,6 +8,10 @@ use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice};
 
 pub trait Validator: Send + Sync {
     fn name(&self) -> &'static str;
+    /// Single-entity rules run in the same order as their source tables.
+    fn source_file(&self) -> Option<&'static str> {
+        None
+    }
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer);
 }
 
@@ -90,6 +94,21 @@ impl ValidatorRunner {
         }
     }
 
+    fn ordered(&self, feed: &GtfsFeed) -> Vec<(usize, &dyn Validator)> {
+        let mut validators: Vec<_> = self
+            .validators
+            .iter()
+            .enumerate()
+            .map(|(index, validator)| (index, validator.as_ref()))
+            .collect();
+        validators.sort_by_key(|(_, validator)| {
+            validator
+                .source_file()
+                .map_or(usize::MAX, |file| feed.file_index(file))
+        });
+        validators
+    }
+
     #[cfg(feature = "parallel")]
     fn run_parallel(
         &self,
@@ -99,13 +118,12 @@ impl ValidatorRunner {
         timing: Option<&crate::timing::TimingCollector>,
     ) -> (NoticeContainer, Option<Incomplete>) {
         let notice_limit = ctx.notice_group_limit;
-        self.validators
-            .par_iter()
-            .enumerate()
+        self.ordered(feed)
+            .into_par_iter()
             .map(|(index, validator)| {
                 // Propagate thread-local context to worker thread
                 let _guards = ctx.apply();
-                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
+                self.run_tracked(index, validator, feed, progress, timing)
             })
             .reduce(
                 // rayon may call the identity on worker threads where the
@@ -129,12 +147,9 @@ impl ValidatorRunner {
         // Set context once for sequential execution
         let _guards = ctx.apply();
 
-        self.validators
-            .iter()
-            .enumerate()
-            .map(|(index, validator)| {
-                self.run_tracked(index, validator.as_ref(), feed, progress, timing)
-            })
+        self.ordered(feed)
+            .into_iter()
+            .map(|(index, validator)| self.run_tracked(index, validator, feed, progress, timing))
             .fold(
                 (
                     NoticeContainer::with_group_limit(ctx.notice_group_limit),
@@ -438,13 +453,169 @@ mod tests {
         assert_eq!(codes(&with), vec!["TEST_NOTICE".to_string()]);
     }
 
+    /// Something for every rule that reads stop_times.txt.
+    const FEED: &[(&str, &str)] = &[
+        (
+            "agency.txt",
+            "agency_id,agency_name,agency_url,agency_timezone,agency_lang\n\
+             A,Agency,https://example.com,UTC,en\n",
+        ),
+        (
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,zone_id\n\
+             S1,First,50.0,10.0,0,,\n\
+             S2,Second,50.1,10.1,0,,Z\n\
+             S3,Third,50.2,10.2,0,P,\n\
+             P,Station,50.2,10.2,1,,\n",
+        ),
+        (
+            "routes.txt",
+            "route_id,agency_id,route_short_name,route_type,continuous_pickup,continuous_drop_off\n\
+             R,A,1,3,0,1\n",
+        ),
+        (
+            "trips.txt",
+            "route_id,service_id,trip_id,trip_headsign,block_id,shape_id,bikes_allowed\n\
+             R,W,T1,Second,B,L,1\n\
+             R,W,T2,Third,B,,1\n",
+        ),
+        (
+            "stop_times.txt",
+            "trip_id,arrival_time,departure_time,stop_id,location_group_id,location_id,stop_sequence,\
+             stop_headsign,pickup_type,drop_off_type,pickup_booking_rule_id,drop_off_booking_rule_id,\
+             continuous_pickup,continuous_drop_off,shape_dist_traveled,timepoint,\
+             start_pickup_drop_off_window,end_pickup_drop_off_window\n\
+             T1,08:00:00,08:00:00,S1,,,1,X,0,0,,,1,1,0,1,,\n\
+             T1,08:10:00,08:10:00,S2,,,2,X,0,0,,,1,1,1.5,1,,\n\
+             T1,08:20:00,08:20:00,S3,,,3,X,0,0,,,1,1,3,1,,\n\
+             T2,,,,G,,1,,2,2,K,K,1,1,,,09:00:00,10:00:00\n\
+             T2,,,,,Q,2,,2,2,K,K,1,1,,,09:30:00,11:00:00\n",
+        ),
+        (
+            "calendar.txt",
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n\
+             W,1,1,1,1,1,1,1,20260101,20261231\n",
+        ),
+        (
+            "shapes.txt",
+            "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence,shape_dist_traveled\n\
+             L,50.0,10.0,1,0\n\
+             L,50.1,10.1,2,1.5\n\
+             L,50.2,10.2,3,3\n",
+        ),
+        (
+            "frequencies.txt",
+            "trip_id,start_time,end_time,headway_secs\nT1,08:00:00,10:00:00,600\n",
+        ),
+        (
+            "transfers.txt",
+            "from_stop_id,to_stop_id,transfer_type,from_trip_id,to_trip_id\nS3,S1,4,T1,T2\n",
+        ),
+        (
+            "translations.txt",
+            "table_name,field_name,language,translation,record_id,record_sub_id,field_value\n\
+             stop_times,stop_headsign,de,Y,T1,1,\n\
+             stop_times,stop_headsign,fr,Y,,,X\n\
+             stop_times,trip_id,fr,Y,,,T1\n\
+             shapes,shape_id,de,Y,L,1,\n\
+             shapes,shape_id,fr,Y,,,L\n",
+        ),
+        (
+            "booking_rules.txt",
+            "booking_rule_id,booking_type,prior_notice_duration_min\nK,1,30\n",
+        ),
+        (
+            "location_groups.txt",
+            "location_group_id,location_group_name\nG,Group\n",
+        ),
+        (
+            "location_group_stops.txt",
+            "location_group_id,stop_id\nG,S1\n",
+        ),
+        (
+            "locations.geojson",
+            r#"{"type": "FeatureCollection", "features": [{"id": "Q", "type": "Feature",
+                "properties": {}, "geometry": {"type": "Polygon",
+                "coordinates": [[[10.0, 50.0], [10.1, 50.0], [10.1, 50.1], [10.0, 50.0]]]}}]}"#,
+        ),
+        (
+            "fare_attributes.txt",
+            "fare_id,price,currency_type,payment_method,transfers\nF,1,EUR,0,0\n",
+        ),
+        ("fare_rules.txt", "fare_id,route_id,origin_id\nF,R,Z\n"),
+    ];
+
+    /// Loads [`FEED`] from a directory of the test with this name.
+    fn load_feed(test: &str) -> GtfsFeed {
+        let dir = std::env::temp_dir().join(format!("gtfs_guru_{test}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, text) in FEED {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+        let feed = GtfsFeed::from_input(&crate::GtfsInput::from_path(&dir).unwrap()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        feed
+    }
+
+    /// The rows of stop_times.txt take many times the memory of its patterns.
+    #[test]
+    fn no_rule_writes_out_stop_times() {
+        let feed = load_feed("stop_times");
+        assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
+        assert_eq!(feed.stop_times.len(), 5);
+        // Some rules only ask for stop times when these files are missing.
+        let mut bare = feed.clone();
+        (bare.shapes, bare.locations) = (None, None);
+
+        let mut writing = std::collections::BTreeSet::new();
+        for (google, thorough) in [(false, false), (false, true), (true, false)] {
+            let _google = crate::set_google_rules_enabled(google);
+            let _thorough = crate::set_thorough_mode_enabled(thorough);
+            for validator in &crate::default_runner().validators {
+                for feed in [&feed, &bare] {
+                    let feed = feed.clone();
+                    assert!(!feed.stop_times.is_written_out());
+                    validator.validate(&feed, &mut NoticeContainer::new());
+                    if feed.stop_times.is_written_out() {
+                        writing.insert(validator.name());
+                    }
+                }
+            }
+        }
+        assert!(writing.is_empty(), "{writing:?}");
+    }
+
+    /// The rows of shapes.txt take several times the memory of its lines.
+    #[test]
+    fn no_rule_writes_out_shapes() {
+        let feed = load_feed("shapes");
+        assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
+
+        let mut writing = std::collections::BTreeSet::new();
+        for (google, thorough) in [(false, false), (false, true), (true, false)] {
+            let _google = crate::set_google_rules_enabled(google);
+            let _thorough = crate::set_thorough_mode_enabled(thorough);
+            for validator in &crate::default_runner().validators {
+                let feed = feed.clone();
+                let shapes = feed.shapes.as_ref().unwrap();
+                assert_eq!((shapes.len(), shapes.is_written_out()), (3, false));
+                validator.validate(&feed, &mut NoticeContainer::new());
+                if shapes.is_written_out() {
+                    writing.insert(validator.name());
+                }
+            }
+        }
+        assert!(writing.is_empty(), "{writing:?}");
+    }
+
     fn dummy_feed() -> GtfsFeed {
         GtfsFeed {
+            file_order: Vec::new(),
             agency: empty_table(),
-            stops: empty_table(),
-            routes: empty_table(),
-            trips: empty_table(),
-            stop_times: empty_table(),
+            stops: empty_table().into(),
+            routes: empty_table().into(),
+            trips: empty_table().into(),
+            stop_times: empty_table().into(),
             calendar: None,
             calendar_dates: None,
             fare_attributes: None,
@@ -472,11 +643,9 @@ mod tests {
             translations: None,
             licenses: None,
             networks: None,
-            stop_times_by_trip: std::collections::HashMap::new(),
             route_networks: None,
             pool: crate::StringPool::new(),
             table_statuses: std::collections::HashMap::new(),
-            trip_order: Default::default(),
         }
     }
 

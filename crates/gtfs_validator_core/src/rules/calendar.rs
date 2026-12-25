@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use super::duplicate_key::repeated_keys;
 use crate::feed::{CALENDAR_DATES_FILE, CALENDAR_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
@@ -46,18 +45,11 @@ impl Validator for CalendarValidator {
             }
         }
 
-        if let Some(calendar_dates) = &feed.calendar_dates {
-            let mut seen: HashMap<(gtfs_guru_model::StringId, gtfs_guru_model::GtfsDate), u64> =
-                HashMap::new();
-            for (index, row) in calendar_dates.rows.iter().enumerate() {
-                let row_number = calendar_dates.row_number(index);
-                let service_id = row.service_id;
-                if service_id.0 == 0 {
-                    continue;
-                }
-                let key = (service_id, row.date);
-                if let Some(prev_row) = seen.get(&key) {
-                    let service_id_value = feed.pool.resolve(service_id);
+        if let Some(table) = &feed.calendar_dates {
+            let keys = table.rows.iter().map(|row| (row.service_id, row.date));
+            for (index, first) in repeated_keys(keys) {
+                notices.push_with(CODE_DUPLICATE_KEY, NoticeSeverity::Error, || {
+                    let row = &table.rows[index];
                     let mut notice = ValidationNotice::new(
                         CODE_DUPLICATE_KEY,
                         NoticeSeverity::Error,
@@ -65,11 +57,11 @@ impl Validator for CalendarValidator {
                     );
                     notice.insert_context_field("fieldName1", "service_id");
                     notice.insert_context_field("fieldName2", "date");
-                    notice.insert_context_field("fieldValue1", service_id_value.as_str());
+                    notice.insert_context_field("fieldValue1", feed.pool.resolve(row.service_id));
                     notice.insert_context_field("fieldValue2", row.date.to_string());
                     notice.insert_context_field("filename", CALENDAR_DATES_FILE);
-                    notice.insert_context_field("newCsvRowNumber", row_number);
-                    notice.insert_context_field("oldCsvRowNumber", *prev_row);
+                    notice.insert_context_field("newCsvRowNumber", table.row_number(index));
+                    notice.insert_context_field("oldCsvRowNumber", table.row_number(first));
                     notice.field_order = vec![
                         "fieldName1".into(),
                         "fieldName2".into(),
@@ -79,10 +71,8 @@ impl Validator for CalendarValidator {
                         "newCsvRowNumber".into(),
                         "oldCsvRowNumber".into(),
                     ];
-                    notices.push(notice);
-                } else {
-                    seen.insert(key, row_number);
-                }
+                    notice
+                });
             }
         }
     }
@@ -113,6 +103,56 @@ mod tests {
         assert_eq!(
             notices.iter().next().unwrap().code,
             CODE_START_AND_END_RANGE_OUT_OF_ORDER
+        );
+    }
+
+    #[test]
+    fn repeated_dates_of_a_service_reference_its_first_row() {
+        let mut feed = GtfsFeed::default();
+        let days = [
+            ("S1", "20240102"),
+            ("S2", "20240102"),
+            ("S1", "20240101"),
+            ("", "20240101"),
+            ("", "20240101"),
+            ("S2", "20240102"),
+            ("S1", "20240101"),
+            ("S2", "20240102"),
+        ];
+        let rows = days.map(|(service_id, date)| gtfs_guru_model::CalendarDate {
+            service_id: feed.pool.intern(service_id),
+            date: GtfsDate::parse(date).unwrap(),
+            ..Default::default()
+        });
+        feed.calendar_dates = Some(CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        CalendarValidator.validate(&feed, &mut notices);
+
+        let found: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_DUPLICATE_KEY);
+                let row = |field: &str| notice.context[field].as_u64().unwrap();
+                let value = |field: &str| notice.context[field].as_str().unwrap();
+                (
+                    row("oldCsvRowNumber"),
+                    row("newCsvRowNumber"),
+                    value("fieldValue1"),
+                    value("fieldValue2"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (3, 7, "S2", "20240102"),
+                (4, 8, "S1", "20240101"),
+                (3, 9, "S2", "20240102"),
+            ]
         );
     }
 }

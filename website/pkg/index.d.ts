@@ -62,7 +62,7 @@ export interface ValidationNotice {
 export interface ValidationResult {
   /** Full validation report as JSON string */
   readonly json: string;
-  /** Full validation report as HTML string */
+  /** Full validation report as HTML string, empty if it was not asked for */
   readonly html: string;
   /** Loading and per-validator timing breakdown as JSON string */
   readonly timings_json: string;
@@ -109,6 +109,7 @@ export type TimingBreakdown = Partial<Record<
  */
 export interface ParsedValidationResult {
   json: string;
+  /** Empty when `includeHtml` is false */
   html: string;
   errorCount: number;
   warningCount: number;
@@ -129,6 +130,8 @@ export interface ValidationOptions {
   countryCode?: string;
   /** Validation date in YYYY-MM-DD format */
   date?: string;
+  /** Whether to build the HTML report as well (default: true) */
+  includeHtml?: boolean;
 }
 
 export interface EntityDiff {
@@ -192,7 +195,9 @@ export function version(): string;
  *
  * @param zipBytes - Raw bytes of the GTFS ZIP file
  * @param countryCode - Optional ISO 3166-1 alpha-2 country code
- * @returns ValidationResult with counts and JSON report
+ * @param date - Optional validation date in YYYY-MM-DD format
+ * @param includeHtml - Whether to build the HTML report as well (default: true)
+ * @returns ValidationResult with counts and reports
  *
  * @example
  * ```typescript
@@ -205,7 +210,8 @@ export function version(): string;
 export function validate_gtfs(
   zipBytes: Uint8Array,
   countryCode?: string | null,
-  date?: string | null
+  date?: string | null,
+  includeHtml?: boolean | null
 ): ValidationResult;
 
 /**

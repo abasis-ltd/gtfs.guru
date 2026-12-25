@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::feed::{FEED_INFO_FILE, TRANSLATIONS_FILE};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, TableStatus, ValidationNotice, Validator};
 
@@ -7,6 +5,11 @@ const CODE_START_AND_END_RANGE_OUT_OF_ORDER: &str = "start_and_end_range_out_of_
 const CODE_MISSING_FEED_CONTACT_EMAIL_AND_URL: &str = "missing_feed_contact_email_and_url";
 const CODE_MORE_THAN_ONE_ENTITY: &str = "more_than_one_entity";
 const CODE_MISSING_RECOMMENDED_FIELD: &str = "missing_recommended_field";
+
+// Single-entity validators only run on rows accepted by the loader.
+pub(super) fn has_required_fields(info: &gtfs_guru_model::FeedInfo) -> bool {
+    !info.feed_publisher_name.is_empty() && info.feed_publisher_url.0 != 0 && info.feed_lang.0 != 0
+}
 
 #[derive(Debug, Default)]
 pub struct MissingFeedInfoValidator;
@@ -17,7 +20,12 @@ impl Validator for MissingFeedInfoValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.feed_info.is_some() {
+        if feed
+            .feed_info
+            .as_ref()
+            .is_some_and(|table| !table.rows.is_empty())
+            || feed.table_has_errors(FEED_INFO_FILE)
+        {
             return;
         }
 
@@ -58,6 +66,9 @@ impl Validator for FeedContactValidator {
         };
 
         for (index, info) in feed_info.rows.iter().enumerate() {
+            if !super::feed_info::has_required_fields(info) {
+                continue;
+            }
             let row_number = feed_info.row_number(index);
             if is_blank(info.feed_contact_email.as_deref())
                 && info.feed_contact_url.map(|id| id.0 == 0).unwrap_or(true)
@@ -79,31 +90,29 @@ impl Validator for FeedContactValidator {
 pub struct FeedInfoValidator;
 
 impl Validator for FeedInfoValidator {
+    fn source_file(&self) -> Option<&'static str> {
+        Some(crate::feed::FEED_INFO_FILE)
+    }
+
     fn name(&self) -> &'static str {
         "feed_info_basic"
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         if let Some(feed_info) = &feed.feed_info {
-            let header_set: HashSet<String> = feed_info
-                .headers
-                .iter()
-                .map(|header| header.trim().to_ascii_lowercase())
-                .collect();
-            let mut missing_recommended_fields = Vec::new();
-            for field in ["feed_start_date", "feed_end_date", "feed_version"] {
-                if !header_set.contains(field) {
-                    missing_recommended_fields.push(field);
-                }
-            }
-
             if feed_info.rows.len() > 1 {
                 notices.push(more_than_one_entity_notice(feed_info.rows.len()));
             }
             for (index, info) in feed_info.rows.iter().enumerate() {
                 let row_number = feed_info.row_number(index);
-                for field in &missing_recommended_fields {
-                    notices.push(missing_recommended_field_notice(field, row_number));
+                for (field, missing) in [
+                    ("feed_start_date", info.feed_start_date.is_none()),
+                    ("feed_end_date", info.feed_end_date.is_none()),
+                    ("feed_version", is_blank(info.feed_version.as_deref())),
+                ] {
+                    if missing {
+                        notices.push(missing_recommended_field_notice(field, row_number));
+                    }
                 }
                 if let (Some(start), Some(end)) = (info.feed_start_date, info.feed_end_date) {
                     if start > end {
@@ -310,7 +319,7 @@ mod tests {
                 feed_lang: feed.pool.intern("en"),
                 feed_start_date: Some(GtfsDate::parse("20250101").unwrap()),
                 feed_end_date: Some(GtfsDate::parse("20251231").unwrap()),
-                feed_version: None,
+                feed_version: Some("1".into()),
                 feed_contact_email: Some("test@test.com".into()),
                 feed_contact_url: None,
                 default_lang: None,

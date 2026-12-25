@@ -1,5 +1,6 @@
-use super::in_order::check_in_order;
+use super::by_pattern::{check_patterns, Order};
 use crate::feed::STOP_TIMES_FILE;
+use crate::trip_patterns::TripRows;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_DUPLICATE_KEY: &str = "duplicate_key";
@@ -13,30 +14,22 @@ impl Validator for DuplicateStopSequenceValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        let trip_groups = feed.stop_times_by_trip_ordered();
-
-        check_in_order(&trip_groups, notices, |_, (trip_id, indices), notices| {
-            Self::check_trip(feed, *trip_id, indices, notices);
+        check_patterns(feed, Order::FirstRow, notices, |trip, notices| {
+            Self::check_trip(feed, trip, notices);
         });
     }
 }
 
 impl DuplicateStopSequenceValidator {
-    fn check_trip(
-        feed: &GtfsFeed,
-        trip_id: gtfs_guru_model::StringId,
-        indices: &[usize],
-        notices: &mut NoticeContainer,
-    ) {
-        // The index is sorted by stop_sequence and keeps file order between
+    fn check_trip(feed: &GtfsFeed, trip: &TripRows, notices: &mut NoticeContainer) {
+        // The rows are sorted by stop_sequence and keep file order between
         // equal ones, so the rows sharing a value follow its first row.
         let mut first: Option<(u32, u64)> = None;
-        for &idx in indices {
-            let stop_time = &feed.stop_times.rows[idx];
-            let row_number = feed.stop_times.row_number(idx);
+        for (index, stop_time) in trip.rows.iter().enumerate() {
+            let row_number = trip.row_number(index);
             let seq = stop_time.stop_sequence;
             if let Some((_, previous_row)) = first.filter(|(first, _)| *first == seq) {
-                let trip_id_value = feed.pool.resolve(trip_id);
+                let trip_id_value = feed.pool.resolve(trip.trip_id);
                 let mut notice = ValidationNotice::new(
                     CODE_DUPLICATE_KEY,
                     NoticeSeverity::Error,
@@ -90,8 +83,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);
@@ -119,8 +112,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);
@@ -146,8 +139,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateStopSequenceValidator.validate(&feed, &mut notices);

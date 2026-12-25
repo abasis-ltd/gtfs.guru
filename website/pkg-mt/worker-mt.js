@@ -46,13 +46,14 @@ self.onmessage = async (event) => {
 
     switch (type) {
       case 'validate': {
-        const { zipBytes, countryCode, date } = payload;
+        const { zipBytes, countryCode, date, includeHtml = true } = payload;
         const startTime = performance.now();
 
         const result = validate_gtfs(
           new Uint8Array(zipBytes),
           countryCode || null,
           date || null,
+          includeHtml,
         );
 
         try {
@@ -61,8 +62,8 @@ self.onmessage = async (event) => {
             id,
             type: 'result',
             payload: {
-              json: result.json,
-              html: result.html,
+              json: result.take_json(),
+              html: result.take_html(),
               errorCount: result.error_count,
               warningCount: result.warning_count,
               infoCount: result.info_count,

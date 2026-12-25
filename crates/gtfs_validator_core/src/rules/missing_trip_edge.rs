@@ -1,4 +1,5 @@
-use super::in_order::check_in_order;
+use super::by_pattern::{check_patterns, Order};
+use crate::trip_patterns::TripRows;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_MISSING_TRIP_EDGE: &str = "missing_trip_edge";
@@ -12,34 +13,16 @@ impl Validator for MissingTripEdgeValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        // Canonical order: `byTripIdAsMap()`, a Java HashMap keyed by trip_id.
-        let trip_groups = feed.stop_times_by_trip_java_order();
-
-        check_in_order(&trip_groups, notices, |_, (_, indices), notices| {
-            Self::check_trip(feed, indices, notices);
+        check_patterns(feed, Order::Java, notices, |trip, notices| {
+            for index in [0, trip.rows.len() - 1] {
+                check_trip_edge(trip, index, notices, feed);
+            }
         });
     }
 }
 
-impl MissingTripEdgeValidator {
-    fn check_trip(feed: &GtfsFeed, indices: &[usize], notices: &mut NoticeContainer) {
-        // The index is sorted by stop_sequence.
-        let (Some(&first_idx), Some(&last_idx)) = (indices.first(), indices.last()) else {
-            return;
-        };
-        for index in [first_idx, last_idx] {
-            let stop_time = &feed.stop_times.rows[index];
-            check_trip_edge(stop_time, feed.stop_times.row_number(index), notices, feed);
-        }
-    }
-}
-
-fn check_trip_edge(
-    stop_time: &gtfs_guru_model::StopTime,
-    row_number: u64,
-    notices: &mut NoticeContainer,
-    feed: &GtfsFeed,
-) {
+fn check_trip_edge(trip: &TripRows, index: usize, notices: &mut NoticeContainer, feed: &GtfsFeed) {
+    let stop_time = &trip.rows[index];
     if stop_time.start_pickup_drop_off_window.is_some()
         || stop_time.end_pickup_drop_off_window.is_some()
     {
@@ -47,17 +30,12 @@ fn check_trip_edge(
     }
 
     if stop_time.arrival_time.is_none() {
-        notices.push(missing_trip_edge_notice(
-            stop_time,
-            row_number,
-            "arrival_time",
-            feed,
-        ));
+        notices.push(missing_trip_edge_notice(trip, index, "arrival_time", feed));
     }
     if stop_time.departure_time.is_none() {
         notices.push(missing_trip_edge_notice(
-            stop_time,
-            row_number,
+            trip,
+            index,
             "departure_time",
             feed,
         ));
@@ -65,8 +43,8 @@ fn check_trip_edge(
 }
 
 fn missing_trip_edge_notice(
-    stop_time: &gtfs_guru_model::StopTime,
-    row_number: u64,
+    trip: &TripRows,
+    index: usize,
     field: &str,
     feed: &GtfsFeed,
 ) -> ValidationNotice {
@@ -75,10 +53,10 @@ fn missing_trip_edge_notice(
         NoticeSeverity::Error,
         "missing arrival_time or departure_time at trip edge",
     );
-    notice.insert_context_field("csvRowNumber", row_number);
+    notice.insert_context_field("csvRowNumber", trip.row_number(index));
     notice.insert_context_field("specifiedField", field);
-    notice.insert_context_field("stopSequence", stop_time.stop_sequence);
-    notice.insert_context_field("tripId", feed.pool.resolve(stop_time.trip_id).as_str());
+    notice.insert_context_field("stopSequence", trip.rows[index].stop_sequence);
+    notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
     notice.field_order = vec![
         "csvRowNumber".into(),
         "specifiedField".into(),
@@ -120,8 +98,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         MissingTripEdgeValidator.validate(&feed, &mut notices);
@@ -156,8 +134,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         MissingTripEdgeValidator.validate(&feed, &mut notices);
@@ -192,8 +170,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         MissingTripEdgeValidator.validate(&feed, &mut notices);
@@ -217,8 +195,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
-        feed.rebuild_stop_times_index();
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         MissingTripEdgeValidator.validate(&feed, &mut notices);

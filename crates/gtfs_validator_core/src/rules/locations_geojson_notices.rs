@@ -51,10 +51,10 @@ mod tests {
     fn dummy_feed() -> GtfsFeed {
         let mut feed = GtfsFeed::default();
         feed.agency = empty_table();
-        feed.stops = empty_table();
-        feed.routes = empty_table();
-        feed.trips = empty_table();
-        feed.stop_times = empty_table();
+        feed.stops = empty_table().into();
+        feed.routes = empty_table().into();
+        feed.trips = empty_table().into();
+        feed.stop_times = empty_table().into();
         feed
     }
 

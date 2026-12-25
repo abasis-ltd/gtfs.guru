@@ -3,9 +3,10 @@ use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 use gtfs_guru_core::{
-    default_runner, diff_feeds, set_notice_group_limit, set_thorough_mode_enabled,
-    set_validation_country_code, set_validation_date, validate_bytes_reader,
-    validate_bytes_reader_with_timing, GtfsBytesReader, TimingCollector,
+    canonical_baseline_id, default_runner, diff_feeds, set_notice_group_limit,
+    set_thorough_mode_enabled, set_validation_country_code, set_validation_date, spec_revision_id,
+    validate_bytes_reader, validate_bytes_reader_with_timing, GtfsBytesReader, TimingCollector,
+    ValidationOutcome,
 };
 use gtfs_guru_report::{
     generate_html_report_string, HtmlReportContext, ReportSummary, ReportSummaryContext,
@@ -53,7 +54,7 @@ impl ValidationResult {
         self.json.clone()
     }
 
-    /// Get the full validation report as HTML
+    /// Get the full validation report as HTML, empty if it was not asked for
     #[wasm_bindgen(getter)]
     pub fn html(&self) -> String {
         self.html.clone()
@@ -118,11 +119,11 @@ const MAX_FILE_SIZE_BYTES: usize = 150 * 1024 * 1024;
 
 /// Maximum uncompressed feed size accepted for in-browser (wasm32) validation.
 ///
-/// The ceiling is the wasm32 linear-memory limit (~4 GB), and measured peak
-/// memory is ~4-5x the UNCOMPRESSED size — the ZIP size is a bad proxy in
-/// both directions (measured on real feeds: Hallandstrafiken 129 MB zip /
-/// 576 MB raw peaks at 2.3 GB and fits, while Île-de-France 107 MB zip /
-/// 1.06 GB raw needs ~5 GB and aborts). 700 MB raw keeps peak under ~3.5 GB.
+/// The ceiling is the wasm32 linear-memory limit (~4 GB), and the measured
+/// peak memory of large feeds is ~2-4x the UNCOMPRESSED size — the ZIP size is
+/// a bad proxy in both directions (Hallandstrafiken is 129 MB zip / 576 MB
+/// raw, while Île-de-France is 107 MB zip / 1.06 GB raw). 700 MB raw keeps
+/// peak under ~3 GB.
 /// Entry sizes come from the ZIP central directory (no decompression), so
 /// this also rejects zip bombs cheaply. Beyond the limit we bail out with a
 /// clear message pointing at the desktop app / CLI rather than risk an OOM
@@ -220,6 +221,7 @@ const MAX_NOTICES_PER_CODE_AND_SEVERITY: usize = 10_000;
 /// * `zip_bytes` - The raw bytes of a GTFS ZIP file
 /// * `country_code` - Optional ISO 3166-1 alpha-2 country code for country-specific validation
 /// * `date` - Optional validation date in YYYY-MM-DD format
+/// * `include_html` - Whether to build the HTML report as well, true if omitted
 ///
 /// # Returns
 /// A ValidationResult containing the JSON report and summary counts
@@ -229,18 +231,25 @@ const MAX_NOTICES_PER_CODE_AND_SEVERITY: usize = 10_000;
 /// (150 MB zipped / 700 MB uncompressed)
 #[wasm_bindgen]
 pub fn validate_gtfs(
-    zip_bytes: &[u8],
+    zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
+    include_html: Option<bool>,
 ) -> Result<ValidationResult, JsValue> {
-    if let Some(message) = feed_size_error(zip_bytes) {
+    if let Some(message) = feed_size_error(&zip_bytes) {
         return Err(JsValue::from_str(&message));
     }
 
-    // Reuse this reader for validation instead of copying the input a second
-    // time into the WASM heap. `feed_size_error` above already rejected feeds
-    // whose central directory declares more than MAX_UNCOMPRESSED_BYTES.
-    let reader = GtfsBytesReader::from_slice(zip_bytes);
+    // JavaScript has already copied the input into the WASM heap. The reader
+    // takes over that copy, so the archive is held only once. `feed_size_error`
+    // above already rejected feeds whose central directory declares more than
+    // MAX_UNCOMPRESSED_BYTES.
+    let reader = GtfsBytesReader::from_zip_bytes(zip_bytes);
+
+    // The report quotes both, and they stay in memory for good. Loaded after
+    // the feed, they would split the space that it leaves behind, and the next
+    // feed would not fit there.
+    let _ = (spec_revision_id(), canonical_baseline_id());
 
     // Set validation context
     // We clone these for the report context later
@@ -259,6 +268,8 @@ pub fn validate_gtfs(
 
     // Run validation (no progress handler in WASM - it runs synchronously)
     let outcome = validate_bytes_reader_with_timing(&reader, &runner, &timing);
+    // Make room for the reports.
+    drop(reader);
     let timings_json = timing.summary().to_json().to_string();
 
     // Exact severity totals (they include notices dropped by the group cap)
@@ -277,23 +288,11 @@ pub fn validate_gtfs(
         .collect();
     let json = serde_json::to_string(&notices_vec).unwrap_or_else(|_| "[]".to_string());
 
-    // Generate HTML Report
-    let mut summary_context = ReportSummaryContext::new().with_validator_version(version());
-
-    if let Some(cc) = report_country_code {
-        summary_context = summary_context.with_country_code(cc);
-    }
-    if let Some(d) = report_date {
-        summary_context = summary_context.with_date_for_validation(d);
-    }
-
-    if let Some(feed) = &outcome.feed {
-        summary_context = summary_context.with_feed(feed);
-    }
-
-    let summary = ReportSummary::from_context(summary_context);
-    let html_context = HtmlReportContext::from_summary(&summary, "Uploaded File");
-    let html = generate_html_report_string(&outcome.notices, &summary, html_context);
+    let html = if include_html.unwrap_or(true) {
+        html_report(&outcome, report_country_code, report_date)
+    } else {
+        String::new()
+    };
 
     Ok(ValidationResult {
         json,
@@ -306,26 +305,49 @@ pub fn validate_gtfs(
     })
 }
 
+fn html_report(
+    outcome: &ValidationOutcome,
+    country_code: Option<String>,
+    date: Option<String>,
+) -> String {
+    let mut summary_context = ReportSummaryContext::new().with_validator_version(version());
+
+    if let Some(cc) = country_code {
+        summary_context = summary_context.with_country_code(cc);
+    }
+    if let Some(d) = date {
+        summary_context = summary_context.with_date_for_validation(d);
+    }
+
+    if let Some(feed) = &outcome.feed {
+        summary_context = summary_context.with_feed(feed);
+    }
+
+    let summary = ReportSummary::from_context(summary_context);
+    let html_context = HtmlReportContext::from_summary(&summary, "Uploaded File");
+    generate_html_report_string(&outcome.notices, &summary, html_context)
+}
+
 /// Validate GTFS and return only the JSON report (simpler API)
 #[wasm_bindgen]
 pub fn validate_gtfs_json(
-    zip_bytes: &[u8],
+    zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<String, JsValue> {
-    let mut result = validate_gtfs(zip_bytes, country_code, date)?;
+    let mut result = validate_gtfs(zip_bytes, country_code, date, Some(false))?;
     Ok(result.take_json())
 }
 
 /// Validate and compare two GTFS ZIP files, returning a semantic diff as JSON.
 #[wasm_bindgen]
 pub fn diff_gtfs(
-    old_zip_bytes: &[u8],
-    new_zip_bytes: &[u8],
+    old_zip_bytes: Vec<u8>,
+    new_zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<String, JsValue> {
-    if let Some(message) = diff_size_error(old_zip_bytes, new_zip_bytes) {
+    if let Some(message) = diff_size_error(&old_zip_bytes, &new_zip_bytes) {
         return Err(JsValue::from_str(&message));
     }
 
@@ -336,10 +358,12 @@ pub fn diff_gtfs(
     let _notice_limit_guard = set_notice_group_limit(Some(MAX_NOTICES_PER_CODE_AND_SEVERITY));
 
     let runner = default_runner();
-    let old_reader = GtfsBytesReader::from_slice(old_zip_bytes);
-    let new_reader = GtfsBytesReader::from_slice(new_zip_bytes);
-    let old_outcome = validate_bytes_reader(&old_reader, &runner);
-    let new_outcome = validate_bytes_reader(&new_reader, &runner);
+    // Each reader lives for one statement, so an archive is freed as soon as its
+    // feed has been validated.
+    let old_outcome =
+        validate_bytes_reader(&GtfsBytesReader::from_zip_bytes(old_zip_bytes), &runner);
+    let new_outcome =
+        validate_bytes_reader(&GtfsBytesReader::from_zip_bytes(new_zip_bytes), &runner);
 
     let old_feed = old_outcome.feed.as_ref().ok_or_else(|| {
         JsValue::from_str("The previous archive could not be parsed as a GTFS feed.")

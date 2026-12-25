@@ -1,6 +1,6 @@
-use std::collections::{HashMap, HashSet};
-
 use crate::feed::STOPS_FILE;
+use crate::id_set::IdSet;
+use crate::java_order::{java_hashmap_iteration_order, java_string_hash};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::LocationType;
 
@@ -21,26 +21,12 @@ impl Validator for ParentStationValidator {
         if feed.table_has_errors(STOPS_FILE) {
             return;
         }
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        let mut rows_by_id: HashMap<gtfs_guru_model::StringId, u64> = HashMap::new();
-        for (index, stop) in feed.stops.rows.iter().enumerate() {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            // `byStopId` keeps the first row for a duplicated stop_id.
-            if let std::collections::hash_map::Entry::Vacant(entry) = stops_by_id.entry(stop_id) {
-                entry.insert(stop);
-                rows_by_id.insert(stop_id, feed.stops.row_number(index));
-            }
-        }
 
         // Station ids in first-seen order; the canonical validator keeps them
         // in a `HashSet<String>` and reports unused ones in its iteration order.
         let mut stations: Vec<gtfs_guru_model::StringId> = Vec::new();
-        let mut seen_stations: HashSet<gtfs_guru_model::StringId> = HashSet::new();
-        let mut stations_with_stops: HashSet<gtfs_guru_model::StringId> = HashSet::new();
+        let mut seen_stations = IdSet::default();
+        let mut stations_with_stops = IdSet::default();
 
         for (index, stop) in feed.stops.rows.iter().enumerate() {
             let row_number = feed.stops.row_number(index);
@@ -52,15 +38,15 @@ impl Validator for ParentStationValidator {
                 continue;
             }
 
-            let parent_station = match stop.parent_station.filter(|id| id.0 != 0) {
-                Some(parent_station) => parent_station,
-                None => continue,
+            let Some(parent_station) = stop.parent_station else {
+                continue;
             };
-
-            let parent_stop = match stops_by_id.get(&parent_station) {
-                Some(stop) => *stop,
-                None => continue,
+            // `byStopId` keeps the first row for a duplicated stop_id.
+            let Some(parent_index) = feed.stops.position(parent_station) else {
+                continue;
             };
+            let parent_stop = &feed.stops.rows[parent_index];
+            let parent_row_number = feed.stops.row_number(parent_index);
 
             if location_type == LocationType::StopOrPlatform {
                 stations_with_stops.insert(parent_station);
@@ -74,10 +60,7 @@ impl Validator for ParentStationValidator {
                         "location has a stop_timezone but its parent station does not",
                     );
                     notice.insert_context_field("csvRowNumber", row_number);
-                    notice.insert_context_field(
-                        "parentCsvRowNumber",
-                        rows_by_id.get(&parent_station).copied().unwrap_or(2),
-                    );
+                    notice.insert_context_field("parentCsvRowNumber", parent_row_number);
                     notice.insert_context_field(
                         "parentStation",
                         feed.pool.resolve(parent_station).as_str(),
@@ -113,10 +96,7 @@ impl Validator for ParentStationValidator {
                         location_type_value(expected),
                     );
                     notice.insert_context_field("locationType", location_type_value(location_type));
-                    notice.insert_context_field(
-                        "parentCsvRowNumber",
-                        rows_by_id.get(&parent_station).copied().unwrap_or(2),
-                    );
+                    notice.insert_context_field("parentCsvRowNumber", parent_row_number);
                     notice.insert_context_field(
                         "parentLocationType",
                         location_type_value(parent_location_type),
@@ -146,17 +126,18 @@ impl Validator for ParentStationValidator {
             }
         }
 
-        let stations = java_hash_set_iteration_order(&stations, |id| {
-            java_string_hash(feed.pool.resolve(*id).as_str())
+        let stations = java_hashmap_iteration_order(&stations, |id| {
+            feed.pool.with_resolved(*id, java_string_hash)
         });
         for station_id in stations {
-            if stations_with_stops.contains(&station_id) {
+            if stations_with_stops.contains(station_id) {
                 continue;
             }
-            let Some(station_stop) = stops_by_id.get(&station_id) else {
+            let Some(station_index) = feed.stops.position(station_id) else {
                 continue;
             };
-            let row_number = rows_by_id.get(&station_id).copied().unwrap_or(2);
+            let station_stop = &feed.stops.rows[station_index];
+            let row_number = feed.stops.row_number(station_index);
             let station_id_value = feed.pool.resolve(station_id);
             let mut notice = ValidationNotice::new(
                 CODE_UNUSED_STATION,
@@ -171,33 +152,6 @@ impl Validator for ParentStationValidator {
             notices.push(notice);
         }
     }
-}
-
-/// Iteration order of a `java.util.HashSet` (default capacity and load factor)
-/// after inserting `keys` in order. Removals do not reorder the survivors.
-fn java_hash_set_iteration_order<T: Copy>(keys: &[T], hash: impl Fn(&T) -> i32) -> Vec<T> {
-    let spread = |key: &T| {
-        let h = hash(key) as u32;
-        (h ^ (h >> 16)) as usize
-    };
-    let mut capacity = 16usize;
-    while keys.len() > capacity * 3 / 4 {
-        capacity *= 2;
-    }
-    // Resizing keeps the relative order of keys that share a bucket, so
-    // distributing into the final table in insertion order is equivalent.
-    let mut buckets: Vec<Vec<T>> = vec![Vec::new(); capacity];
-    for key in keys {
-        buckets[spread(key) & (capacity - 1)].push(*key);
-    }
-    buckets.into_iter().flatten().collect()
-}
-
-/// `String.hashCode()` over UTF-16 code units.
-fn java_string_hash(value: &str) -> i32 {
-    value.encode_utf16().fold(0i32, |hash, unit| {
-        hash.wrapping_mul(31).wrapping_add(unit as i32)
-    })
 }
 
 fn normalized_location_type(location_type: Option<LocationType>) -> LocationType {
@@ -382,15 +336,76 @@ mod tests {
             .any(|notice| notice.code == CODE_UNUSED_STATION));
     }
 
+    fn found(feed: &GtfsFeed) -> Vec<(String, String, u64)> {
+        let mut notices = NoticeContainer::new();
+        ParentStationValidator.validate(feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| {
+                let stop_id = context_str(notice, "stopId").to_string();
+                (
+                    notice.code.clone(),
+                    stop_id,
+                    context_u64(notice, "csvRowNumber"),
+                )
+            })
+            .collect()
+    }
+
     #[test]
     fn unused_stations_follow_java_hash_set_order() {
-        assert_eq!(java_string_hash("hello"), 99_162_322);
-        assert_eq!(java_string_hash("Aa"), java_string_hash("BB"));
-        let order =
-            java_hash_set_iteration_order(&["b", "BB", "a", "Aa"], |key| java_string_hash(key));
+        let mut feed = GtfsFeed::default();
+        let stations = ["b", "BB", "a", "Aa", "b"].map(|id| station(id, &feed));
+        feed_with_stops(stations.to_vec(), &mut feed);
         // "a" (97) and "b" (98) land in buckets 1 and 2; "BB" and "Aa" share
         // bucket 2112 & 15 == 0 and keep insertion order.
-        assert_eq!(order, vec!["BB", "Aa", "a", "b"]);
+        let unused = |id: &str, row| (CODE_UNUSED_STATION.to_string(), id.to_string(), row);
+        assert_eq!(
+            found(&feed),
+            [
+                unused("BB", 3),
+                unused("Aa", 5),
+                unused("a", 4),
+                unused("b", 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_blank_station_id_counts_for_the_size_of_the_java_hash_set() {
+        let mut feed = GtfsFeed::default();
+        // Twelve keys fit into 16 buckets, where "p" (112) is in the first.
+        // The thirteenth doubles them and puts "p" behind the others.
+        let ids = [
+            "p", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "",
+        ];
+        for (keys, last) in [(12, "k"), (13, "p")] {
+            let stations = ids[..keys].iter().map(|id| station(id, &feed)).collect();
+            feed_with_stops(stations, &mut feed);
+            let found = found(&feed);
+            assert_eq!(found.len(), 12);
+            assert_eq!(found[11].1, last);
+        }
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_first_row() {
+        let mut feed = GtfsFeed::default();
+        let platform = Some(LocationType::StopOrPlatform);
+        let stops = vec![
+            stop_with_parent("USED", "", platform, &feed),
+            station("USED", &feed),
+            stop_with_parent("UNUSED", "", platform, &feed),
+            station("UNUSED", &feed),
+            stop_with_parent("CHILD", "USED", platform, &feed),
+        ];
+        feed_with_stops(stops, &mut feed);
+        let wrong = CODE_WRONG_PARENT_LOCATION_TYPE.to_string();
+        let unused = CODE_UNUSED_STATION.to_string();
+        assert_eq!(
+            found(&feed),
+            [(wrong, "CHILD".into(), 6), (unused, "UNUSED".into(), 4)]
+        );
     }
 
     fn station(stop_id: &str, feed: &GtfsFeed) -> gtfs_guru_model::Stop {
@@ -441,10 +456,11 @@ mod tests {
             headers: Vec::new(),
             rows: stops,
             row_numbers: Vec::new(),
-        };
-        feed.routes = CsvTable::default();
-        feed.trips = CsvTable::default();
-        feed.stop_times = CsvTable::default();
+        }
+        .into();
+        feed.routes = CsvTable::default().into();
+        feed.trips = CsvTable::default().into();
+        feed.stop_times = CsvTable::default().into();
     }
 
     fn context_str<'a>(notice: &'a ValidationNotice, key: &str) -> &'a str {

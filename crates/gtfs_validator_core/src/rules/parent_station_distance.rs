@@ -4,12 +4,10 @@
 //! Points near the origin or the poles are skipped because `point_near_origin`
 //! and `point_near_pole` already report them.
 
-use std::collections::HashMap;
-
 use super::s2_earth;
 use crate::feed::STOPS_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{LocationType, Stop, StringId};
+use gtfs_guru_model::{LocationType, Stop};
 
 const CODE_CHILD_STOP_FAR_FROM_PARENT_STATION: &str = "child_stop_far_from_parent_station";
 const CODE_CHILD_STOP_TOO_FAR_FROM_PARENT_STATION: &str = "child_stop_too_far_from_parent_station";
@@ -30,27 +28,17 @@ impl Validator for ParentStationDistanceValidator {
             return;
         }
 
-        // `byStopId` keeps the first row for a duplicated stop_id.
-        let mut stops_by_id: HashMap<StringId, &Stop> = HashMap::new();
-        for stop in &feed.stops.rows {
-            if stop.stop_id.0 != 0 {
-                stops_by_id.entry(stop.stop_id).or_insert(stop);
-            }
-        }
-
         for stop in &feed.stops.rows {
             if stop.location_type.unwrap_or(LocationType::StopOrPlatform)
                 != LocationType::StopOrPlatform
             {
                 continue;
             }
-            let Some(parent_id) = stop.parent_station.filter(|id| id.0 != 0) else {
+            // `byStopId` keeps the first row for a duplicated stop_id.
+            let Some(parent) = stop.parent_station.and_then(|id| feed.stops.by_id(id)) else {
                 continue;
             };
             let Some((stop_lat, stop_lon)) = usable_coordinates(stop) else {
-                continue;
-            };
-            let Some(parent) = stops_by_id.get(&parent_id).copied() else {
                 continue;
             };
             if parent.location_type != Some(LocationType::Station) {
@@ -138,7 +126,8 @@ mod tests {
             headers: Vec::new(),
             rows,
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         let mut notices = NoticeContainer::new();
         ParentStationDistanceValidator.validate(&feed, &mut notices);
         notices.iter().cloned().collect()
@@ -219,5 +208,21 @@ mod tests {
             ]
         });
         assert!(notices.is_empty());
+    }
+
+    #[test]
+    fn a_repeated_station_stands_for_its_first_row() {
+        let station = Some(LocationType::Station);
+        let notices = run(|feed| {
+            vec![
+                stop(feed, "ST", station, None, 45.0, 10.0),
+                stop(feed, "ST", station, None, 46.0, 10.0),
+                stop(feed, "NEAR_FIRST", None, Some("ST"), 45.0, 10.0),
+                stop(feed, "NEAR_LAST", None, Some("ST"), 46.0, 10.0),
+            ]
+        });
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].context["childStopId"], "NEAR_LAST");
+        assert_eq!(notices[0].context["parentStationLat"], 45.0);
     }
 }
