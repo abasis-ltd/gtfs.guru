@@ -18,35 +18,37 @@ impl Validator for DuplicateRouteNameValidator {
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         // The first route with every key, by index.
-        let mut seen: HashMap<RouteKey, usize> = HashMap::with_capacity(feed.routes.rows.len());
+        let mut seen: HashMap<RouteKey, usize> = HashMap::new();
         for (index, route) in feed.routes.rows.iter().enumerate() {
             let key = RouteKey::new(route);
-            if let Some(&prev_index) = seen.get(&key) {
-                let prev = &feed.routes.rows[prev_index];
-                let mut notice = ValidationNotice::new(
-                    CODE_DUPLICATE_ROUTE_NAME,
-                    NoticeSeverity::Warning,
-                    "duplicate route_short_name/route_long_name for same agency and route_type",
-                );
-                notice.insert_context_field("csvRowNumber1", feed.routes.row_number(prev_index));
-                notice.insert_context_field("routeId1", feed.pool.resolve(prev.route_id).as_str());
-                notice.insert_context_field("csvRowNumber2", feed.routes.row_number(index));
-                notice.insert_context_field("routeId2", feed.pool.resolve(route.route_id).as_str());
-                notice.insert_context_field("routeShortName", key.route_short_name);
-                notice.insert_context_field("routeLongName", key.route_long_name);
-                notice.insert_context_field("routeTypeValue", key.route_type);
-                notice.insert_context_field("agencyId", feed.pool.resolve(key.agency_id).as_str());
-                notice.field_order = vec![
-                    "agencyId".into(),
-                    "csvRowNumber1".into(),
-                    "csvRowNumber2".into(),
-                    "routeId1".into(),
-                    "routeId2".into(),
-                    "routeLongName".into(),
-                    "routeShortName".into(),
-                    "routeTypeValue".into(),
-                ];
-                notices.push(notice);
+            if let Some(&first) = seen.get(&key) {
+                notices.push_with(CODE_DUPLICATE_ROUTE_NAME, NoticeSeverity::Warning, || {
+                    let first_id = feed.routes.rows[first].route_id;
+                    let mut notice = ValidationNotice::new(
+                        CODE_DUPLICATE_ROUTE_NAME,
+                        NoticeSeverity::Warning,
+                        "duplicate route_short_name/route_long_name for same agency and route_type",
+                    );
+                    notice.insert_context_field("csvRowNumber1", feed.routes.row_number(first));
+                    notice.insert_context_field("routeId1", feed.pool.resolve(first_id));
+                    notice.insert_context_field("csvRowNumber2", feed.routes.row_number(index));
+                    notice.insert_context_field("routeId2", feed.pool.resolve(route.route_id));
+                    notice.insert_context_field("routeShortName", key.route_short_name);
+                    notice.insert_context_field("routeLongName", key.route_long_name);
+                    notice.insert_context_field("routeTypeValue", key.route_type);
+                    notice.insert_context_field("agencyId", feed.pool.resolve(key.agency_id));
+                    notice.field_order = vec![
+                        "agencyId".into(),
+                        "csvRowNumber1".into(),
+                        "csvRowNumber2".into(),
+                        "routeId1".into(),
+                        "routeId2".into(),
+                        "routeLongName".into(),
+                        "routeShortName".into(),
+                        "routeTypeValue".into(),
+                    ];
+                    notice
+                });
             } else {
                 seen.insert(key, index);
             }

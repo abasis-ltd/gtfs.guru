@@ -352,6 +352,31 @@ impl NoticeContainer {
         self.notices.push(notice);
     }
 
+    /// Pushes the notice `build` makes. Once the group cap would drop it, it
+    /// is counted without being built: a rule that finds something on every
+    /// row of a large table spends most of its time on building otherwise.
+    pub(crate) fn push_with(
+        &mut self,
+        code: &str,
+        severity: NoticeSeverity,
+        build: impl FnOnce() -> ValidationNotice,
+    ) {
+        let sev = severity_index(severity);
+        let limit = self.group_limit.unwrap_or(usize::MAX);
+        match self.group_tallies.get_mut(code) {
+            Some(tallies) if tallies[sev].stored >= limit => {
+                tallies[sev].total += 1;
+                self.severity_totals[sev] += 1;
+            }
+            None if limit == 0 => self.count_without_storing(code, severity),
+            _ => {
+                let notice = build();
+                debug_assert_eq!((notice.code.as_str(), notice.severity), (code, severity));
+                self.push(notice);
+            }
+        }
+    }
+
     /// Counts a notice without storing it, as if the group cap had dropped
     /// it. Rules that can emit huge numbers of one code use this past a
     /// storage bound so totals stay exact without building every notice.
@@ -560,6 +585,28 @@ mod tests {
         assert_eq!(container.total_len(), 5);
         assert!(!container.is_truncated());
         assert_eq!(container.group_total("code_a", NoticeSeverity::Error), 5);
+    }
+
+    #[test]
+    fn push_with_builds_only_what_is_stored() {
+        for limit in [None, Some(0), Some(3)] {
+            let mut pushed = NoticeContainer::with_group_limit(limit);
+            let mut lazy = NoticeContainer::with_group_limit(limit);
+            let mut built = 0;
+            for _ in 0..5 {
+                for severity in [NoticeSeverity::Error, NoticeSeverity::Warning] {
+                    pushed.push(notice("code_a", severity));
+                    lazy.push_with("code_a", severity, || {
+                        built += 1;
+                        notice("code_a", severity)
+                    });
+                }
+            }
+            assert_eq!(built, lazy.len());
+            assert_eq!(lazy.len(), pushed.len());
+            assert_eq!(lazy.group_counts(), pushed.group_counts());
+            assert_eq!(lazy.severity_counts(), pushed.severity_counts());
+        }
     }
 
     #[test]

@@ -33,7 +33,11 @@ impl Validator for TripHeadsignRecommendedValidator {
                     .map(|value| value.trim().is_empty())
                     .unwrap_or(true);
             if missing {
-                notices.push(missing_recommended_field_notice(trips.row_number(index)));
+                notices.push_with(
+                    CODE_MISSING_RECOMMENDED_FIELD,
+                    NoticeSeverity::Warning,
+                    || missing_recommended_field_notice(trips.row_number(index)),
+                );
             }
         }
     }
