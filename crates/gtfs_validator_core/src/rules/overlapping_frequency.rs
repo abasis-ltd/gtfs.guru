@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::java_order::{java_hashmap_iteration_order, java_string_hash};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_OVERLAPPING_FREQUENCY: &str = "overlapping_frequency";
@@ -21,16 +22,31 @@ impl Validator for OverlappingFrequencyValidator {
             gtfs_guru_model::StringId,
             Vec<(u64, &gtfs_guru_model::Frequency)>,
         > = HashMap::new();
+        let mut trip_ids = Vec::new();
         for (index, freq) in frequencies.rows.iter().enumerate() {
             let row_number = frequencies.row_number(index);
             let trip_id = freq.trip_id;
             if trip_id.0 == 0 {
                 continue;
             }
-            by_trip.entry(trip_id).or_default().push((row_number, freq));
+            by_trip
+                .entry(trip_id)
+                .or_insert_with(|| {
+                    trip_ids.push(trip_id);
+                    Vec::new()
+                })
+                .push((row_number, freq));
         }
 
-        for freqs in by_trip.values_mut() {
+        // The canonical validator goes through the trips in the order of a Java
+        // hash map.
+        let trip_ids = java_hashmap_iteration_order(&trip_ids, |trip_id| {
+            feed.pool.with_resolved(*trip_id, java_string_hash)
+        });
+        for trip_id in trip_ids {
+            let Some(freqs) = by_trip.get_mut(&trip_id) else {
+                continue;
+            };
             freqs.sort_by(|(_, a), (_, b)| {
                 let start_cmp = a
                     .start_time
@@ -117,6 +133,31 @@ mod tests {
             notices.iter().next().unwrap().code,
             CODE_OVERLAPPING_FREQUENCY
         );
+    }
+
+    #[test]
+    fn reports_in_the_canonical_order() {
+        let mut feed = GtfsFeed::default();
+        let trip_ids = ["b", "a", "q", "b", "a", "q"];
+        feed.frequencies = Some(CsvTable {
+            headers: vec!["trip_id".into(), "start_time".into(), "end_time".into()],
+            rows: trip_ids
+                .iter()
+                .map(|trip_id| Frequency {
+                    trip_id: feed.pool.intern(trip_id),
+                    start_time: GtfsTime::from_seconds(3600),
+                    end_time: GtfsTime::from_seconds(7200),
+                    ..Default::default()
+                })
+                .collect(),
+            row_numbers: vec![2, 3, 4, 5, 6, 7],
+        });
+
+        let mut notices = NoticeContainer::new();
+        OverlappingFrequencyValidator.validate(&feed, &mut notices);
+
+        let trip_ids: Vec<_> = notices.iter().map(|n| &n.context["tripId"]).collect();
+        assert_eq!(trip_ids, ["a", "q", "b"]);
     }
 
     #[test]
