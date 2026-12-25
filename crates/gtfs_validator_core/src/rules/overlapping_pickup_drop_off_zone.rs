@@ -1,7 +1,7 @@
 use super::by_pattern::{check_patterns, Order};
 use crate::{
-    validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer, NoticeSeverity,
-    ValidationNotice, Validator,
+    validation_context::{notice_group_limit, thorough_mode_enabled},
+    GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
 use gtfs_guru_model::{PickupDropOffType, StopTime, StringId};
 
@@ -20,6 +20,7 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
             return;
         }
         let locations = feed.locations.as_ref();
+        let limit = notice_group_limit().unwrap_or(usize::MAX);
 
         check_patterns(feed, Order::Java, notices, |trip, notices| {
             // Only stop times with a complete window can overlap.
@@ -31,7 +32,7 @@ impl Validator for OverlappingPickupDropOffZoneValidator {
                         && stop_time.end_pickup_drop_off_window.is_some()
                 })
                 .collect();
-            validate_trip(trip.trip_id, &stop_times, locations, feed, notices);
+            validate_trip(trip.trip_id, &stop_times, locations, feed, limit, notices);
         });
     }
 }
@@ -41,8 +42,10 @@ fn validate_trip(
     stop_times: &[&StopTime],
     locations: Option<&crate::geojson::LocationsGeoJson>,
     feed: &GtfsFeed,
+    limit: usize,
     notices: &mut NoticeContainer,
 ) {
+    let mut overlaps = 0;
     for i in 0..stop_times.len() {
         for j in (i + 1)..stop_times.len() {
             let stop_time_a = stop_times[i];
@@ -98,6 +101,12 @@ fn validate_trip(
             }
 
             if overlap {
+                // A long trip can have millions of overlaps, so those past the
+                // limit are only counted.
+                overlaps += 1;
+                if overlaps > limit {
+                    continue;
+                }
                 let location_id1_value =
                     location_id_a.or(group_id_a).map(|id| feed.pool.resolve(id));
                 let location_id2_value =
@@ -140,6 +149,11 @@ fn validate_trip(
             }
         }
     }
+    notices.count_many_without_storing(
+        CODE_OVERLAPPING_ZONE_AND_WINDOW,
+        NoticeSeverity::Error,
+        overlaps.saturating_sub(limit),
+    );
 }
 
 fn should_skip_pair(a: &StopTime, b: &StopTime) -> bool {
@@ -306,5 +320,42 @@ mod tests {
 
         let trip_ids: Vec<_> = notices.iter().map(|n| &n.context["tripId"]).collect();
         assert_eq!(trip_ids, ["T1", "T3"]);
+    }
+
+    #[test]
+    fn counts_overlaps_past_the_limit() {
+        let _guard = crate::validation_context::set_thorough_mode_enabled(true);
+        let mut feed = GtfsFeed::default();
+        let row = |stop_sequence| StopTime {
+            trip_id: feed.pool.intern("T1"),
+            stop_sequence,
+            location_id: Some(feed.pool.intern("L1")),
+            start_pickup_drop_off_window: Some(GtfsTime::from_seconds(3600)),
+            end_pickup_drop_off_window: Some(GtfsTime::from_seconds(7200)),
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            headers: Vec::new(),
+            rows: (1..=4).map(row).collect(),
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+
+        let pairs = [(1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)];
+        for (limit, kept) in [(None, 6), (Some(4), 4), (Some(0), 0)] {
+            let _limit = crate::set_notice_group_limit(limit);
+            let mut notices = NoticeContainer::new();
+            OverlappingPickupDropOffZoneValidator.validate(&feed, &mut notices);
+
+            let found: Vec<_> = notices
+                .iter()
+                .map(|notice| {
+                    let number = |field: &str| notice.context[field].as_u64().unwrap();
+                    (number("stopSequence1"), number("stopSequence2"))
+                })
+                .collect();
+            assert_eq!(found, pairs[..kept]);
+            assert_eq!(notices.total_len(), pairs.len());
+        }
     }
 }
