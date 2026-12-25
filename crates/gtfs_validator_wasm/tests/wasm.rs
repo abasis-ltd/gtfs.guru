@@ -5,9 +5,24 @@
 
 #![cfg(target_arch = "wasm32")]
 
+use std::io::{Cursor, Write};
+
 use wasm_bindgen_test::*;
 
-use gtfs_guru_wasm::{init, validate_gtfs, validate_gtfs_json, version};
+use gtfs_guru_wasm::{diff_gtfs, init, validate_gtfs, validate_gtfs_json, version};
+
+/// An uncompressed archive in a buffer of `capacity` bytes, so that building it
+/// leaves no free memory behind that could hide a copy.
+fn archive(files: &[(&str, &[u8])], capacity: usize) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(capacity)));
+    let options =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (name, content) in files {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(content).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
 
 #[wasm_bindgen_test]
 fn test_init() {
@@ -24,7 +39,7 @@ fn test_version() {
 
 #[wasm_bindgen_test]
 fn test_validate_empty_bytes() {
-    let result = validate_gtfs(&[], None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
     // Empty bytes should produce errors
     assert!(
         result.error_count() > 0,
@@ -36,7 +51,7 @@ fn test_validate_empty_bytes() {
 #[wasm_bindgen_test]
 fn test_validate_invalid_zip() {
     let invalid_data = vec![0u8; 100];
-    let result = validate_gtfs(&invalid_data, None, None).expect("Validation should not fail");
+    let result = validate_gtfs(invalid_data, None, None).expect("Validation should not fail");
     // Invalid ZIP should produce errors
     assert!(
         result.error_count() > 0,
@@ -48,14 +63,14 @@ fn test_validate_invalid_zip() {
 #[wasm_bindgen_test]
 fn test_validate_with_country_code() {
     // Should handle country code without panicking
-    let result =
-        validate_gtfs(&[], Some("US".to_string()), None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), Some("US".to_string()), None)
+        .expect("Validation should not fail");
     assert!(result.error_count() > 0);
 }
 
 #[wasm_bindgen_test]
 fn test_validate_json_returns_valid_json() {
-    let json = validate_gtfs_json(&[], None, None).expect("Validation should not fail");
+    let json = validate_gtfs_json(Vec::new(), None, None).expect("Validation should not fail");
     // Should be valid JSON (at minimum an empty array or error object)
     assert!(
         json.starts_with('[') || json.starts_with('{'),
@@ -65,7 +80,7 @@ fn test_validate_json_returns_valid_json() {
 
 #[wasm_bindgen_test]
 fn test_validation_result_accessors() {
-    let result = validate_gtfs(&[], None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
 
     // All accessors should work without panic
     let _ = result.json();
@@ -77,10 +92,50 @@ fn test_validation_result_accessors() {
 
 #[wasm_bindgen_test]
 fn test_json_parseable() {
-    let result = validate_gtfs(&[], None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
     let json = result.json();
 
     // JSON should be parseable
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json);
     assert!(parsed.is_ok(), "JSON should be parseable: {}", json);
+}
+
+#[wasm_bindgen_test]
+fn test_archive_is_held_once() {
+    const NOTES_BYTES: usize = 32 * 1024 * 1024;
+    let notes = vec![b'a'; NOTES_BYTES];
+    let bytes = archive(
+        &[
+            ("stops.txt", b"stop_id,stop_name\n1,A\n"),
+            ("notes.txt", &notes),
+        ],
+        NOTES_BYTES + 1024,
+    );
+
+    // `notes` is still allocated here. A freed block of that size could hold a
+    // copy without the memory growing.
+    let before = core::arch::wasm32::memory_size(0) * 65536;
+    let result = validate_gtfs(bytes, None, None).expect("Validation should not fail");
+    let grown = core::arch::wasm32::memory_size(0) * 65536 - before;
+
+    assert!(result.json().contains("unknown_file"));
+    assert!(grown < NOTES_BYTES / 2, "WASM memory grew by {grown} bytes");
+}
+
+#[wasm_bindgen_test]
+fn test_diff_reads_both_archives() {
+    let old = archive(
+        &[("stops.txt", b"stop_id,stop_name\nA,Kept\nB,Gone\n")],
+        1024,
+    );
+    let new = archive(
+        &[("stops.txt", b"stop_id,stop_name\nA,Kept\nC,Here\n")],
+        1024,
+    );
+
+    let json = diff_gtfs(old, new, None, None).expect("Comparison should not fail");
+    let diff: serde_json::Value = serde_json::from_str(&json).unwrap();
+
+    assert_eq!(diff["stops"]["added"], serde_json::json!(["C"]));
+    assert_eq!(diff["stops"]["removed"], serde_json::json!(["B"]));
 }

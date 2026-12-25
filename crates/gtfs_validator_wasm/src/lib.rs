@@ -229,18 +229,19 @@ const MAX_NOTICES_PER_CODE_AND_SEVERITY: usize = 10_000;
 /// (150 MB zipped / 700 MB uncompressed)
 #[wasm_bindgen]
 pub fn validate_gtfs(
-    zip_bytes: &[u8],
+    zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<ValidationResult, JsValue> {
-    if let Some(message) = feed_size_error(zip_bytes) {
+    if let Some(message) = feed_size_error(&zip_bytes) {
         return Err(JsValue::from_str(&message));
     }
 
-    // Reuse this reader for validation instead of copying the input a second
-    // time into the WASM heap. `feed_size_error` above already rejected feeds
-    // whose central directory declares more than MAX_UNCOMPRESSED_BYTES.
-    let reader = GtfsBytesReader::from_slice(zip_bytes);
+    // JavaScript has already copied the input into the WASM heap. The reader
+    // takes over that copy, so the archive is held only once. `feed_size_error`
+    // above already rejected feeds whose central directory declares more than
+    // MAX_UNCOMPRESSED_BYTES.
+    let reader = GtfsBytesReader::from_zip_bytes(zip_bytes);
 
     // Set validation context
     // We clone these for the report context later
@@ -259,6 +260,8 @@ pub fn validate_gtfs(
 
     // Run validation (no progress handler in WASM - it runs synchronously)
     let outcome = validate_bytes_reader_with_timing(&reader, &runner, &timing);
+    // Make room for the reports.
+    drop(reader);
     let timings_json = timing.summary().to_json().to_string();
 
     // Exact severity totals (they include notices dropped by the group cap)
@@ -309,7 +312,7 @@ pub fn validate_gtfs(
 /// Validate GTFS and return only the JSON report (simpler API)
 #[wasm_bindgen]
 pub fn validate_gtfs_json(
-    zip_bytes: &[u8],
+    zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<String, JsValue> {
@@ -320,12 +323,12 @@ pub fn validate_gtfs_json(
 /// Validate and compare two GTFS ZIP files, returning a semantic diff as JSON.
 #[wasm_bindgen]
 pub fn diff_gtfs(
-    old_zip_bytes: &[u8],
-    new_zip_bytes: &[u8],
+    old_zip_bytes: Vec<u8>,
+    new_zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<String, JsValue> {
-    if let Some(message) = diff_size_error(old_zip_bytes, new_zip_bytes) {
+    if let Some(message) = diff_size_error(&old_zip_bytes, &new_zip_bytes) {
         return Err(JsValue::from_str(&message));
     }
 
@@ -336,10 +339,12 @@ pub fn diff_gtfs(
     let _notice_limit_guard = set_notice_group_limit(Some(MAX_NOTICES_PER_CODE_AND_SEVERITY));
 
     let runner = default_runner();
-    let old_reader = GtfsBytesReader::from_slice(old_zip_bytes);
-    let new_reader = GtfsBytesReader::from_slice(new_zip_bytes);
-    let old_outcome = validate_bytes_reader(&old_reader, &runner);
-    let new_outcome = validate_bytes_reader(&new_reader, &runner);
+    // Each reader lives for one statement, so an archive is freed as soon as its
+    // feed has been validated.
+    let old_outcome =
+        validate_bytes_reader(&GtfsBytesReader::from_zip_bytes(old_zip_bytes), &runner);
+    let new_outcome =
+        validate_bytes_reader(&GtfsBytesReader::from_zip_bytes(new_zip_bytes), &runner);
 
     let old_feed = old_outcome.feed.as_ref().ok_or_else(|| {
         JsValue::from_str("The previous archive could not be parsed as a GTFS feed.")
