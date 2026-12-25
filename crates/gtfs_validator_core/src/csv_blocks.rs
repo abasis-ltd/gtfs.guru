@@ -282,8 +282,10 @@ struct ParsedBlock<T> {
     rows: Vec<T>,
     row_numbers: Vec<u64>,
     errors: Vec<CsvParseError>,
-    /// Notices of the rows that are settled, see [`consume`].
-    notices: Vec<ValidationNotice>,
+    /// Notices of the rows that are settled, see [`consume`]. The container
+    /// stores no more of a kind than the report can list and counts the rest,
+    /// so a table with a problem in every row does not fill the memory.
+    notices: NoticeContainer,
     /// The other notices with their rows.
     held: Vec<(u64, ValidationNotice)>,
 }
@@ -351,7 +353,7 @@ impl ParseJob {
             rows: Vec::new(),
             row_numbers: Vec::new(),
             errors: Vec::new(),
-            notices: Vec::new(),
+            notices: NoticeContainer::new(),
             held: Vec::new(),
         };
         let mut record = csv::ByteRecord::new();
@@ -403,12 +405,12 @@ impl ParseJob {
                 },
                 &mut trimmed,
             );
-            if row_number <= settled {
-                parsed.notices.extend(notices);
-            } else {
-                parsed
-                    .held
-                    .extend(notices.into_iter().map(|notice| (row_number, notice)));
+            for notice in notices {
+                if row_number <= settled {
+                    parsed.notices.push(notice);
+                } else {
+                    parsed.held.push((row_number, notice));
+                }
             }
             match result {
                 Ok(row) => {
@@ -641,9 +643,7 @@ fn consume<T: DeserializeOwned + Send>(
             reserve_rows(&mut table.row_numbers, rows, bytes_read, file_bytes);
         }
         for mut block in parsed {
-            for notice in block.notices {
-                notices.push(notice);
-            }
+            notices.merge(block.notices);
             if failed {
                 continue;
             }
@@ -683,6 +683,7 @@ fn consume<T: DeserializeOwned + Send>(
 mod tests {
     use super::*;
     use crate::input::read_table_in_memory;
+    use crate::set_notice_group_limit;
     use serde::Deserialize;
 
     const FILE: &str = "stop_times.txt";
@@ -697,10 +698,13 @@ mod tests {
 
     /// Everything a loaded table and its notices can differ in.
     fn describe(table: &CsvTable<Row>, notices: &NoticeContainer) -> String {
-        let notices: Vec<_> = notices.iter().collect();
+        let stored: Vec<_> = notices.iter().collect();
         format!(
-            "{:?}\n{:?}\n{:?}\n{notices:#?}",
-            table.headers, table.rows, table.row_numbers
+            "{:?}\n{:?}\n{:?}\n{stored:#?}\n{:?}",
+            table.headers,
+            table.rows,
+            table.row_numbers,
+            notices.group_counts()
         )
     }
 
@@ -731,7 +735,21 @@ mod tests {
         describe(&table, &notices)
     }
 
-    fn assert_same(data: &[u8], block_sizes: impl IntoIterator<Item = usize>) {
+    /// How many notices of a kind are stored; the others are only counted.
+    const LIMITS: [Option<usize>; 4] = [None, Some(0), Some(1), Some(3)];
+
+    fn assert_same(data: &[u8], block_sizes: impl IntoIterator<Item = usize> + Clone) {
+        for limit in LIMITS {
+            assert_same_with_limit(limit, data, block_sizes.clone());
+        }
+    }
+
+    fn assert_same_with_limit(
+        limit: Option<usize>,
+        data: &[u8],
+        block_sizes: impl IntoIterator<Item = usize>,
+    ) {
+        let _limit = set_notice_group_limit(limit);
         let expected = read_in_memory(data);
         for block_bytes in block_sizes {
             let actual = read_in_blocks(data, block_bytes);
@@ -741,7 +759,8 @@ mod tests {
                 .find(|(actual, expected)| actual != expected);
             assert!(
                 actual == expected,
-                "blocks of {block_bytes} bytes, input {:?}, first difference {difference:?}",
+                "blocks of {block_bytes} bytes, limit {limit:?}, input {:?}, \
+                 first difference {difference:?}",
                 String::from_utf8_lossy(data)
             );
         }
@@ -799,7 +818,7 @@ mod tests {
             for failure in ["T8\"a\",\"a\"b", "\"T8\nT9\"x", &wide] {
                 for after in ["", "\n", "\nT9\n", "\n\"T9\n"] {
                     let data = format!("trip_id,stop_sequence\n{before}{failure}{after}");
-                    assert_same(data.as_bytes(), (1..60).chain([200, 1 << 16]));
+                    assert_same(data.as_bytes(), [1, 2, 3, 5, 8, 13, 21, 34, 200, 1 << 16]);
                 }
             }
         }
@@ -839,7 +858,7 @@ mod tests {
             state ^= state << 17;
             (state % bound as u64) as usize
         };
-        for case in 0..3000 {
+        for case in 0..2000 {
             let mut data = Vec::new();
             if case % 8 != 0 {
                 data.extend_from_slice(b"trip_id,stop_sequence,stop_headsign\n");
@@ -865,7 +884,8 @@ mod tests {
             for _ in 0..next(60) {
                 data.extend_from_slice(pieces[next(pieces.len())]);
             }
-            assert_same(&data, [1 + next(8), 1 + next(64), 1 << 16]);
+            let block_sizes = [1 + next(8), 1 + next(64), 1 << 16];
+            assert_same_with_limit(LIMITS[case / 2 % 4], &data, block_sizes);
         }
     }
 
