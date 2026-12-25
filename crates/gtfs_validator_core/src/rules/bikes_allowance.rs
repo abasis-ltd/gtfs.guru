@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{BikesAllowed, RouteType};
 
@@ -16,46 +17,39 @@ impl Validator for BikesAllowanceValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let has_bikes_allowed_column = feed.trips.headers.iter().any(|h| h == "bikes_allowed");
 
-        let mut trips_by_route: HashMap<
-            gtfs_guru_model::StringId,
-            Vec<(usize, &gtfs_guru_model::Trip)>,
-        > = HashMap::new();
+        let ferry_routes = || {
+            let routes = feed.routes.rows.iter();
+            routes.filter(|route| route.route_type == RouteType::Ferry)
+        };
+        let ferry_ids: IdSet = ferry_routes().map(|route| route.route_id).collect();
+        let mut trips_by_route: HashMap<gtfs_guru_model::StringId, Vec<usize>> = HashMap::new();
         for (index, trip) in feed.trips.rows.iter().enumerate() {
             let route_id = trip.route_id;
-            if route_id.0 == 0 {
+            if route_id.0 == 0 || !ferry_ids.contains(route_id) {
                 continue;
             }
-            trips_by_route
-                .entry(route_id)
-                .or_default()
-                .push((index, trip));
+            if has_bikes_allowed_column && has_bike_allowance(trip.bikes_allowed) {
+                continue;
+            }
+            trips_by_route.entry(route_id).or_default().push(index);
         }
 
-        for route in &feed.routes.rows {
-            if route.route_type != RouteType::Ferry {
-                continue;
-            }
-            let Some(trips) = trips_by_route.get(&route.route_id) else {
-                continue;
-            };
-            for (index, trip) in trips {
-                if has_bikes_allowed_column && has_bike_allowance(trip.bikes_allowed) {
-                    continue;
-                }
-
-                let row_number = feed.trips.row_number(*index);
-                let route_id_value = feed.pool.resolve(trip.route_id);
-                let trip_id_value = feed.pool.resolve(trip.trip_id);
-                let mut notice = ValidationNotice::new(
-                    CODE_MISSING_BIKE_ALLOWANCE,
-                    NoticeSeverity::Warning,
-                    "trips should define bikes_allowed",
-                );
-                notice.insert_context_field("csvRowNumber", row_number);
-                notice.insert_context_field("routeId", route_id_value.as_str());
-                notice.insert_context_field("tripId", trip_id_value.as_str());
-                notice.field_order = vec!["csvRowNumber".into(), "routeId".into(), "tripId".into()];
-                notices.push(notice);
+        for route in ferry_routes() {
+            for &index in trips_by_route.get(&route.route_id).into_iter().flatten() {
+                notices.push_with(CODE_MISSING_BIKE_ALLOWANCE, NoticeSeverity::Warning, || {
+                    let trip = &feed.trips.rows[index];
+                    let mut notice = ValidationNotice::new(
+                        CODE_MISSING_BIKE_ALLOWANCE,
+                        NoticeSeverity::Warning,
+                        "trips should define bikes_allowed",
+                    );
+                    notice.insert_context_field("csvRowNumber", feed.trips.row_number(index));
+                    notice.insert_context_field("routeId", feed.pool.resolve(trip.route_id));
+                    notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id));
+                    notice.field_order =
+                        vec!["csvRowNumber".into(), "routeId".into(), "tripId".into()];
+                    notice
+                });
             }
         }
     }
@@ -182,5 +176,45 @@ mod tests {
             .get(key)
             .and_then(|value| value.as_u64())
             .unwrap_or(0)
+    }
+
+    #[test]
+    fn reports_the_trips_of_every_ferry_row() {
+        let mut feed = base_feed(RouteType::Ferry, None);
+        let route = |id: &str, route_type| gtfs_guru_model::Route {
+            route_id: feed.pool.intern(id),
+            route_type,
+            ..Default::default()
+        };
+        let routes = vec![
+            route("R2", RouteType::Ferry),
+            route("R1", RouteType::Bus),
+            route("R1", RouteType::Ferry),
+            route("R3", RouteType::Bus),
+            route("R2", RouteType::Ferry),
+            route("", RouteType::Ferry),
+        ];
+        let trip = |route_id: &str, trip_id: &str, bikes_allowed| gtfs_guru_model::Trip {
+            route_id: feed.pool.intern(route_id),
+            trip_id: feed.pool.intern(trip_id),
+            bikes_allowed,
+            ..Default::default()
+        };
+        let trips = vec![
+            trip("R1", "T1", None),
+            trip("R2", "T2", None),
+            trip("R3", "T3", None),
+            trip("R1", "T4", Some(BikesAllowed::Allowed)),
+            trip("R2", "T5", None),
+            trip("", "T6", None),
+        ];
+        feed.routes.rows = routes;
+        feed.trips.rows = trips;
+
+        let mut notices = NoticeContainer::new();
+        BikesAllowanceValidator.validate(&feed, &mut notices);
+
+        let trips: Vec<_> = notices.iter().map(|n| context_str(n, "tripId")).collect();
+        assert_eq!(trips, ["T2", "T5", "T1", "T2", "T5"]);
     }
 }
