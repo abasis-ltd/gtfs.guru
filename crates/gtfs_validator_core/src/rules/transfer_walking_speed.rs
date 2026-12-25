@@ -1,8 +1,6 @@
-use std::collections::HashMap;
-
 use crate::feed::{STOPS_FILE, TRANSFERS_FILE};
 use crate::table_status::TableStatus;
-use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
+use crate::{GtfsFeed, KeyedTable, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{Stop, StringId};
 
 const CODE_TRANSFER_WALKING_SPEED_TOO_FAST: &str = "transfer_walking_speed_too_fast";
@@ -36,14 +34,6 @@ impl Validator for TransferWalkingSpeedValidator {
             return;
         }
 
-        let mut stops_by_id: HashMap<StringId, &Stop> = HashMap::new();
-        for stop in &feed.stops.rows {
-            if stop.stop_id.0 != 0 {
-                // The canonical index keeps the first row of a duplicated id.
-                stops_by_id.entry(stop.stop_id).or_insert(stop);
-            }
-        }
-
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let (Some(from_stop_id), Some(to_stop_id), Some(min_transfer_time)) = (
                 transfer.from_stop_id.filter(|id| id.0 != 0),
@@ -53,12 +43,12 @@ impl Validator for TransferWalkingSpeedValidator {
                 continue;
             };
 
-            let Some(from) = stop_or_parent_lat_lng(from_stop_id, &stops_by_id)
+            let Some(from) = stop_or_parent_lat_lng(from_stop_id, &feed.stops)
                 .filter(|&(lat, lng)| has_valid_coordinates(lat, lng))
             else {
                 continue;
             };
-            let Some(to) = stop_or_parent_lat_lng(to_stop_id, &stops_by_id)
+            let Some(to) = stop_or_parent_lat_lng(to_stop_id, &feed.stops)
                 .filter(|&(lat, lng)| has_valid_coordinates(lat, lng))
             else {
                 continue;
@@ -90,13 +80,11 @@ fn has_column(headers: &[String], column: &str) -> bool {
 /// coordinates, else those of its parent, up to three levels of hierarchy
 /// (station, stop, boarding area). `None` when no level has coordinates, so a
 /// real (0, 0) is still told apart from missing coordinates.
-fn stop_or_parent_lat_lng(
-    stop_id: StringId,
-    stops_by_id: &HashMap<StringId, &Stop>,
-) -> Option<(f64, f64)> {
+fn stop_or_parent_lat_lng(stop_id: StringId, stops: &KeyedTable<Stop>) -> Option<(f64, f64)> {
     let mut current = stop_id;
     for _ in 0..3 {
-        let stop = stops_by_id.get(&current)?;
+        // The canonical index keeps the first row of a duplicated id.
+        let stop = stops.by_id(current)?;
         if let (Some(lat), Some(lng)) = (stop.stop_lat, stop.stop_lon) {
             return Some((lat, lng));
         }
@@ -310,5 +298,17 @@ mod tests {
             (distance - 111_195.101_177_483_93).abs() < 1e-6,
             "{distance}"
         );
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_first_row() {
+        let stops = vec![
+            stop("A", 0.0, 0.0),
+            stop("A", 0.009, 0.0),
+            stop("B", 0.009, 0.0),
+        ];
+        let feed = feed_with(stops, vec![("A", "B", Some(500))]);
+
+        assert_eq!(run(&feed).len(), 1);
     }
 }

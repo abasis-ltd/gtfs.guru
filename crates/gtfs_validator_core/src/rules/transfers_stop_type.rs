@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::LocationType;
 
@@ -19,34 +17,16 @@ impl Validator for TransfersStopTypeValidator {
             return;
         };
 
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-        }
-
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let row_number = transfers.row_number(index);
             validate_stop_type(
                 transfer.from_stop_id,
                 "from_stop_id",
-                &stops_by_id,
                 row_number,
                 feed,
                 notices,
             );
-            validate_stop_type(
-                transfer.to_stop_id,
-                "to_stop_id",
-                &stops_by_id,
-                row_number,
-                feed,
-                notices,
-            );
+            validate_stop_type(transfer.to_stop_id, "to_stop_id", row_number, feed, notices);
         }
     }
 }
@@ -54,19 +34,19 @@ impl Validator for TransfersStopTypeValidator {
 fn validate_stop_type(
     stop_id: Option<gtfs_guru_model::StringId>,
     field_name: &str,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     row_number: u64,
     feed: &GtfsFeed,
     notices: &mut NoticeContainer,
 ) {
-    let Some(stop_id) = stop_id.filter(|id| id.0 != 0) else {
+    let Some(stop_id) = stop_id else {
         return;
     };
-    let stop = match stops_by_id.get(&stop_id) {
-        Some(stop) => *stop,
-        None => return,
+    let Some(stop_index) = feed.stops.last_position(stop_id) else {
+        return;
     };
-    let location_type = stop.location_type.unwrap_or(LocationType::StopOrPlatform);
+    let location_type = feed.stops.rows[stop_index]
+        .location_type
+        .unwrap_or(LocationType::StopOrPlatform);
     if !is_valid_transfer_stop_type(location_type) {
         let mut notice = ValidationNotice::new(
             CODE_TRANSFER_WITH_INVALID_STOP_LOCATION_TYPE,
@@ -196,5 +176,42 @@ mod tests {
         TransfersStopTypeValidator.validate(&feed, &mut notices);
 
         assert!(notices.is_empty());
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_last_row() {
+        let mut feed = GtfsFeed::default();
+        let platform = Some(LocationType::StopOrPlatform);
+        let entrance = Some(LocationType::EntranceOrExit);
+        let rows = [
+            ("S1", entrance),
+            ("S2", platform),
+            ("S1", platform),
+            ("S2", entrance),
+        ];
+        let rows = rows.map(|(id, location_type)| Stop {
+            stop_id: feed.pool.intern(id),
+            location_type,
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }
+        .into();
+        feed.transfers = Some(CsvTable {
+            rows: vec![Transfer {
+                from_stop_id: Some(feed.pool.intern("S1")),
+                to_stop_id: Some(feed.pool.intern("S2")),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        TransfersStopTypeValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices.iter().next().unwrap().context["stopId"], "S2");
     }
 }

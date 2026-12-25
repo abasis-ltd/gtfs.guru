@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::PathwayMode;
 
@@ -21,35 +19,25 @@ impl Validator for MissingLevelIdValidator {
             return;
         };
 
-        let mut elevator_stop_ids: HashSet<gtfs_guru_model::StringId> = HashSet::new();
-        for pathway in &pathways.rows {
-            if pathway.pathway_mode != PathwayMode::Elevator {
-                continue;
-            }
-            for stop_id in [pathway.from_stop_id, pathway.to_stop_id] {
-                if stop_id.0 != 0 {
-                    elevator_stop_ids.insert(stop_id);
-                }
-            }
-        }
-
-        if elevator_stop_ids.is_empty() {
-            return;
-        }
-
         // Stops file order keeps the output deterministic; a repeated stop_id
         // is judged by its first row, as the canonical id index keeps it.
-        let mut seen: HashSet<gtfs_guru_model::StringId> = HashSet::new();
-        for (index, stop) in feed.stops.rows.iter().enumerate() {
-            let stop_id = stop.stop_id;
-            if !elevator_stop_ids.contains(&stop_id) || !seen.insert(stop_id) {
-                continue;
-            }
+        let mut elevator_stops: Vec<usize> = pathways
+            .rows
+            .iter()
+            .filter(|pathway| pathway.pathway_mode == PathwayMode::Elevator)
+            .flat_map(|pathway| [pathway.from_stop_id, pathway.to_stop_id])
+            .filter_map(|stop_id| feed.stops.position(stop_id))
+            .collect();
+        elevator_stops.sort_unstable();
+        elevator_stops.dedup();
+
+        for index in elevator_stops {
+            let stop = &feed.stops.rows[index];
             let has_level_id = stop.level_id.map(|id| id.0 != 0).unwrap_or(false);
             if has_level_id {
                 continue;
             }
-            let stop_id_value = feed.pool.resolve(stop_id);
+            let stop_id_value = feed.pool.resolve(stop.stop_id);
             let mut notice = ValidationNotice::new(
                 CODE_MISSING_LEVEL_ID,
                 NoticeSeverity::Error,
@@ -229,5 +217,40 @@ mod tests {
         MissingLevelIdValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_first_row() {
+        let mut feed = GtfsFeed::default();
+        let level = Some(feed.pool.intern("L1"));
+        let rows = [("S1", None), ("S2", level), ("S1", level), ("S2", None)];
+        let rows = rows.map(|(id, level_id)| Stop {
+            stop_id: feed.pool.intern(id),
+            level_id,
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }
+        .into();
+        let elevator = Pathway {
+            from_stop_id: feed.pool.intern("S2"),
+            to_stop_id: feed.pool.intern("S1"),
+            pathway_mode: PathwayMode::Elevator,
+            ..Default::default()
+        };
+        feed.pathways = Some(CsvTable {
+            rows: vec![elevator.clone(), elevator],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        MissingLevelIdValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.context["stopId"], "S1");
+        assert_eq!(notice.context["csvRowNumber"], 2);
     }
 }

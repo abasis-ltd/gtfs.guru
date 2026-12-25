@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-
+use crate::id_set::IdSet;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::LocationType;
 
@@ -20,24 +19,13 @@ impl Validator for PathwayEndpointTypeValidator {
             return;
         };
 
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        let mut children_by_parent: HashMap<
-            gtfs_guru_model::StringId,
-            Vec<&gtfs_guru_model::Stop>,
-        > = HashMap::new();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-            if let Some(parent_id) = stop.parent_station {
-                if parent_id.0 != 0 {
-                    children_by_parent.entry(parent_id).or_default().push(stop);
-                }
-            }
-        }
+        let parents: IdSet = feed
+            .stops
+            .rows
+            .iter()
+            .filter(|stop| stop.stop_id.0 != 0)
+            .filter_map(|stop| stop.parent_station)
+            .collect();
 
         for (index, pathway) in pathways.rows.iter().enumerate() {
             let row_number = pathways.row_number(index);
@@ -45,8 +33,7 @@ impl Validator for PathwayEndpointTypeValidator {
                 "from_stop_id",
                 pathway.pathway_id,
                 pathway.from_stop_id,
-                &stops_by_id,
-                &children_by_parent,
+                &parents,
                 row_number,
                 feed,
                 notices,
@@ -55,8 +42,7 @@ impl Validator for PathwayEndpointTypeValidator {
                 "to_stop_id",
                 pathway.pathway_id,
                 pathway.to_stop_id,
-                &stops_by_id,
-                &children_by_parent,
+                &parents,
                 row_number,
                 feed,
                 notices,
@@ -69,23 +55,19 @@ fn check_endpoint(
     field_name: &str,
     pathway_id: gtfs_guru_model::StringId,
     stop_id: gtfs_guru_model::StringId,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    children_by_parent: &HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Stop>>,
+    parents: &IdSet,
     row_number: u64,
     feed: &GtfsFeed,
     notices: &mut NoticeContainer,
 ) {
-    if stop_id.0 == 0 {
-        return;
-    }
-
-    let Some(stop) = stops_by_id.get(&stop_id) else {
+    let Some(stop_index) = feed.stops.last_position(stop_id) else {
         return;
     };
+    let location_type = feed.stops.rows[stop_index].location_type;
 
-    match stop.location_type.unwrap_or(LocationType::StopOrPlatform) {
+    match location_type.unwrap_or(LocationType::StopOrPlatform) {
         LocationType::StopOrPlatform => {
-            if children_by_parent.get(&stop_id).is_some() {
+            if parents.contains(stop_id) {
                 let mut notice = ValidationNotice::new(
                     CODE_PATHWAY_TO_PLATFORM_WITH_BOARDING_AREAS,
                     NoticeSeverity::Error,
@@ -275,5 +257,36 @@ mod tests {
         PathwayEndpointTypeValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn a_repeated_stop_id_stands_for_its_last_row() {
+        let mut feed = GtfsFeed::default();
+        let station = Some(LocationType::Station);
+        let rows = [("S1", station), ("S2", None), ("S1", None), ("S2", station)];
+        let rows = rows.map(|(id, location_type)| Stop {
+            stop_id: feed.pool.intern(id),
+            location_type,
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: rows.to_vec(),
+            ..Default::default()
+        }
+        .into();
+        feed.pathways = Some(CsvTable {
+            rows: vec![Pathway {
+                from_stop_id: feed.pool.intern("S1"),
+                to_stop_id: feed.pool.intern("S2"),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        PathwayEndpointTypeValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices.iter().next().unwrap().context["stopId"], "S2");
     }
 }
