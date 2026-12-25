@@ -3,9 +3,9 @@ use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 use gtfs_guru_core::{
-    default_runner, diff_feeds, set_notice_group_limit, set_thorough_mode_enabled,
-    set_validation_country_code, set_validation_date, validate_bytes_reader,
-    validate_bytes_reader_with_timing, GtfsBytesReader, TimingCollector,
+    canonical_baseline_id, default_runner, diff_feeds, set_notice_group_limit,
+    set_thorough_mode_enabled, set_validation_country_code, set_validation_date, spec_revision_id,
+    validate_bytes_reader, validate_bytes_reader_with_timing, GtfsBytesReader, TimingCollector,
 };
 use gtfs_guru_report::{
     generate_html_report_string, HtmlReportContext, ReportSummary, ReportSummaryContext,
@@ -118,11 +118,11 @@ const MAX_FILE_SIZE_BYTES: usize = 150 * 1024 * 1024;
 
 /// Maximum uncompressed feed size accepted for in-browser (wasm32) validation.
 ///
-/// The ceiling is the wasm32 linear-memory limit (~4 GB), and measured peak
-/// memory is ~4-5x the UNCOMPRESSED size — the ZIP size is a bad proxy in
-/// both directions (measured on real feeds: Hallandstrafiken 129 MB zip /
-/// 576 MB raw peaks at 2.3 GB and fits, while Île-de-France 107 MB zip /
-/// 1.06 GB raw needs ~5 GB and aborts). 700 MB raw keeps peak under ~3.5 GB.
+/// The ceiling is the wasm32 linear-memory limit (~4 GB), and the measured
+/// peak memory of large feeds is ~2-4x the UNCOMPRESSED size — the ZIP size is
+/// a bad proxy in both directions (Hallandstrafiken is 129 MB zip / 576 MB
+/// raw, while Île-de-France is 107 MB zip / 1.06 GB raw). 700 MB raw keeps
+/// peak under ~3 GB.
 /// Entry sizes come from the ZIP central directory (no decompression), so
 /// this also rejects zip bombs cheaply. Beyond the limit we bail out with a
 /// clear message pointing at the desktop app / CLI rather than risk an OOM
@@ -242,6 +242,11 @@ pub fn validate_gtfs(
     // above already rejected feeds whose central directory declares more than
     // MAX_UNCOMPRESSED_BYTES.
     let reader = GtfsBytesReader::from_zip_bytes(zip_bytes);
+
+    // The report quotes both, and they stay in memory for good. Loaded after
+    // the feed, they would split the space that it leaves behind, and the next
+    // feed would not fit there.
+    let _ = (spec_revision_id(), canonical_baseline_id());
 
     // Set validation context
     // We clone these for the report context later

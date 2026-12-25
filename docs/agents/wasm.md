@@ -92,6 +92,11 @@ The reader estimates the rows of a table from the size in the ZIP directory and
 reserves them in a few large steps. A vector that doubles would leave its old
 blocks behind, and WASM memory never shrinks.
 
+A page validates one feed after the other in the same module. Data that outlives
+a validation has to be created before the feed is loaded: a few bytes behind the
+stop times are enough to split the free memory, so that the next feed does not
+fit there. `tests/memory.rs` checks this.
+
 WASM retains at most 1,000 sample notices for each `(code, severity)` pair while
 keeping exact totals. JSON samples expose `totalNotices`, and HTML/summary counts
 use the exact totals. `ValidationResult.timings_json` reports aggregate feed
