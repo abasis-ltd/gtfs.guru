@@ -28,6 +28,8 @@ mod csv_blocks;
 pub mod csv_reader;
 pub mod csv_scan;
 mod csv_schema;
+#[cfg(feature = "parallel")]
+mod csv_typed;
 pub mod csv_univocity;
 mod csv_validation;
 pub mod diff;

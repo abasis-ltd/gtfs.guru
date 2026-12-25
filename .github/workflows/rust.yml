@@ -52,6 +52,13 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --all-features
 
+      # Only large tables are read in blocks. This build reads all of them so.
+      - name: Run core tests with every table read in small blocks
+        run: cargo test -p gtfs-guru-core
+        env:
+          RUSTFLAGS: --cfg gtfs_small_blocks
+          CARGO_TARGET_DIR: target/small-blocks
+
       # The notice pages, the compatibility page, the sitemap, and docs/rules.md
       # are generated artifacts that are committed. Without this gate a notice or
       # baseline change lands while the published pages still describe the old

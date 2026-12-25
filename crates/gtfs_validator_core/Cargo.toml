@@ -50,6 +50,10 @@ regex = { workspace = true }
 criterion = "0.5"
 csv = { workspace = true }
 
+# See "Testing the Block Loader" in docs/agents/core-validator.md.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(gtfs_small_blocks)"] }
+
 [[bench]]
 name = "benchmark_shape_matching"
 harness = false

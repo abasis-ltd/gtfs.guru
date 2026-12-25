@@ -11,6 +11,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Trips with the same stops, relative times and speed limit now share a
   travel speed check. Each affected trip still counts in the report.
+- Large CSV files with stray carriage returns or repeated row errors now
+  respect the report's sample limit while loading. Totals still include
+  every reported problem.
 - Large feeds need 12 to 14% less memory at peak: each `stop_times.txt` row
   takes 104 bytes instead of 136.
 - Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
@@ -28,6 +31,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - `single_shape_point` and `overlapping_frequency` come in the order of the
   canonical validator. Before, the order changed with every run, and so did the
   choice of samples in a report that is cut at 1,000 notices.
+- A table that starts with a byte order mark is read as it is without one.
+  Before, a line of spaces above the header went unreported, a quoted first
+  column name lost the spaces after a comma, and a doubled mark made the
+  first column unknown.
+- When an archive holds a file twice, the first copy is validated, as in the
+  canonical validator. Before, tables below 32 MB were read from the last.
+- Tables of 32 MB and more get the same report as smaller ones in two rare
+  cases: with `--thorough`, the byte positions in messages about rows that
+  cannot be parsed when the table is not valid UTF-8; and which rows before an
+  unescaped quote or an overlong last line are still reported.
 
 ## [1.3.0] - 2026-12-22
 

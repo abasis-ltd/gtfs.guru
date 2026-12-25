@@ -162,9 +162,10 @@ pub fn collect_input_notices(input: &GtfsInput) -> Result<Vec<ValidationNotice>,
 }
 
 /// CSV bytes as the parser should see them: univocity field boundaries
-/// (see `csv_univocity`), then UTF-8 with invalid sequences replaced.
+/// (see `csv_univocity`), then UTF-8 with invalid sequences replaced. A byte
+/// order mark goes first, as behind it nothing looks like the start of a field.
 fn decode_utf8_lossy(data: &[u8]) -> Cow<'_, str> {
-    match crate::csv_univocity::normalize(data) {
+    match crate::csv_univocity::normalize(strip_utf8_bom(data)) {
         Cow::Borrowed(bytes) => match std::str::from_utf8(bytes) {
             Ok(text) => Cow::Borrowed(text),
             Err(_) => Cow::Owned(String::from_utf8_lossy(bytes).into_owned()),
@@ -358,75 +359,10 @@ impl GtfsInputReader {
         pool: &crate::StringPool,
     ) -> Result<Option<CsvTable<T>>, GtfsInputError> {
         match self.read_file(file_name) {
-            Ok(data) => {
-                if strip_utf8_bom(&data).is_empty() {
-                    notices.push_empty_table(file_name);
-                    return Ok(Some(CsvTable::default()));
-                }
-                let scan = crate::csv_scan::scan(&data);
-                let data_str = decode_utf8_lossy(&data);
-                let data_bytes = data_str.as_bytes();
-                // Peek headers for validator setup
-                let mut peek_reader = csv::ReaderBuilder::new()
-                    .has_headers(true)
-                    .flexible(true)
-                    .trim(csv::Trim::None)
-                    .from_reader(data_bytes);
-
-                let headers_record = match peek_reader.headers() {
-                    Ok(h) => h.clone(),
-                    Err(_) => {
-                        let (table, _, _) = read_csv_from_reader_parallel(
-                            data_bytes,
-                            file_name,
-                            |_, _| Vec::new(),
-                            pool,
-                        )
-                        .map_err(GtfsInputError::Csv)?;
-                        return Ok(Some(table));
-                    }
-                };
-
-                let headers: Vec<String> = headers_record.iter().map(|s| s.to_string()).collect();
-                let mut header_notices = NoticeContainer::new();
-                validate_headers(file_name, &headers, &mut header_notices);
-                let has_header_errors = header_notices
-                    .iter()
-                    .any(|notice| notice.severity == NoticeSeverity::Error);
-                notices.merge(header_notices);
-                let validator = RowValidator::new(file_name, headers);
-
-                let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
-                    data_bytes,
-                    file_name,
-                    |record, line| {
-                        if has_header_errors {
-                            Vec::new()
-                        } else {
-                            validator.validate_row(record, line)
-                        }
-                    },
-                    pool,
-                )
-                .map_err(GtfsInputError::Csv)?;
-
-                if !has_header_errors {
-                    for notice in row_notices {
-                        if scan.keeps(&notice) {
-                            notices.push(notice);
-                        }
-                    }
-                }
-                for error in errors {
-                    if scan.parse_failed() || skip_csv_parse_error(&table.headers, &error) {
-                        continue;
-                    }
-                    notices.push_csv_error(&error);
-                }
-                scan.apply(file_name, &mut table, notices);
-
-                Ok(Some(table))
-            }
+            Ok(data) => read_table_in_memory(file_name, &data, notices, pool, |headers, error| {
+                !skip_csv_parse_error(headers, error)
+            })
+            .map(Some),
             Err(GtfsInputError::MissingFile(_)) => Ok(None),
             Err(err) => Err(err),
         }
@@ -482,7 +418,7 @@ impl GtfsInputReader {
     /// blocks on the producer whenever it runs dry, so this is only worth it
     /// for files large enough to keep the pool busy.
     #[cfg(feature = "parallel")]
-    pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send>(
+    pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send + 'static>(
         &self,
         file_name: &str,
         notices: &mut NoticeContainer,
@@ -611,79 +547,7 @@ impl GtfsInputReader {
             source: err,
         })?;
 
-        match archive.by_name(file_name) {
-            Ok(zipped) => {
-                return read_zip_member_capped(
-                    zipped,
-                    &self.path,
-                    file_name,
-                    &self.remaining_bytes,
-                );
-            }
-            Err(zip::result::ZipError::FileNotFound) => {}
-            Err(err) => {
-                return Err(GtfsInputError::ZipFile {
-                    file: file_name.to_string(),
-                    source: err,
-                });
-            }
-        }
-
-        let target = file_name.to_ascii_lowercase();
-        let mut matched_index = None;
-        let mut matched_depth = None;
-        let mut matched_name = None;
-        for index in 0..archive.len() {
-            let (name, is_dir) = {
-                let file = archive
-                    .by_index(index)
-                    .map_err(|err| GtfsInputError::ZipFile {
-                        file: file_name.to_string(),
-                        source: err,
-                    })?;
-                (file.name().to_string(), file.is_dir())
-            };
-            if is_dir {
-                continue;
-            }
-            if name.contains('/') || name.contains('\\') {
-                continue;
-            }
-            let lower = name.to_ascii_lowercase();
-            let tail = lower
-                .rsplit(|ch| ch == '/' || ch == '\\')
-                .next()
-                .unwrap_or(lower.as_str());
-            if tail != target {
-                continue;
-            }
-            let depth = name.matches(|ch| ch == '/' || ch == '\\').count();
-            match matched_depth {
-                None => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth < current_depth => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth == current_depth => {
-                    let should_replace = matched_name
-                        .as_ref()
-                        .map(|best| lower < *best)
-                        .unwrap_or(true);
-                    if should_replace {
-                        matched_index = Some(index);
-                        matched_name = Some(lower);
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let Some(index) = matched_index else {
+        let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Err(GtfsInputError::MissingFile(file_name.to_string()));
         };
         let zipped = archive
@@ -732,6 +596,81 @@ fn skip_csv_parse_error(headers: &[String], error: &CsvParseError) -> bool {
         || message.contains("invalid color")
         || message.contains("invalid digit")
         || message.contains("invalid float")
+}
+
+/// Parses a table that is held in memory as a whole. `keep_error` decides,
+/// given the header names, which row errors are reported.
+#[cfg(all(feature = "parallel", not(target_arch = "wasm32")))]
+pub(crate) fn read_table_in_memory<T: DeserializeOwned + Send>(
+    file_name: &str,
+    data: &[u8],
+    notices: &mut NoticeContainer,
+    pool: &crate::StringPool,
+    keep_error: impl Fn(&[String], &CsvParseError) -> bool,
+) -> Result<CsvTable<T>, GtfsInputError> {
+    if strip_utf8_bom(data).is_empty() {
+        notices.push_empty_table(file_name);
+        return Ok(CsvTable::default());
+    }
+    let scan = crate::csv_scan::scan(data);
+    let data_str = decode_utf8_lossy(data);
+    let data_bytes = data_str.as_bytes();
+    // Peek headers for validator setup
+    let mut peek_reader = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(true)
+        .trim(csv::Trim::None)
+        .from_reader(data_bytes);
+
+    let headers_record = match peek_reader.headers() {
+        Ok(h) => h.clone(),
+        Err(_) => {
+            let (table, _, _) =
+                read_csv_from_reader_parallel(data_bytes, file_name, |_, _| Vec::new(), pool)
+                    .map_err(GtfsInputError::Csv)?;
+            return Ok(table);
+        }
+    };
+
+    let headers: Vec<String> = headers_record.iter().map(|s| s.to_string()).collect();
+    let mut header_notices = NoticeContainer::new();
+    validate_headers(file_name, &headers, &mut header_notices);
+    let has_header_errors = header_notices
+        .iter()
+        .any(|notice| notice.severity == NoticeSeverity::Error);
+    notices.merge(header_notices);
+    let validator = RowValidator::new(file_name, headers);
+
+    let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
+        data_bytes,
+        file_name,
+        |record, line| {
+            if has_header_errors {
+                Vec::new()
+            } else {
+                validator.validate_row(record, line)
+            }
+        },
+        pool,
+    )
+    .map_err(GtfsInputError::Csv)?;
+
+    if !has_header_errors {
+        for notice in row_notices {
+            if scan.keeps(&notice) {
+                notices.push(notice);
+            }
+        }
+    }
+    for error in errors {
+        if scan.parse_failed() || !keep_error(&table.headers, &error) {
+            continue;
+        }
+        notices.push_csv_error(&error);
+    }
+    scan.apply(file_name, &mut table, notices);
+
+    Ok(table)
 }
 
 #[cfg(any(not(feature = "parallel"), target_arch = "wasm32"))]
@@ -1136,8 +1075,8 @@ impl<R: Read> Read for CappedReader<'_, R> {
 }
 
 /// Locate the best-matching root-level zip member for `file_name`, returning its
-/// index. Mirrors the matching used by [`GtfsInputReader::read_from_zip`]: an
-/// exact name match wins, otherwise a case-insensitive match (preferring the
+/// index. An exact name match wins, the first one if there are several, as in
+/// the canonical validator; otherwise a case-insensitive match (preferring the
 /// lexicographically smallest name). Nested members are ignored.
 fn locate_zip_member<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
@@ -1376,82 +1315,7 @@ impl GtfsBytesReader {
             source: err,
         })?;
 
-        // Try exact match first
-        match archive.by_name(file_name) {
-            Ok(zipped) => {
-                return read_zip_member_capped(
-                    zipped,
-                    Path::new("<memory>"),
-                    file_name,
-                    &self.remaining_bytes,
-                );
-            }
-            Err(zip::result::ZipError::FileNotFound) => {}
-            Err(err) => {
-                return Err(GtfsInputError::ZipFile {
-                    file: file_name.to_string(),
-                    source: err,
-                });
-            }
-        }
-
-        // Case-insensitive search with preference for root-level files
-        let target = file_name.to_ascii_lowercase();
-        let mut matched_index = None;
-        let mut matched_depth = None;
-        let mut matched_name = None;
-
-        for index in 0..archive.len() {
-            let (name, is_dir) = {
-                let file = archive
-                    .by_index(index)
-                    .map_err(|err| GtfsInputError::ZipFile {
-                        file: file_name.to_string(),
-                        source: err,
-                    })?;
-                (file.name().to_string(), file.is_dir())
-            };
-            if is_dir {
-                continue;
-            }
-            if name.contains('/') || name.contains('\\') {
-                continue;
-            }
-            let lower = name.to_ascii_lowercase();
-            let tail = lower
-                .rsplit(|ch| ch == '/' || ch == '\\')
-                .next()
-                .unwrap_or(lower.as_str());
-            if tail != target {
-                continue;
-            }
-            let depth = name.matches(|ch| ch == '/' || ch == '\\').count();
-            match matched_depth {
-                None => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth < current_depth => {
-                    matched_index = Some(index);
-                    matched_depth = Some(depth);
-                    matched_name = Some(lower);
-                }
-                Some(current_depth) if depth == current_depth => {
-                    let should_replace = matched_name
-                        .as_ref()
-                        .map(|best| lower < *best)
-                        .unwrap_or(true);
-                    if should_replace {
-                        matched_index = Some(index);
-                        matched_name = Some(lower);
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        let Some(index) = matched_index else {
+        let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Err(GtfsInputError::MissingFile(file_name.to_string()));
         };
 
@@ -1944,6 +1808,36 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_order_mark_does_not_change_how_the_header_is_read() {
+        let dir = temp_path("gtfs_dir_bom");
+        fs::create_dir_all(&dir).expect("create dir");
+        let read = |content: String| {
+            fs::write(dir.join("stops.txt"), content).expect("write file");
+            let mut notices = NoticeContainer::new();
+            let table = GtfsInput::from_path(&dir)
+                .expect("input")
+                .reader()
+                .read_optional_csv_with_notices::<ExampleRow>(
+                    "stops.txt",
+                    &mut notices,
+                    &crate::StringPool::new(),
+                )
+                .expect("read csv")
+                .expect("existing file");
+            let notices: Vec<_> = notices.iter().cloned().collect();
+            format!("{:?} {:?} {notices:?}", table.headers, table.row_numbers)
+        };
+
+        // The last one is a second mark, which gets lost like the first.
+        for start in ["", " ", "  \n", "\n", "\"x, y\",", "\u{feff}"] {
+            let marked = read(format!("\u{feff}{start}a,b\n1,2\n"));
+            assert_eq!(marked, read(format!("{start}a,b\n1,2\n")), "{start:?}");
+        }
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn reads_csv_from_zip() {
         let dir = temp_path("gtfs_zip");
         fs::create_dir_all(&dir).expect("create dir");
@@ -1964,6 +1858,28 @@ mod tests {
         assert_eq!(table.rows.len(), 1);
         assert_eq!(table.rows[0].a, 3);
         assert_eq!(table.rows[0].b, 4);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn reads_the_first_of_two_zip_members_with_one_name() {
+        let dir = temp_path("gtfs_zip_twice");
+        fs::create_dir_all(&dir).expect("create dir");
+        let zip_path = dir.join("feed.zip");
+        let mut zip = ZipWriter::new(File::create(&zip_path).expect("create zip"));
+        for content in ["first", "second"] {
+            zip.start_file("stops.txt", FileOptions::default())
+                .expect("zip file");
+            zip.write_all(content.as_bytes()).expect("zip data");
+        }
+        zip.finish().expect("finish zip");
+
+        let reader = GtfsInput::from_path(&zip_path).expect("input").reader();
+        assert_eq!(reader.read_file("stops.txt").expect("member"), b"first");
+        let bytes = fs::read(&zip_path).expect("read zip");
+        let reader = GtfsBytesReader::from_slice(&bytes);
+        assert_eq!(reader.read_file("stops.txt").expect("member"), b"first");
 
         fs::remove_dir_all(&dir).ok();
     }
