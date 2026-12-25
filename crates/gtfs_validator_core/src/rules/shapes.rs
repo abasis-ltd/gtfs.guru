@@ -283,6 +283,7 @@ fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::Shape;
 
@@ -343,7 +344,7 @@ mod tests {
     #[test]
     fn detects_decreasing_shape_distance() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![
                 Shape {
@@ -362,7 +363,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         ShapeIncreasingDistanceValidator.validate(&feed, &mut notices);
@@ -377,7 +378,7 @@ mod tests {
     #[test]
     fn detects_equal_distance_same_coords() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![
                 Shape {
@@ -396,7 +397,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         ShapeIncreasingDistanceValidator.validate(&feed, &mut notices);
@@ -411,7 +412,7 @@ mod tests {
     #[test]
     fn passes_with_increasing_distance() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![
                 Shape {
@@ -430,7 +431,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         ShapeIncreasingDistanceValidator.validate(&feed, &mut notices);
@@ -441,7 +442,7 @@ mod tests {
     #[test]
     fn passes_without_shape_dist_traveled() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![
                 Shape {
@@ -460,7 +461,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         ShapeIncreasingDistanceValidator.validate(&feed, &mut notices);

@@ -44,6 +44,7 @@ pub mod notice_schema;
 mod packed_table;
 pub mod progress;
 pub mod rules;
+pub mod shape_lines;
 pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;

@@ -950,7 +950,14 @@ fn build_gtfs_features(feed: &GtfsFeed) -> Vec<String> {
         &mut ordered,
         &mut index,
     );
-    add("Shapes", has_rows(&feed.shapes), &mut ordered, &mut index);
+    add(
+        "Shapes",
+        feed.shapes
+            .as_ref()
+            .is_some_and(|shapes| !shapes.is_empty()),
+        &mut ordered,
+        &mut index,
+    );
     add(
         "Frequencies",
         has_rows(&feed.frequencies),

@@ -56,6 +56,7 @@ impl Validator for MissingShapesFileValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{LocationGroup, Shape, StopTime};
 
@@ -85,18 +86,18 @@ mod tests {
     #[test]
     fn reports_empty_shapes_file() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable::default());
+        feed.shapes = Some(Shapes::default());
         assert_eq!(codes(&feed), vec!["missing_recommended_file"]);
     }
 
     #[test]
     fn accepts_present_shapes() {
         let feed = GtfsFeed {
-            shapes: Some(CsvTable {
+            shapes: Some(Shapes::from(CsvTable {
                 headers: vec!["shape_id".into()],
                 rows: vec![Shape::default()],
                 row_numbers: vec![2],
-            }),
+            })),
             ..Default::default()
         };
         assert!(codes(&feed).is_empty());

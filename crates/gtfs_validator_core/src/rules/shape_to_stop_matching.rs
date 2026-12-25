@@ -1919,6 +1919,7 @@ fn near_by_fraction_or_margin(x: f64, y: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Route, Shape, Stop, StopTime, Trip};
 
@@ -2071,7 +2072,7 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec![
                 "shape_id".into(),
                 "shape_pt_lat".into(),
@@ -2095,7 +2096,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into(), "shape_id".into()],
             rows: vec![Trip {
@@ -2192,7 +2193,7 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec![
                 "shape_id".into(),
                 "shape_pt_lat".into(),
@@ -2216,7 +2217,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into(), "shape_id".into()],
             rows: vec![Trip {
@@ -2299,7 +2300,7 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec![
                 "shape_id".into(),
                 "shape_pt_lat".into(),
@@ -2323,7 +2324,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into(), "shape_id".into()],
             rows: vec![Trip {

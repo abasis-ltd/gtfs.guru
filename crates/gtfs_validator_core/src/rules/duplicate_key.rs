@@ -530,6 +530,7 @@ fn duplicate_key_notice(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use gtfs_guru_model::{FareProduct, Frequency, GtfsTime, Route, RouteType, Shape, Stop, Trip};
 
     #[test]
@@ -541,7 +542,7 @@ mod tests {
             shape_pt_sequence,
             ..Default::default()
         };
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_pt_sequence".into()],
             rows: vec![
                 point(shape, 4),
@@ -552,7 +553,7 @@ mod tests {
                 point(StringId(0), 4),
             ],
             row_numbers: vec![5, 6, 9, 10, 11, 12],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);

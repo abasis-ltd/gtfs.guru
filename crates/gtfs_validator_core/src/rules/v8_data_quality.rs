@@ -259,6 +259,7 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Calendar, GtfsDate, Shape, Stop, StopTime, Trip};
 
@@ -398,7 +399,7 @@ mod tests {
             row_numbers: vec![2, 3],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id,
@@ -407,7 +408,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();

@@ -7,6 +7,7 @@ use gtfs_guru_core::rules::shape_to_stop_matching::ShapeToStopMatchingValidator;
 // To benchmark specifically the matching logic which is private (StopToShapeMatcher),
 // we might need to expose it or just benchmark the validator on a constructed feed.
 // Given the constraints, let's benchmark the `validate` method on a feed with many shapes and stops.
+use gtfs_guru_core::shape_lines::Shapes;
 use gtfs_guru_core::{CsvTable, GtfsFeed, NoticeContainer, Validator};
 use gtfs_guru_model::{Route, RouteType, Shape, Stop, StopTime, Trip};
 use std::collections::HashMap;
@@ -174,11 +175,11 @@ fn generate_complex_feed(
         row_numbers: vec![],
     }
     .into();
-    feed.shapes = Some(CsvTable {
+    feed.shapes = Some(Shapes::from(CsvTable {
         headers: vec![],
         rows: shapes,
         row_numbers: vec![],
-    });
+    }));
     feed.stop_times_by_trip = HashMap::new();
     feed.rebuild_stop_times_index();
     feed

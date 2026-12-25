@@ -309,7 +309,10 @@ fn string_column_values(feed: &GtfsFeed, table: &str, column: &str) -> Option<Ha
 
         ("calendar", "service_id") => opt(&feed.calendar, |r| id(r.service_id)),
         ("calendar_dates", "service_id") => opt(&feed.calendar_dates, |r| id(r.service_id)),
-        ("shapes", "shape_id") => opt(&feed.shapes, |r| id(r.shape_id)),
+        ("shapes", "shape_id") => {
+            let runs = feed.shapes.as_ref()?.packed().runs();
+            Some(runs.map(|run| id(run.shape_id())).collect())
+        }
         ("frequencies", "trip_id") => opt(&feed.frequencies, |r| id(r.trip_id)),
 
         ("transfers", "from_stop_id") => opt(&feed.transfers, |r| opt_id(r.from_stop_id)),
@@ -833,10 +836,10 @@ impl<'a> ExistenceIndex<'a> {
                 }
                 "shapes" => {
                     if let Some(shapes) = feed.shapes.as_ref() {
-                        for shape in &shapes.rows {
-                            map.entry(self.resolved(shape.shape_id))
+                        for run in shapes.packed().runs() {
+                            map.entry(self.resolved(run.shape_id()))
                                 .or_default()
-                                .insert(shape.shape_pt_sequence);
+                                .extend((0..run.len()).map(|at| run.sequence(at)));
                         }
                     }
                 }

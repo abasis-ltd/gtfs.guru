@@ -155,6 +155,7 @@ fn haversine_meters(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Shape, Stop, StopTime, Trip};
 
@@ -171,7 +172,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -181,7 +182,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {
@@ -239,7 +240,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -249,7 +250,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {
@@ -301,7 +302,7 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
@@ -309,7 +310,7 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
         feed.stops = CsvTable {
             headers: vec!["stop_id".into(), "stop_lat".into(), "stop_lon".into()],
             rows: vec![Stop {

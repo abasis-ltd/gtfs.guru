@@ -49,20 +49,21 @@ impl Validator for SingleShapePointValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::Shape;
 
     #[test]
     fn detects_single_shape_point() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![Shape {
                 shape_id: feed.pool.intern("SH1"),
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         SingleShapePointValidator.validate(&feed, &mut notices);
@@ -73,7 +74,7 @@ mod tests {
     #[test]
     fn passes_multiple_shape_points() {
         let mut feed = GtfsFeed::default();
-        feed.shapes = Some(CsvTable {
+        feed.shapes = Some(Shapes::from(CsvTable {
             headers: vec!["shape_id".into()],
             rows: vec![
                 Shape {
@@ -86,7 +87,7 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        });
+        }));
 
         let mut notices = NoticeContainer::new();
         SingleShapePointValidator.validate(&feed, &mut notices);
