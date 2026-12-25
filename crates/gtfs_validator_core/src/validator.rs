@@ -547,7 +547,6 @@ mod tests {
         "stop_times_geography_id_presence",
         "stop_times_record",
         "stop_times_shape_dist_traveled_presence",
-        "stop_zone_id",
         "timepoint_time",
         "too_many_consecutive_stop_times_with_same_time",
         "transfers_in_seat_transfer_type",

@@ -1,5 +1,6 @@
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
+use crate::trip_patterns::TripRun;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::LocationType;
 use gtfs_guru_model::StringId;
@@ -34,38 +35,26 @@ impl Validator for StopZoneIdValidator {
             return;
         }
 
-        let mut trip_route_ids: FxHashMap<gtfs_guru_model::StringId, gtfs_guru_model::StringId> =
-            FxHashMap::default();
-        for trip in &feed.trips.rows {
-            let trip_id = trip.trip_id;
-            if trip_id.0 == 0 {
-                continue;
+        // Of a repeated trip_id, the last row with a route_id counts.
+        let patterns = feed.stop_times.patterns();
+        let mut has_zones = vec![false; patterns.trips().len()];
+        for trip in feed.trips.rows.iter().filter(|trip| trip.route_id.0 != 0) {
+            if let Some(position) = patterns.position(trip.trip_id) {
+                has_zones[position] = route_ids_with_zones.contains(&trip.route_id);
             }
-            let route_id = trip.route_id;
-            if route_id.0 == 0 {
-                continue;
-            }
-            trip_route_ids.insert(trip_id, route_id);
         }
 
-        let mut stop_routes: FxHashMap<
-            gtfs_guru_model::StringId,
-            FxHashSet<gtfs_guru_model::StringId>,
-        > = FxHashMap::default();
-        for stop_time in &feed.stop_times.rows {
-            let stop_id = stop_time.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            let trip_id = stop_time.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            let route_id = match trip_route_ids.get(&trip_id) {
-                Some(route_id) => *route_id,
-                None => continue,
-            };
-            stop_routes.entry(stop_id).or_default().insert(route_id);
+        let trips = patterns.trips().iter().zip(has_zones);
+        let patterns_with_zones: FxHashSet<u32> = trips
+            .filter(|(_, has_zones)| *has_zones)
+            .map(|(trip, _)| trip.pattern)
+            .collect();
+
+        let mut stop_ids_with_zones: FxHashSet<StringId> = FxHashSet::default();
+        let mut buffer = Vec::new();
+        for pattern in patterns_with_zones {
+            let trip = patterns.read(&TripRun::of_pattern(pattern), &mut buffer);
+            stop_ids_with_zones.extend(trip.rows.iter().map(|stop_time| stop_time.stop_id));
         }
 
         for (index, stop) in feed.stops.rows.iter().enumerate() {
@@ -81,13 +70,7 @@ impl Validator for StopZoneIdValidator {
             if stop.zone_id.unwrap_or(StringId(0)).0 != 0 {
                 continue;
             }
-            let Some(routes_for_stop) = stop_routes.get(&stop_id) else {
-                continue;
-            };
-            if routes_for_stop
-                .iter()
-                .any(|route_id| route_ids_with_zones.contains(route_id))
-            {
+            if stop_ids_with_zones.contains(&stop_id) {
                 let stop_id_value = feed.pool.resolve(stop_id);
                 let mut notice = ValidationNotice::new(
                     CODE_STOP_WITHOUT_ZONE_ID,
@@ -173,6 +156,77 @@ mod tests {
             notices.iter().next().unwrap().code,
             CODE_STOP_WITHOUT_ZONE_ID
         );
+    }
+
+    #[test]
+    fn the_last_route_of_a_repeated_trip_counts() {
+        let mut feed = GtfsFeed::default();
+        let [with_zones, other, blank] = ["R1", "R2", ""].map(|id| feed.pool.intern(id));
+        feed.fare_rules = Some(CsvTable {
+            headers: vec!["fare_id".into(), "route_id".into(), "origin_id".into()],
+            rows: vec![FareRule {
+                fare_id: feed.pool.intern("F1"),
+                route_id: Some(with_zones),
+                origin_id: Some(feed.pool.intern("Z1")),
+                ..Default::default()
+            }],
+            row_numbers: vec![2],
+        });
+        // Every trip only stops at the stop with its own name.
+        let ids = ["GAINS", "LOSES", "KEEPS", "UNKNOWN", ""].map(|id| feed.pool.intern(id));
+        let [gains, loses, keeps, _, no_trip] = ids;
+        let trip = |(trip_id, route_id)| Trip {
+            trip_id,
+            route_id,
+            ..Default::default()
+        };
+        let trips = [
+            (gains, other),
+            (gains, with_zones),
+            (loses, with_zones),
+            (loses, other),
+            (keeps, with_zones),
+            (keeps, blank),
+            (no_trip, with_zones),
+        ];
+        feed.trips = CsvTable {
+            headers: vec!["trip_id".into(), "route_id".into()],
+            rows: trips.map(trip).to_vec(),
+            row_numbers: (2..9).collect(),
+        }
+        .into();
+        let mut stop_times = ids.map(|id| StopTime {
+            trip_id: id,
+            stop_id: id,
+            ..Default::default()
+        });
+        stop_times[4].stop_id = feed.pool.intern("WITHOUT TRIP");
+        let stop_ids = stop_times.each_ref().map(|stop_time| stop_time.stop_id);
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into(), "stop_id".into()],
+            rows: stop_times.to_vec(),
+            row_numbers: (2..7).collect(),
+        }
+        .into();
+        let stop = |stop_id| Stop {
+            stop_id,
+            ..Default::default()
+        };
+        feed.stops = CsvTable {
+            headers: vec!["stop_id".into()],
+            rows: stop_ids.map(stop).to_vec(),
+            row_numbers: (2..7).collect(),
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        StopZoneIdValidator.validate(&feed, &mut notices);
+
+        let reported: Vec<_> = notices
+            .iter()
+            .map(|notice| notice.context["stopId"].as_str().unwrap())
+            .collect();
+        assert_eq!(reported, ["GAINS", "KEEPS"]);
     }
 
     #[test]
