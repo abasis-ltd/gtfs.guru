@@ -160,7 +160,7 @@ fn build(
             1 if count[1] == 1 => sorted[0],
             _ => return false,
         };
-        for pair in table[..1 << bits].chunks_exact_mut(2) {
+        for pair in table[..1 << bits].as_chunks_mut::<2>().0 {
             pair[0] = make(zero, 1);
             pair[1] = make(invalid, 1);
         }

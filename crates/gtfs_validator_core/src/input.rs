@@ -438,17 +438,31 @@ impl GtfsInputReader {
         notices: &mut NoticeContainer,
         pool: &crate::StringPool,
     ) -> Result<Option<B::Output>, GtfsInputError> {
-        crate::csv_blocks::read_table::<T, B, _>(
-            file_name,
-            crate::csv_blocks::BLOCK_BYTES,
-            notices,
-            pool,
-            |headers, error| !skip_csv_parse_error(headers, error),
-            |blocks| match self.source {
-                GtfsInputSource::Zip => self.send_zip_member(file_name, blocks),
-                GtfsInputSource::Directory => self.send_directory_file(file_name, blocks),
-            },
-        )
+        // Some archives have a complete payload and CRC but lack the final
+        // DEFLATE bits. On a decoder error let the same capped ZIP reader as
+        // for small members decide. A failed producer publishes no notices.
+        let retry = std::sync::atomic::AtomicBool::new(false);
+        let mut read = |fast: bool| {
+            crate::csv_blocks::read_table::<T, B, _>(
+                file_name,
+                crate::csv_blocks::BLOCK_BYTES,
+                notices,
+                pool,
+                |headers, error| !skip_csv_parse_error(headers, error),
+                |blocks| match self.source {
+                    GtfsInputSource::Zip => {
+                        self.send_zip_member(file_name, blocks, fast.then_some(&retry))
+                    }
+                    GtfsInputSource::Directory => self.send_directory_file(file_name, blocks),
+                },
+            )
+        };
+        let result = read(true);
+        if retry.load(Ordering::Relaxed) {
+            read(false)
+        } else {
+            result
+        }
     }
 
     /// Returns `Ok(false)` when the archive has no such member.
@@ -457,6 +471,7 @@ impl GtfsInputReader {
         &self,
         file_name: &str,
         blocks: crate::csv_blocks::BlockSender,
+        retry: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<bool, GtfsInputError> {
         let mut archive = self.open_archive()?;
         let Some(index) = locate_zip_member(&mut archive, file_name)? else {
@@ -468,10 +483,12 @@ impl GtfsInputReader {
         };
         let zipped = archive.by_index(index).map_err(zip_error)?;
         let declared = zipped.size();
-        if zipped.compression() != zip::CompressionMethod::Deflated {
+        let Some(retry) =
+            retry.filter(|_| zipped.compression() == zip::CompressionMethod::Deflated)
+        else {
             self.send_capped(zipped, &self.path, file_name, declared, blocks)?;
             return Ok(true);
-        }
+        };
         let checksum = zipped.crc32();
         drop(zipped);
         let cap = max_member_bytes();
@@ -499,16 +516,13 @@ impl GtfsInputReader {
             },
         );
         if let Err(err) = sent {
-            // Every other reader words such an error the way the zip crate does.
-            let err = if limit_kind(&err).is_none() {
-                let zipped = archive.by_index(index).map_err(zip_error)?;
-                match std::io::copy(&mut zipped.take(cap), &mut std::io::sink()) {
-                    Err(worded) => worded,
-                    Ok(_) => err,
-                }
-            } else {
-                err
-            };
+            if limit_kind(&err).is_none() {
+                // Refund only successful debits for this discarded attempt.
+                // The fallback charges them again and verifies the whole CRC.
+                self.remaining_bytes
+                    .fetch_add(cap - left, Ordering::Relaxed);
+                retry.store(true, Ordering::Relaxed);
+            }
             return Err(map_capped_read_error(&self.path, file_name, cap, err));
         }
         Ok(true)
@@ -1910,6 +1924,47 @@ mod tests {
         let reader = GtfsBytesReader::from_slice(&bytes);
         assert_eq!(reader.read_file("stops.txt").expect("member"), b"first");
 
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn streaming_retries_an_unfinished_deflate_member_with_a_valid_crc() {
+        let dir = temp_path("gtfs_unfinished_deflate");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("feed.zip");
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("stops.txt", options).unwrap();
+        let content = b"a,b\n1,2\n3,4\n";
+        zip.write_all(content).unwrap();
+        zip.finish().unwrap();
+
+        // Clear BFINAL in the only block. The ordinary ZIP reader accepts
+        // the complete data, but the block decoder expects another header.
+        let mut bytes = fs::read(&path).unwrap();
+        let name = u16::from_le_bytes([bytes[26], bytes[27]]) as usize;
+        let extra = u16::from_le_bytes([bytes[28], bytes[29]]) as usize;
+        let first = 30 + name + extra;
+        assert_eq!(bytes[first] & 1, 1);
+        bytes[first] &= !1;
+        fs::write(&path, bytes).unwrap();
+
+        let reader = GtfsInput::from_path(&path).unwrap().reader();
+        reader
+            .remaining_bytes
+            .store(content.len() as u64, Ordering::Relaxed);
+        let table = reader
+            .read_optional_csv_streaming::<ExampleRow, CsvTable<ExampleRow>>(
+                "stops.txt",
+                &mut NoticeContainer::new(),
+                &crate::StringPool::new(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.rows[1].b, 4);
+        assert_eq!(reader.remaining_bytes.load(Ordering::Relaxed), 0);
         fs::remove_dir_all(&dir).ok();
     }
 

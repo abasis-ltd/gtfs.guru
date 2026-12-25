@@ -7,18 +7,44 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- npm package: callers that do not need the HTML report can leave it out with
+  `includeHtml: false`.
+
 ### Changed
 
+- The CLI shares one ZIP directory across loaders. Large trips and shapes
+  are packed as their CSV blocks arrive. Repeated trips share stop sequences
+  and relative times. Validation no longer needs a row index per trip.
+- Rust library users can access trips through `feed.stop_times.patterns()`.
+  Use `trips()` for stop sequence order or `runs()` for file order. These
+  replace `stop_times_by_trip`, `trip_order` and the index helper methods.
+  Stops, routes and trips use `KeyedTable`. Stop times and shapes use
+  `PackedTable`. Convert a `CsvTable` with `.into()`. Accessing the
+  `rows` field unpacks the table. Use `len()` and `headers()` to avoid it.
 - Trips with the same stops, relative times and speed limit now share a
   travel speed check. Each affected trip still counts in the report.
 - Large CSV files with stray carriage returns or repeated row errors now
   respect the report's sample limit while loading. Totals still include
   every reported problem.
-- Large feeds need 12 to 14% less memory at peak: each `stop_times.txt` row
-  takes 104 bytes instead of 136.
 - Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`
   are now `Option<StringId>`, interned in the feed's string pool like the ids.
   Read them with `feed.pool.resolve(id)`.
+- The first validation in the browser needs about 150 MB less memory and up to
+  40% less processor time. The download is about 5% smaller.
+- The browser validator keeps the uploaded ZIP file in memory once, not twice,
+  and no longer reserves room for up to twice the rows of a table. Larger feeds
+  usually need 40 to 60% less memory.
+- The command line downloads for Linux and macOS, which the GitHub Action uses
+  too, validate feeds faster: they are now optimized with a profile of the tool
+  at work on twelve real feeds. Reports stay the same. The Windows download and
+  `cargo install` are built as before.
+- Service ranges in `calendar.txt` are kept as ranges instead of lists of days.
+  The time and memory a calendar takes depend on its number of rows, not on how
+  long its ranges are. Reports do not change.
+- Large zone polygons in `locations.geojson` are checked for crossing edges with
+  an index, so feeds with detailed zones load faster. Reports do not change.
 
 ### Fixed
 
@@ -41,21 +67,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
   cases: with `--thorough`, the byte positions in messages about rows that
   cannot be parsed when the table is not valid UTF-8; and which rows before an
   unescaped quote or an overlong last line are still reported.
-- Service ranges in `calendar.txt` are kept as ranges instead of lists of days.
-  The time and memory a calendar takes depend on its number of rows, not on how
-  long its ranges are. Reports do not change.
-- Large zone polygons in `locations.geojson` are checked for crossing edges with
-  an index, so feeds with detailed zones load faster. Reports do not change.
 - A validation that reaches the processing timeout of the web server also stops
   while it reads a table or checks a zone.
-
-### Fixed
-
 - `invalid_geometry` is also reported if an inner ring of a zone polygon crosses
   itself, or if a ring does not end where it starts or has too few points, as in
   the canonical validator.
-### Fixed
-
 - `stop_too_far_from_shape` gives the distance to the nearest point of the
   shape, as the canonical validator does. Before, the nearest part of the shape
   was chosen by degrees, so the distance was often too large, by up to 30% in
@@ -64,22 +80,6 @@ and this project follows [Semantic Versioning](https://semver.org/).
   straight piece of a shape, are no longer reported as too far from it.
 - A coordinate written as `NaN` in `stops.txt` or `shapes.txt` no longer stops
   the check of stops against shapes with `runtime_exception_in_validator_error`.
-### Added
-
-- npm package: callers that do not need the HTML report can leave it out with
-  `includeHtml: false`.
-
-### Changed
-
-- The first validation in the browser needs about 150 MB less memory and up to
-  40% less processor time. The download is about 5% smaller.
-- The browser validator keeps the uploaded ZIP file in memory once, not twice,
-  and no longer reserves room for up to twice the rows of a table. Larger feeds
-  usually need 40 to 60% less memory.
-- The command line downloads for Linux and macOS, which the GitHub Action uses
-  too, validate feeds faster: they are now optimized with a profile of the tool
-  at work on twelve real feeds. Reports stay the same. The Windows download and
-  `cargo install` are built as before.
 
 ## [1.3.0] - 2026-12-22
 

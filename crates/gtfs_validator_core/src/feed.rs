@@ -239,9 +239,6 @@ impl GtfsFeed {
         notices: &mut NoticeContainer,
         progress: Option<&dyn ProgressHandler>,
     ) -> Result<Self, GtfsInputError> {
-        use crate::csv_blocks::Runs;
-        use crate::shape_lines::LineBuilder;
-        use crate::trip_patterns::PatternBuilder;
         let file_sizes = reader.get_files_with_sizes()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let mut loaded_bytes = 0u64;
@@ -489,10 +486,17 @@ impl GtfsFeed {
                 // file (stop_times) is the first arm of the top-level rayon::join,
                 // so it runs on the calling thread and never blocks a worker on
                 // the producer channel.
+                // For packed tables streaming also avoids holding all rows
+                // alongside the packed result, even on medium-sized feeds.
+                let threshold = if matches!(filename, STOP_TIMES_FILE | SHAPES_FILE) {
+                    STREAMING_THRESHOLD_BYTES.min(1 << 20)
+                } else {
+                    STREAMING_THRESHOLD_BYTES
+                };
                 let is_large = self
                     .file_sizes
                     .get(filename)
-                    .is_some_and(|&size| size >= STREAMING_THRESHOLD_BYTES);
+                    .is_some_and(|&size| size >= threshold);
                 let result = if is_large {
                     self.reader.read_optional_csv_streaming::<T, B>(
                         filename,

@@ -277,8 +277,8 @@ struct Block<T> {
 
 impl<T: 'static> Block<T> {
     /// Reads a block behind the header row in one pass, if its rows allow it.
-    fn read(plan: &Plan<T>, raw: Vec<u8>, last: bool, ids: &mut IdCache) -> Self {
-        let typed = match plan.read(raw, ids) {
+    fn read(plan: &Plan<T>, raw: Vec<u8>, last: bool, ids: &mut IdCache, rows: Vec<T>) -> Self {
+        let typed = match plan.read(raw, ids, rows) {
             Ok(typed) => typed,
             Err(raw) => return Self::scan(raw, last, false, false),
         };
@@ -726,9 +726,10 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
 pub(crate) trait TableBuilder<T>: Default {
     type Output;
     fn reserve(&mut self, _additional: usize, _bytes_read: u64, _file_bytes: u64) {}
-    fn append(&mut self, rows: Vec<T>, numbers: Vec<u64>);
+    fn append(&mut self, rows: &mut Vec<T>, numbers: &mut Vec<u64>);
     fn finish(self, headers: Vec<String>) -> Self::Output;
     fn from_table(table: CsvTable<T>) -> Self::Output;
+    #[cfg(not(target_arch = "wasm32"))]
     fn len(output: &Self::Output) -> usize;
 }
 
@@ -750,9 +751,9 @@ impl<T> TableBuilder<T> for CsvTable<T> {
             MAX_GROWTH,
         );
     }
-    fn append(&mut self, mut rows: Vec<T>, mut numbers: Vec<u64>) {
-        self.rows.append(&mut rows);
-        self.row_numbers.append(&mut numbers);
+    fn append(&mut self, rows: &mut Vec<T>, numbers: &mut Vec<u64>) {
+        self.rows.append(rows);
+        self.row_numbers.append(numbers);
     }
     fn finish(mut self, headers: Vec<String>) -> Self {
         self.headers = headers;
@@ -761,6 +762,7 @@ impl<T> TableBuilder<T> for CsvTable<T> {
     fn from_table(table: Self) -> Self {
         table
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn len(output: &Self) -> usize {
         output.rows.len()
     }
@@ -786,7 +788,7 @@ pub(crate) trait RunBuilder<T>: Default {
 impl<T: Default + Clone, B: RunBuilder<T>> TableBuilder<T> for Runs<T, B> {
     type Output = crate::PackedTable<B::Packed>;
 
-    fn append(&mut self, rows: Vec<T>, numbers: Vec<u64>) {
+    fn append(&mut self, rows: &mut Vec<T>, numbers: &mut Vec<u64>) {
         debug_assert_eq!(rows.len(), numbers.len());
         let mut start = 0;
         while start < rows.len() {
@@ -825,6 +827,7 @@ impl<T: Default + Clone, B: RunBuilder<T>> TableBuilder<T> for Runs<T, B> {
     fn from_table(table: CsvTable<T>) -> Self::Output {
         crate::PackedTable::pack(table)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn len(output: &Self::Output) -> usize {
         output.len()
     }
@@ -910,6 +913,9 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
     let mut header: Option<Header<T>> = None;
     // Those not in use by a worker stay warm from block to block.
     let id_caches: Mutex<Vec<IdCache>> = Mutex::new(Vec::new());
+    // A worker can hand back several MiB per block. Reuse these allocations
+    // within this table only, with at most one buffer per batch position.
+    let mut spare: Vec<Vec<T>> = (0..batch_blocks).map(|_| Vec::new()).collect();
     let mut last_notice = 0;
     let mut scanner = CsvByteScanner::new();
     let mut unfinished: Option<Block<T>> = None;
@@ -939,18 +945,26 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
         }
 
         let plan = header.as_ref().and_then(|header| header.plan.as_ref());
+        let reuse = plan.is_some();
         let scanned: Vec<Block<T>> = batch
             .into_par_iter()
+            .zip(spare.par_iter_mut())
             .enumerate()
             .with_max_len(1)
-            .map(|(index, block)| {
+            .map(|(index, (block, rows))| {
                 let Some(plan) = plan else {
                     let at_file_start = starts_file && index == 0;
                     return Block::scan(block.bytes, block.last, at_file_start, at_file_start);
                 };
                 let idle = id_caches.lock().unwrap().pop();
                 let mut ids = idle.unwrap_or_else(|| IdCache::new(pool, file_bytes));
-                let block = Block::read(plan, block.bytes, block.last, &mut ids);
+                let block = Block::read(
+                    plan,
+                    block.bytes,
+                    block.last,
+                    &mut ids,
+                    std::mem::take(rows),
+                );
                 id_caches.lock().unwrap().push(ids);
                 block
             })
@@ -1059,13 +1073,17 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
         if !failed {
             table.reserve(rows, bytes_read, file_bytes);
         }
-        for block in parsed {
+        for (mut block, spare) in parsed.into_iter().zip(&mut spare) {
             last_notice = last_notice.max(block.last_notice);
             notices.merge(block.notices);
             if failed {
                 continue;
             }
-            table.append(block.rows, block.row_numbers);
+            table.append(&mut block.rows, &mut block.row_numbers);
+            if reuse && block.rows.capacity() > spare.capacity() {
+                block.rows.clear();
+                *spare = block.rows;
+            }
             errors.merge(block.errors);
         }
     }
@@ -1345,7 +1363,8 @@ mod tests {
         let first = Block::<StopTime>::scan(first.bytes, false, true, true);
         let plan = read_header(&first.text).plan?;
         let mut ids = IdCache::new(&StringPool::new(), rows.file_bytes);
-        let block: Block<StopTime> = Block::read(&plan, rows.bytes, rows.last, &mut ids);
+        let block: Block<StopTime> =
+            Block::read(&plan, rows.bytes, rows.last, &mut ids, Vec::new());
         Some(block.typed?.slow.len())
     }
 
@@ -1461,7 +1480,7 @@ mod tests {
         let parse = |records: u64, in_one_pass: bool| {
             let mut ids = IdCache::new(&pool, 0);
             let block = match in_one_pass {
-                true => Block::read(plan, ROWS.to_vec(), true, &mut ids),
+                true => Block::read(plan, ROWS.to_vec(), true, &mut ids, Vec::new()),
                 false => Block::scan(ROWS.to_vec(), true, false, false),
             };
             assert_eq!(block.typed.is_some(), in_one_pass);
@@ -1620,5 +1639,63 @@ mod tests {
         .expect("existing file");
         assert!(table.rows.is_empty());
         assert!(unread.into_inner().unwrap().len() > data.len() / 2);
+    }
+
+    #[test]
+    fn packing_at_block_boundaries_preserves_runs_and_row_numbers() {
+        use crate::trip_patterns::PatternBuilder;
+        let pool = StringPool::new();
+        let data = b"trip_id,stop_id,stop_sequence\nA,X,2\nA,Y,1\nA,Z,bad\nA,W,3\nB,V,1\nA,Q,4\n";
+        for suffix in [b"".as_slice(), b"\"bad\"quote,2\n"] {
+            let input = [data.as_slice(), suffix].concat();
+            let expected = read_in_memory::<StopTime>(&input, &pool);
+            for size in [1, 5, 11, 33, 1024] {
+                let mut notices = NoticeContainer::new();
+                let table = read_table::<StopTime, Runs<StopTime, PatternBuilder>, _>(
+                    StopTime::FILE,
+                    size,
+                    &mut notices,
+                    &pool,
+                    |_, _| true,
+                    |blocks| {
+                        blocks.pump(input.as_slice(), input.len() as u64).unwrap();
+                        Ok(true)
+                    },
+                )
+                .unwrap()
+                .unwrap();
+                assert!(!table.is_written_out());
+                assert_eq!(expected, describe(&table, &notices), "block size {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn deflated_blocks_keep_the_window_and_verify_the_complete_member() {
+        use std::io::Write;
+        let data = [b"a,b\n".as_slice(), &b"1234,5678\n".repeat(9000), b"1,2"].concat();
+        let mut encoder =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&data).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let crc = crc32fast::hash(&data);
+        for checksum in [crc, crc ^ 1] {
+            let (tx, rx) = sync_channel(1024);
+            let mut charged = 0;
+            let result = BlockSender {
+                tx,
+                block_bytes: 300,
+            }
+            .pump_deflated(compressed.as_slice(), checksum, data.len() as u64, |n| {
+                charged += n;
+                Ok(())
+            });
+            assert_eq!(charged, data.len() as u64);
+            assert_eq!(result.is_ok(), checksum == crc);
+            if result.is_ok() {
+                let decoded: Vec<_> = rx.into_iter().flat_map(|b| b.bytes).collect();
+                assert_eq!(decoded, data);
+            }
+        }
     }
 }

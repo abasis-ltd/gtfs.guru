@@ -680,7 +680,7 @@ typed_row!(CalendarDate {
 /// How to read the rows of a table: one reader per column of its header.
 pub(crate) struct Plan<T> {
     cells: Vec<ReadCell<T>>,
-    read: fn(&Self, Vec<u8>, &mut IdCache) -> Result<TypedRows<T>, Vec<u8>>,
+    read: fn(&Self, Vec<u8>, &mut IdCache, Vec<T>) -> Result<TypedRows<T>, Vec<u8>>,
 }
 
 impl<T: 'static> Plan<T> {
@@ -701,8 +701,13 @@ impl<T: 'static> Plan<T> {
 
     /// Reads a block that starts at a record. Gives the bytes back if the
     /// general code is the better choice for all of it.
-    pub(crate) fn read(&self, bytes: Vec<u8>, ids: &mut IdCache) -> Result<TypedRows<T>, Vec<u8>> {
-        (self.read)(self, bytes, ids)
+    pub(crate) fn read(
+        &self,
+        bytes: Vec<u8>,
+        ids: &mut IdCache,
+        rows: Vec<T>,
+    ) -> Result<TypedRows<T>, Vec<u8>> {
+        (self.read)(self, bytes, ids, rows)
     }
 }
 
@@ -744,6 +749,7 @@ fn read_rows<R: TypedRow>(
     plan: &Plan<R>,
     mut bytes: Vec<u8>,
     ids: &mut IdCache,
+    mut rows: Vec<R>,
 ) -> Result<TypedRows<R>, Vec<u8>> {
     // The padding would make a line ending of it.
     if bytes.last() == Some(&b'\r') {
@@ -755,7 +761,8 @@ fn read_rows<R: TypedRow>(
 
     // A row has a delimiter behind each of its cells, so there are not as many
     // rows as line feeds if most of the lines are blank.
-    let mut rows: Vec<R> = Vec::with_capacity(lines.min(len / plan.cells.len()) + 1);
+    debug_assert!(rows.is_empty());
+    rows.reserve_exact(lines.min(len / plan.cells.len()) + 1);
     let mut slow = Vec::new();
     let mut is_worth_it = true;
     let mut cursor = Cursor {
@@ -876,7 +883,11 @@ mod tests {
         let text = lines.concat();
         let pool = StringPool::new();
         let plan = plan::<T>(file, header).expect("a header without surprises");
-        let Ok(typed) = plan.read(text.clone().into_bytes(), &mut IdCache::new(&pool, 0)) else {
+        let Ok(typed) = plan.read(
+            text.clone().into_bytes(),
+            &mut IdCache::new(&pool, 0),
+            Vec::new(),
+        ) else {
             panic!("{file}: too many slow rows for {header}");
         };
         assert_eq!(typed.bytes, text.as_bytes());
@@ -1566,7 +1577,7 @@ mod tests {
 
                 let names: Vec<&str> = chosen.iter().map(|(name, ..)| name.as_str()).collect();
                 let plan = plan::<T>(table.file, &names.join(",")).expect("the usual names");
-                if let Ok(rows) = plan.read(lines, &mut IdCache::new(&pool, 0)) {
+                if let Ok(rows) = plan.read(lines, &mut IdCache::new(&pool, 0), Vec::new()) {
                     taken += rows.rows.len() - rows.slow.len();
                     slow += rows.slow.len();
                 }
@@ -1631,7 +1642,7 @@ mod tests {
         let plan = plan::<Stop>("stops.txt", "stop_id,stop_code").unwrap();
         let mut ids = IdCache::new(&StringPool::new(), 0);
         let mut read = |text: String| {
-            let result = plan.read(text.clone().into_bytes(), &mut ids);
+            let result = plan.read(text.clone().into_bytes(), &mut ids, Vec::new());
             if let Err(bytes) = &result {
                 assert_eq!(bytes, text.as_bytes());
             }
@@ -1657,7 +1668,7 @@ mod tests {
             let mut bytes = Vec::with_capacity(text.len() + PADDING);
             bytes.extend_from_slice(text.as_bytes());
             let address = bytes.as_ptr();
-            let typed = plan.read(bytes, &mut ids).expect("clean rows");
+            let typed = plan.read(bytes, &mut ids, Vec::new()).expect("clean rows");
             assert_eq!(typed.bytes.as_ptr(), address);
             assert!(typed.rows.capacity() <= most);
         }
