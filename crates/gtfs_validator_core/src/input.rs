@@ -129,6 +129,7 @@ impl GtfsInput {
             // total decompressed volume of one archive is bounded, not just each
             // member individually.
             remaining_bytes: Arc::new(AtomicU64::new(max_total_bytes())),
+            archive: Arc::default(),
         }
     }
 }
@@ -185,9 +186,27 @@ pub struct GtfsInputReader {
     /// share the same counter (it is an `Arc`), so concurrent member reads all
     /// draw from one archive-wide limit.
     remaining_bytes: Arc<AtomicU64>,
+    archive: Arc<std::sync::OnceLock<ZipArchive<crate::shared_file::SharedFile>>>,
 }
 
 impl GtfsInputReader {
+    /// The archive with its directory already parsed; every table clones it.
+    fn open_archive(&self) -> Result<ZipArchive<crate::shared_file::SharedFile>, GtfsInputError> {
+        if let Some(archive) = self.archive.get() {
+            return Ok(archive.clone());
+        }
+        let file =
+            crate::shared_file::SharedFile::open(&self.path).map_err(|err| GtfsInputError::Io {
+                path: self.path.clone(),
+                source: err,
+            })?;
+        let archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
+            path: self.path.clone(),
+            source: err,
+        })?;
+        Ok(self.archive.get_or_init(|| archive).clone())
+    }
+
     pub fn get_files_with_sizes(&self) -> Result<HashMap<String, u64>, GtfsInputError> {
         match self.source {
             GtfsInputSource::Directory => {
@@ -220,15 +239,7 @@ impl GtfsInputReader {
                 Ok(files)
             }
             GtfsInputSource::Zip => {
-                let file = File::open(&self.path).map_err(|err| GtfsInputError::Io {
-                    path: self.path.clone(),
-                    source: err,
-                })?;
-                let mut archive =
-                    ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-                        path: self.path.clone(),
-                        source: err,
-                    })?;
+                let mut archive = self.open_archive()?;
 
                 let mut files = HashMap::new();
                 for index in 0..archive.len() {
@@ -418,13 +429,16 @@ impl GtfsInputReader {
     /// blocks on the producer whenever it runs dry, so this is only worth it
     /// for files large enough to keep the pool busy.
     #[cfg(feature = "parallel")]
-    pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send + 'static>(
+    pub(crate) fn read_optional_csv_streaming<
+        T: DeserializeOwned + Send + 'static,
+        B: crate::csv_blocks::TableBuilder<T>,
+    >(
         &self,
         file_name: &str,
         notices: &mut NoticeContainer,
         pool: &crate::StringPool,
-    ) -> Result<Option<CsvTable<T>>, GtfsInputError> {
-        crate::csv_blocks::read_table(
+    ) -> Result<Option<B::Output>, GtfsInputError> {
+        crate::csv_blocks::read_table::<T, B, _>(
             file_name,
             crate::csv_blocks::BLOCK_BYTES,
             notices,
@@ -444,25 +458,59 @@ impl GtfsInputReader {
         file_name: &str,
         blocks: crate::csv_blocks::BlockSender,
     ) -> Result<bool, GtfsInputError> {
-        let file = File::open(&self.path).map_err(|err| GtfsInputError::Io {
-            path: self.path.clone(),
-            source: err,
-        })?;
-        let mut archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-            path: self.path.clone(),
-            source: err,
-        })?;
+        let mut archive = self.open_archive()?;
         let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Ok(false);
         };
-        let zipped = archive
-            .by_index(index)
-            .map_err(|err| GtfsInputError::ZipFile {
-                file: file_name.to_string(),
-                source: err,
-            })?;
+        let zip_error = |err| GtfsInputError::ZipFile {
+            file: file_name.to_string(),
+            source: err,
+        };
+        let zipped = archive.by_index(index).map_err(zip_error)?;
         let declared = zipped.size();
-        self.send_capped(zipped, &self.path, file_name, declared, blocks)?;
+        if zipped.compression() != zip::CompressionMethod::Deflated {
+            self.send_capped(zipped, &self.path, file_name, declared, blocks)?;
+            return Ok(true);
+        }
+        let checksum = zipped.crc32();
+        drop(zipped);
+        let cap = max_member_bytes();
+        if declared > cap {
+            return Err(member_too_large(&self.path, file_name, declared, cap));
+        }
+        if declared > self.remaining_bytes.load(Ordering::Relaxed) {
+            return Err(archive_budget_exceeded(
+                &self.path,
+                file_name,
+                max_total_bytes(),
+            ));
+        }
+        let mut left = cap;
+        let sent = blocks.pump_deflated(
+            archive.by_index_raw(index).map_err(zip_error)?,
+            checksum,
+            declared,
+            |bytes| {
+                left = left
+                    .checked_sub(bytes)
+                    .ok_or_else(|| limit_io_error(LimitKind::Member, file_name, cap))?;
+                charge_archive_budget(&self.remaining_bytes, bytes)
+                    .map_err(|_| limit_io_error(LimitKind::Total, file_name, max_total_bytes()))
+            },
+        );
+        if let Err(err) = sent {
+            // Every other reader words such an error the way the zip crate does.
+            let err = if limit_kind(&err).is_none() {
+                let zipped = archive.by_index(index).map_err(zip_error)?;
+                match std::io::copy(&mut zipped.take(cap), &mut std::io::sink()) {
+                    Err(worded) => worded,
+                    Ok(_) => err,
+                }
+            } else {
+                err
+            };
+            return Err(map_capped_read_error(&self.path, file_name, cap, err));
+        }
         Ok(true)
     }
 
@@ -538,15 +586,7 @@ impl GtfsInputReader {
     }
 
     fn read_from_zip(&self, file_name: &str) -> Result<Vec<u8>, GtfsInputError> {
-        let file = File::open(&self.path).map_err(|err| GtfsInputError::Io {
-            path: self.path.clone(),
-            source: err,
-        })?;
-        let mut archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-            path: self.path.clone(),
-            source: err,
-        })?;
-
+        let mut archive = self.open_archive()?;
         let Some(index) = locate_zip_member(&mut archive, file_name)? else {
             return Err(GtfsInputError::MissingFile(file_name.to_string()));
         };
@@ -562,14 +602,14 @@ impl GtfsInputReader {
     pub fn list_files(&self) -> Result<Vec<String>, GtfsInputError> {
         match self.source {
             GtfsInputSource::Directory => list_files_in_directory(&self.path),
-            GtfsInputSource::Zip => list_files_in_zip(&self.path),
+            GtfsInputSource::Zip => list_files_in_zip(&self.path, self.open_archive()?),
         }
     }
 
     pub fn has_nested_gtfs_files(&self) -> Result<bool, GtfsInputError> {
         match self.source {
             GtfsInputSource::Directory => has_nested_gtfs_file_in_directory(&self.path),
-            GtfsInputSource::Zip => has_nested_gtfs_file_in_zip(&self.path),
+            GtfsInputSource::Zip => has_nested_gtfs_file_in_zip(&self.path, self.open_archive()?),
         }
     }
 }
@@ -1194,16 +1234,10 @@ fn has_nested_gtfs_file_in_directory(path: &Path) -> Result<bool, GtfsInputError
     Ok(false)
 }
 
-fn list_files_in_zip(path: &Path) -> Result<Vec<String>, GtfsInputError> {
-    let file = File::open(path).map_err(|err| GtfsInputError::Io {
-        path: path.to_path_buf(),
-        source: err,
-    })?;
-    let mut archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-        path: path.to_path_buf(),
-        source: err,
-    })?;
-
+fn list_files_in_zip(
+    path: &Path,
+    mut archive: ZipArchive<crate::shared_file::SharedFile>,
+) -> Result<Vec<String>, GtfsInputError> {
     let mut files = Vec::new();
     for index in 0..archive.len() {
         let file = archive
@@ -1224,16 +1258,10 @@ fn list_files_in_zip(path: &Path) -> Result<Vec<String>, GtfsInputError> {
     Ok(files)
 }
 
-fn has_nested_gtfs_file_in_zip(path: &Path) -> Result<bool, GtfsInputError> {
-    let file = File::open(path).map_err(|err| GtfsInputError::Io {
-        path: path.to_path_buf(),
-        source: err,
-    })?;
-    let mut archive = ZipArchive::new(file).map_err(|err| GtfsInputError::ZipArchive {
-        path: path.to_path_buf(),
-        source: err,
-    })?;
-
+fn has_nested_gtfs_file_in_zip(
+    path: &Path,
+    mut archive: ZipArchive<crate::shared_file::SharedFile>,
+) -> Result<bool, GtfsInputError> {
     for index in 0..archive.len() {
         let file = archive
             .by_index(index)
@@ -1913,7 +1941,11 @@ mod tests {
         let pool = crate::StringPool::new();
 
         let err = reader
-            .read_optional_csv_streaming::<ExampleRow>("stops.txt", &mut notices, &pool)
+            .read_optional_csv_streaming::<ExampleRow, CsvTable<ExampleRow>>(
+                "stops.txt",
+                &mut notices,
+                &pool,
+            )
             .expect_err("a member that cannot be read must be an error");
 
         // The same error the buffered reader gives for a smaller member.
@@ -1956,7 +1988,7 @@ mod tests {
         fs::write(&zip_path, bytes).expect("damage the last row");
 
         let reader = GtfsInput::from_path(&zip_path).expect("input").reader();
-        let result = reader.read_optional_csv_streaming::<ExampleRow>(
+        let result = reader.read_optional_csv_streaming::<ExampleRow, CsvTable<ExampleRow>>(
             "stops.txt",
             &mut NoticeContainer::new(),
             &crate::StringPool::new(),
@@ -1980,13 +2012,21 @@ mod tests {
         let pool = crate::StringPool::new();
         let mut notices = NoticeContainer::new();
         let table = reader
-            .read_optional_csv_streaming::<ExampleRow>("stops.txt", &mut notices, &pool)
+            .read_optional_csv_streaming::<ExampleRow, CsvTable<ExampleRow>>(
+                "stops.txt",
+                &mut notices,
+                &pool,
+            )
             .expect("readable file")
             .expect("existing file");
         assert_eq!(table.rows.len(), 2);
         assert_eq!(table.row_numbers, vec![2, 3]);
         assert!(reader
-            .read_optional_csv_streaming::<ExampleRow>("trips.txt", &mut notices, &pool)
+            .read_optional_csv_streaming::<ExampleRow, CsvTable<ExampleRow>>(
+                "trips.txt",
+                &mut notices,
+                &pool
+            )
             .expect("a missing file is not an error")
             .is_none());
 

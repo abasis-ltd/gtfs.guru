@@ -239,6 +239,9 @@ impl GtfsFeed {
         notices: &mut NoticeContainer,
         progress: Option<&dyn ProgressHandler>,
     ) -> Result<Self, GtfsInputError> {
+        use crate::csv_blocks::Runs;
+        use crate::shape_lines::LineBuilder;
+        use crate::trip_patterns::PatternBuilder;
         let file_sizes = reader.get_files_with_sizes()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let mut loaded_bytes = 0u64;
@@ -437,6 +440,20 @@ impl GtfsFeed {
                 NoticeContainer,
                 TableStatus,
             ) {
+                self.build::<T, CsvTable<T>>(filename)
+            }
+
+            fn build<
+                T: serde::de::DeserializeOwned + Send + 'static,
+                B: crate::csv_blocks::TableBuilder<T>,
+            >(
+                &self,
+                filename: &str,
+            ) -> (
+                Result<Option<B::Output>, GtfsInputError>,
+                NoticeContainer,
+                TableStatus,
+            ) {
                 // Restore context in the worker thread
                 let _g1 = crate::validation_context::set_thorough_mode_enabled(self.thorough);
                 let _g2 = crate::validation_context::set_google_rules_enabled(self.google);
@@ -477,17 +494,15 @@ impl GtfsFeed {
                     .get(filename)
                     .is_some_and(|&size| size >= STREAMING_THRESHOLD_BYTES);
                 let result = if is_large {
-                    self.reader.read_optional_csv_streaming(
+                    self.reader.read_optional_csv_streaming::<T, B>(
                         filename,
                         &mut local_notices,
                         &self.pool,
                     )
                 } else {
-                    self.reader.read_optional_csv_with_notices(
-                        filename,
-                        &mut local_notices,
-                        &self.pool,
-                    )
+                    self.reader
+                        .read_optional_csv_with_notices(filename, &mut local_notices, &self.pool)
+                        .map(|t| t.map(B::from_table))
                 };
 
                 // Output per-file timing if GTFS_PERF_DEBUG is set (native only).
@@ -498,7 +513,7 @@ impl GtfsFeed {
                         .as_ref()
                         .ok()
                         .and_then(|r| r.as_ref())
-                        .map(|t| t.rows.len())
+                        .map(B::len)
                         .unwrap_or(0);
                     eprintln!(
                         "[PERF] {} loaded: {:?} ({} rows)",
@@ -525,6 +540,9 @@ impl GtfsFeed {
             }
         }
 
+        use crate::csv_blocks::Runs;
+        use crate::shape_lines::LineBuilder;
+        use crate::trip_patterns::PatternBuilder;
         let file_sizes = reader.get_files_with_sizes()?;
         let total_bytes = file_sizes.values().sum::<u64>().max(1);
         let loaded_bytes = AtomicU64::new(0);
@@ -561,16 +579,10 @@ impl GtfsFeed {
                 ),
             ),
         ) = rayon::join(
-            || {
-                let (res, notices, status) = loader.load(STOP_TIMES_FILE);
-                (res.map(|t| t.map(StopTimes::pack)), notices, status)
-            },
+            || loader.build::<_, Runs<_, PatternBuilder>>(STOP_TIMES_FILE),
             || {
                 rayon::join(
-                    || {
-                        let (res, notices, status) = loader.load(SHAPES_FILE);
-                        (res.map(|table| table.map(Shapes::pack)), notices, status)
-                    },
+                    || loader.build::<_, Runs<_, LineBuilder>>(SHAPES_FILE),
                     || {
                         rayon::join(
                             || {

@@ -331,7 +331,7 @@ impl PackedRows for TripPatterns {
 
 /// Collects the patterns of a file from its runs.
 #[derive(Default)]
-struct PatternBuilder {
+pub(crate) struct PatternBuilder {
     /// `scattered`, `trips` and `positions` are left for the end.
     found: TripPatterns,
     /// Patterns by the hash of their words. Another one with the same hash
@@ -343,6 +343,20 @@ struct PatternBuilder {
     hasher: RandomState,
     words: Vec<u32>,
     buffer: Vec<StopTime>,
+}
+
+#[cfg(feature = "parallel")]
+impl crate::csv_blocks::RunBuilder<StopTime> for PatternBuilder {
+    type Packed = TripPatterns;
+    fn id(row: &StopTime) -> StringId {
+        row.trip_id
+    }
+    fn push(&mut self, rows: &[StopTime], first: u64) {
+        self.push_run(rows, first);
+    }
+    fn complete(self) -> Self::Packed {
+        self.finish()
+    }
 }
 
 impl PatternBuilder {

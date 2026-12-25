@@ -92,6 +92,64 @@ pub(crate) struct BlockSender {
 }
 
 impl BlockSender {
+    /// Keep a sliding history across line boundaries. Only complete lines
+    /// go to the workers. CRC and byte limits apply to all bytes exactly once.
+    pub(crate) fn pump_deflated<R: Read>(
+        self,
+        deflated: R,
+        checksum: u32,
+        file_bytes: u64,
+        mut charge: impl FnMut(u64) -> io::Result<()>,
+    ) -> io::Result<()> {
+        use crate::inflate::{Inflater, Step, SLACK, WINDOW};
+        let mut inflater = Inflater::new(deflated);
+        let mut hasher = crc32fast::Hasher::new();
+        let mut buffer = vec![0; WINDOW + self.block_bytes + SLACK];
+        let (mut start, mut at) = (0, 0);
+        loop {
+            let limit = at + self.block_bytes;
+            if buffer.len() < limit + SLACK {
+                buffer.resize(limit + SLACK, 0);
+            }
+            let (step, end) = inflater.run(&mut buffer, at, limit)?;
+            charge((end - at) as u64)?;
+            hasher.update(&buffer[at..end]);
+            let cut = if step == Step::Done {
+                if hasher.finalize() != checksum {
+                    return Err(io::Error::other("Invalid checksum"));
+                }
+                let _ = self.tx.send(RawBlock {
+                    bytes: buffer[start..end].to_vec(),
+                    last: true,
+                    file_bytes,
+                });
+                return Ok(());
+            } else if let Some(cut) = memchr::memrchr(b'\n', &buffer[at..end]) {
+                at + cut + 1
+            } else {
+                at = end;
+                continue;
+            };
+            let mut bytes = Vec::with_capacity(cut - start + PADDING);
+            bytes.extend_from_slice(&buffer[start..cut]);
+            if self
+                .tx
+                .send(RawBlock {
+                    bytes,
+                    last: false,
+                    file_bytes,
+                })
+                .is_err()
+            {
+                return Ok(());
+            }
+            let discard = cut.min(end.saturating_sub(WINDOW));
+            buffer.copy_within(discard..end, 0);
+            start = cut - discard;
+            at = end - discard;
+        }
+    }
+
     /// Reads `reader` to its end. `file_bytes` is only a hint. Stops early,
     /// without an error, when the consumer has gone away.
     pub(crate) fn pump<R: Read>(self, mut reader: R, file_bytes: u64) -> io::Result<()> {
@@ -663,19 +721,128 @@ impl<T: DeserializeOwned + 'static> ParseJob<T> {
     }
 }
 
+/// Collect parsed blocks in file order. Each read attempt owns its builder,
+/// so a CSV error or a retry discards all provisional runs with the attempt.
+pub(crate) trait TableBuilder<T>: Default {
+    type Output;
+    fn reserve(&mut self, _additional: usize, _bytes_read: u64, _file_bytes: u64) {}
+    fn append(&mut self, rows: Vec<T>, numbers: Vec<u64>);
+    fn finish(self, headers: Vec<String>) -> Self::Output;
+    fn from_table(table: CsvTable<T>) -> Self::Output;
+    fn len(output: &Self::Output) -> usize;
+}
+
+impl<T> TableBuilder<T> for CsvTable<T> {
+    type Output = Self;
+    fn reserve(&mut self, additional: usize, bytes_read: u64, file_bytes: u64) {
+        reserve_rows(
+            &mut self.rows,
+            additional,
+            bytes_read,
+            file_bytes,
+            MAX_GROWTH,
+        );
+        reserve_rows(
+            &mut self.row_numbers,
+            additional,
+            bytes_read,
+            file_bytes,
+            MAX_GROWTH,
+        );
+    }
+    fn append(&mut self, mut rows: Vec<T>, mut numbers: Vec<u64>) {
+        self.rows.append(&mut rows);
+        self.row_numbers.append(&mut numbers);
+    }
+    fn finish(mut self, headers: Vec<String>) -> Self {
+        self.headers = headers;
+        self
+    }
+    fn from_table(table: Self) -> Self {
+        table
+    }
+    fn len(output: &Self) -> usize {
+        output.rows.len()
+    }
+}
+
+/// A block can end in the middle of a trip or shape. Only the unfinished
+/// run has to survive until the next block. Gaps from rejected rows also
+/// start a new run, even when the id stays the same.
+#[derive(Default)]
+pub(crate) struct Runs<T, B> {
+    builder: B,
+    tail: Vec<T>,
+    first: u64,
+}
+
+pub(crate) trait RunBuilder<T>: Default {
+    type Packed: crate::PackedRows<Row = T>;
+    fn id(row: &T) -> gtfs_guru_model::StringId;
+    fn push(&mut self, rows: &[T], first: u64);
+    fn complete(self) -> Self::Packed;
+}
+
+impl<T: Default + Clone, B: RunBuilder<T>> TableBuilder<T> for Runs<T, B> {
+    type Output = crate::PackedTable<B::Packed>;
+
+    fn append(&mut self, rows: Vec<T>, numbers: Vec<u64>) {
+        debug_assert_eq!(rows.len(), numbers.len());
+        let mut start = 0;
+        while start < rows.len() {
+            let id = B::id(&rows[start]);
+            if let Some(last) = self.tail.last() {
+                if B::id(last) != id || self.first + self.tail.len() as u64 != numbers[start] {
+                    self.builder.push(&self.tail, self.first);
+                    self.tail.clear();
+                }
+            }
+            let mut end = start + 1;
+            while end < rows.len()
+                && B::id(&rows[end]) == id
+                && numbers[end] == numbers[end - 1] + 1
+            {
+                end += 1;
+            }
+            if self.tail.is_empty() && end < rows.len() {
+                self.builder.push(&rows[start..end], numbers[start]);
+            } else {
+                if self.tail.is_empty() {
+                    self.first = numbers[start];
+                }
+                self.tail.extend_from_slice(&rows[start..end]);
+            }
+            start = end;
+        }
+    }
+
+    fn finish(mut self, headers: Vec<String>) -> Self::Output {
+        if !self.tail.is_empty() {
+            self.builder.push(&self.tail, self.first);
+        }
+        crate::PackedTable::from_packed(headers, self.builder.complete())
+    }
+    fn from_table(table: CsvTable<T>) -> Self::Output {
+        crate::PackedTable::pack(table)
+    }
+    fn len(output: &Self::Output) -> usize {
+        output.len()
+    }
+}
+
 /// Loads a table from the blocks `produce` sends. `produce` runs on its own
 /// thread and returns `Ok(false)` for a file that is not there; its errors
 /// discard whatever was read before them. `keep_error` decides, given the
 /// header names, which row errors are reported. A parse failure may require
 /// one more call to `produce` with the same input to recover exact counts.
-pub(crate) fn read_table<T, P>(
+pub(crate) fn read_table<T, B: TableBuilder<T>, P>(
     file_name: &str,
     block_bytes: usize,
     notices: &mut NoticeContainer,
     pool: &StringPool,
     keep_error: impl Fn(&[String], &CsvParseError) -> bool + Sync,
     produce: P,
-) -> Result<Option<CsvTable<T>>, GtfsInputError>
+) -> Result<Option<B::Output>, GtfsInputError>
 where
     T: DeserializeOwned + Send + 'static,
     P: Fn(BlockSender) -> Result<bool, GtfsInputError> + Sync,
@@ -687,7 +854,7 @@ where
         std::thread::scope(|scope| {
             let producer = scope.spawn(move || produce(BlockSender { tx, block_bytes }));
             let mut table_notices = NoticeContainer::new();
-            let result = consume::<T>(
+            let result = consume::<T, B>(
                 file_name,
                 batch_blocks,
                 rx,
@@ -728,7 +895,7 @@ where
 
 /// On failure Java omits notices after its last completed data record.
 /// Return that record number if it invalidates a previous batch.
-fn consume<T: DeserializeOwned + Send + 'static>(
+fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
     file_name: &str,
     batch_blocks: usize,
     rx: Receiver<RawBlock>,
@@ -736,9 +903,9 @@ fn consume<T: DeserializeOwned + Send + 'static>(
     pool: &StringPool,
     keep_error: impl Fn(&[String], &CsvParseError) -> bool + Sync,
     retry_cutoff: Option<u64>,
-) -> Result<CsvTable<T>, u64> {
+) -> Result<B::Output, u64> {
     let ctx = ValidationContextState::capture();
-    let mut table = CsvTable::<T>::default();
+    let mut table = B::default();
     let mut errors = NoticeContainer::new();
     let mut header: Option<Header<T>> = None;
     // Those not in use by a worker stay warm from block to block.
@@ -890,23 +1057,15 @@ fn consume<T: DeserializeOwned + Send + 'static>(
 
         let rows: usize = parsed.iter().map(|block| block.rows.len()).sum();
         if !failed {
-            reserve_rows(&mut table.rows, rows, bytes_read, file_bytes, MAX_GROWTH);
-            reserve_rows(
-                &mut table.row_numbers,
-                rows,
-                bytes_read,
-                file_bytes,
-                MAX_GROWTH,
-            );
+            table.reserve(rows, bytes_read, file_bytes);
         }
-        for mut block in parsed {
+        for block in parsed {
             last_notice = last_notice.max(block.last_notice);
             notices.merge(block.notices);
             if failed {
                 continue;
             }
-            table.rows.append(&mut block.rows);
-            table.row_numbers.append(&mut block.row_numbers);
+            table.append(block.rows, block.row_numbers);
             errors.merge(block.errors);
         }
     }
@@ -923,15 +1082,16 @@ fn consume<T: DeserializeOwned + Send + 'static>(
     }
     if bytes_read == 0 || (bytes_read == 3 && position.byte == 0) {
         notices.push_empty_table(file_name);
-        return Ok(table);
+        return Ok(table.finish(Vec::new()));
     }
     let header = header.unwrap_or_else(|| Header::new(file_name, &csv::ByteRecord::new(), notices));
-    table.headers = header.names;
-    if !scan.parse_failed() {
+    if scan.parse_failed() {
+        table = B::default();
+    } else {
         notices.merge(errors);
     }
-    scan.apply(file_name, &mut table, notices);
-    Ok(table)
+    scan.report(file_name, notices);
+    Ok(table.finish(header.names))
 }
 
 #[cfg(test)]
@@ -983,7 +1143,7 @@ mod tests {
 
     fn read_in_blocks<T: TestRow>(data: &[u8], block_bytes: usize, pool: &StringPool) -> String {
         let mut notices = NoticeContainer::new();
-        let table = read_table::<T, _>(
+        let table = read_table::<T, CsvTable<T>, _>(
             T::FILE,
             block_bytes,
             &mut notices,
@@ -1372,7 +1532,7 @@ mod tests {
             let calls = AtomicUsize::new(0);
             let mut notices = NoticeContainer::new();
             let pool = StringPool::new();
-            let result = read_table::<Row, _>(
+            let result = read_table::<Row, CsvTable<Row>, _>(
                 Row::FILE,
                 8,
                 &mut notices,
@@ -1414,7 +1574,7 @@ mod tests {
             }
         }
         let mut notices = NoticeContainer::new();
-        let result = read_table::<Row, _>(
+        let result = read_table::<Row, CsvTable<Row>, _>(
             Row::FILE,
             4,
             &mut notices,
@@ -1443,7 +1603,7 @@ mod tests {
         let _guard = crate::set_cancellation_token(Some(token));
         let data = [b"trip_id\n".as_slice(), &b"T1\n".repeat(10_000)].concat();
         let unread = Mutex::new(data.as_slice());
-        let table = read_table::<Row, _>(
+        let table = read_table::<Row, CsvTable<Row>, _>(
             "trips.txt",
             4,
             &mut NoticeContainer::new(),

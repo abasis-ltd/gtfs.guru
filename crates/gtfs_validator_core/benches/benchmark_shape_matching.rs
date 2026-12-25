@@ -10,7 +10,6 @@ use gtfs_guru_core::rules::shape_to_stop_matching::ShapeToStopMatchingValidator;
 use gtfs_guru_core::shape_lines::Shapes;
 use gtfs_guru_core::{CsvTable, GtfsFeed, NoticeContainer, Validator};
 use gtfs_guru_model::{Route, RouteType, Shape, Stop, StopTime, Trip};
-use std::collections::HashMap;
 
 fn generate_complex_feed(
     num_shapes: usize,

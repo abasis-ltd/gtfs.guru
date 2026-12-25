@@ -49,24 +49,9 @@ impl Validator for ShapeToStopMatchingValidator {
             stops_by_id.insert(stop_id, stop);
         }
 
-        let mut routes_by_id: FxHashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Route> =
-            FxHashMap::default();
-        for route in &feed.routes.rows {
-            let route_id = route.route_id;
-            if route_id.0 == 0 {
-                continue;
-            }
-            routes_by_id.insert(route_id, route);
-        }
-
-        let mut trip_rows: FxHashMap<gtfs_guru_model::StringId, u64> = FxHashMap::default();
         let mut trips_by_shape: FxHashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Trip>> =
             FxHashMap::default();
-        for (index, trip) in feed.trips.rows.iter().enumerate() {
-            let trip_id = trip.trip_id;
-            if trip_id.0 != 0 {
-                trip_rows.insert(trip_id, feed.trips.row_number(index));
-            }
+        for trip in &feed.trips.rows {
             let Some(shape_id) = trip.shape_id.filter(|id| id.0 != 0) else {
                 continue;
             };
@@ -110,8 +95,8 @@ impl Validator for ShapeToStopMatchingValidator {
                 if route_id.0 == 0 {
                     continue;
                 }
-                let route = match routes_by_id.get(&route_id) {
-                    Some(route) => *route,
+                let route = match feed.routes.last_position(route_id) {
+                    Some(at) => &feed.routes.rows[at],
                     None => continue,
                 };
 
@@ -119,7 +104,10 @@ impl Validator for ShapeToStopMatchingValidator {
                 let stop_points =
                     StopPoints::from_stop_times(stop_times, &stops_by_id, station_size);
                 let geo_result = matcher.match_using_geo_distance(&stop_points, &shape_points);
-                let trip_row_number = trip_rows.get(&trip_id).copied().unwrap_or(2);
+                let trip_row_number = feed
+                    .trips
+                    .last_position(trip_id)
+                    .map_or(2, |at| feed.trips.row_number(at));
                 let shape_id = trip.shape_id.unwrap_or(StringId(0));
                 report_problems(
                     trip,

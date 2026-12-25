@@ -228,9 +228,23 @@ impl PackedRows for ShapeLines {
 
 /// Collects the lines of a file from its runs.
 #[derive(Default)]
-struct LineBuilder {
+pub(crate) struct LineBuilder {
     /// `lines` and `positions` are left for the end.
     found: ShapeLines,
+}
+
+#[cfg(feature = "parallel")]
+impl crate::csv_blocks::RunBuilder<Shape> for LineBuilder {
+    type Packed = ShapeLines;
+    fn id(row: &Shape) -> StringId {
+        row.shape_id
+    }
+    fn push(&mut self, rows: &[Shape], first: u64) {
+        self.push_run(rows, first);
+    }
+    fn complete(self) -> Self::Packed {
+        self.finish()
+    }
 }
 
 impl LineBuilder {

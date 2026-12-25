@@ -40,6 +40,8 @@ pub mod fix;
 mod fix_suggest;
 pub mod geojson;
 mod id_set;
+#[cfg(feature = "parallel")]
+mod inflate;
 pub mod input;
 mod java_order;
 mod keyed_table;
@@ -54,6 +56,7 @@ pub mod rules;
 #[doc(hidden)]
 pub mod service_days;
 pub mod shape_lines;
+mod shared_file;
 pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;

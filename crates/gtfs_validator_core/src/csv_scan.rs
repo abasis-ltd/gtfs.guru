@@ -557,6 +557,14 @@ impl ScanReport {
         table: &mut CsvTable<T>,
         notices: &mut NoticeContainer,
     ) {
+        if self.parse_failed() {
+            table.rows.clear();
+            table.row_numbers.clear();
+        }
+        self.report(file_name, notices);
+    }
+
+    pub(crate) fn report(&self, file_name: &str, notices: &mut NoticeContainer) {
         if let Some(quote) = &self.unescaped_quote {
             notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
         }
@@ -571,10 +579,7 @@ impl ScanReport {
                 "",
             ));
         }
-        if self.parse_failed() {
-            table.rows.clear();
-            table.row_numbers.clear();
-        }
+
         if let Some((row, kind)) = self.invalid_line_ending {
             notices.push(invalid_line_ending_notice(file_name, row, kind));
         }

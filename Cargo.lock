@@ -1732,6 +1732,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "compact_str",
+ "crc32fast",
  "criterion",
  "csv",
  "csv-core",

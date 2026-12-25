@@ -1538,7 +1538,7 @@ mod tests {
                 let expected = describe(&general, &notices);
                 for block_bytes in [1 + dice.below(40), 100 + dice.below(1000), 1 << 16] {
                     let mut notices = NoticeContainer::new();
-                    let in_blocks: CsvTable<T> = read_table(
+                    let in_blocks: CsvTable<T> = read_table::<T, CsvTable<T>, _>(
                         table.file,
                         block_bytes,
                         &mut notices,
