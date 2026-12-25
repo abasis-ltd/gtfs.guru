@@ -25,7 +25,7 @@ impl Validator for MissingShapesFileValidator {
         let missing_shapes = feed
             .shapes
             .as_ref()
-            .map(|shapes| shapes.rows.is_empty())
+            .map(|shapes| shapes.is_empty())
             .unwrap_or(true);
         if !missing_shapes {
             return;

@@ -229,9 +229,18 @@ impl Validator for RequiredFieldsNonEmptyValidator {
         }
 
         if let Some(shapes) = &feed.shapes {
-            for (index, row) in shapes.rows.iter().enumerate() {
-                let row_number = shapes.row_number(index);
-                check_non_empty(notices, SHAPES_FILE, "shape_id", &row.shape_id, row_number);
+            let runs = shapes.packed().runs();
+            for run in runs.filter(|run| run.shape_id().0 == 0) {
+                for at in 0..run.len() {
+                    let row_number = run.row_number(at);
+                    check_non_empty(
+                        notices,
+                        SHAPES_FILE,
+                        "shape_id",
+                        &run.shape_id(),
+                        row_number,
+                    );
+                }
             }
         }
 
@@ -578,6 +587,33 @@ mod tests {
         let notice = notices.iter().next().unwrap();
         assert_eq!(notice.code, CODE_EMPTY_REQUIRED_FIELD);
         assert_eq!(notice.field, Some("agency_name".into()));
+    }
+
+    #[test]
+    fn reports_every_shape_point_without_a_shape_id() {
+        let _guard = crate::validation_context::set_thorough_mode_enabled(true);
+        let mut feed = GtfsFeed::default();
+        let point = |shape_id| gtfs_guru_model::Shape {
+            shape_id: feed.pool.intern(shape_id),
+            ..Default::default()
+        };
+        feed.shapes = Some(
+            CsvTable {
+                headers: vec!["shape_id".into()],
+                rows: ["", "", "S1", "", ""].map(point).into(),
+                row_numbers: vec![2, 3, 4, 5, 7],
+            }
+            .into(),
+        );
+
+        let mut notices = NoticeContainer::new();
+        RequiredFieldsNonEmptyValidator.validate(&feed, &mut notices);
+
+        let rows: Vec<_> = notices.iter().filter_map(|notice| notice.row).collect();
+        assert_eq!(rows, [2, 3, 5, 7]);
+        assert!(notices
+            .iter()
+            .all(|notice| notice.field.as_deref() == Some("shape_id")));
     }
 
     #[test]

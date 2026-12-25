@@ -52,18 +52,19 @@ impl Validator for ShapeLatLonValidator {
             return;
         }
         if let Some(shapes) = &feed.shapes {
-            for (index, shape) in shapes.rows.iter().enumerate() {
-                let row_number = shapes.row_number(index);
-                check_point(
-                    notices,
-                    "shapes.txt",
-                    "shape_pt_lat",
-                    "shape_pt_lon",
-                    shape.shape_pt_lat,
-                    shape.shape_pt_lon,
-                    row_number,
-                    None,
-                );
+            for run in shapes.packed().runs() {
+                for (at, (lat, lon)) in run.points().enumerate() {
+                    check_point(
+                        notices,
+                        "shapes.txt",
+                        "shape_pt_lat",
+                        "shape_pt_lon",
+                        lat,
+                        lon,
+                        run.row_number(at),
+                        None,
+                    );
+                }
             }
         }
     }
@@ -225,6 +226,42 @@ mod tests {
                 "point_near_pole"
             ]
         );
+    }
+
+    #[test]
+    fn shape_points_are_checked_in_the_order_of_the_file() {
+        let mut feed = GtfsFeed::default();
+        let point = |(shape_id, shape_pt_sequence, shape_pt_lon)| gtfs_guru_model::Shape {
+            shape_id: feed.pool.intern(shape_id),
+            shape_pt_sequence,
+            shape_pt_lat: 10.0,
+            shape_pt_lon,
+            ..Default::default()
+        };
+        feed.shapes = Some(
+            CsvTable {
+                headers: vec![],
+                rows: vec![
+                    point(("A", 2, 181.0)),
+                    point(("A", 1, 182.0)),
+                    point(("", 1, 183.0)),
+                    point(("A", 3, 10.0)),
+                    point(("B", 1, 184.0)),
+                ],
+                row_numbers: vec![2, 3, 4, 5, 7],
+            }
+            .into(),
+        );
+
+        let mut notices = NoticeContainer::new();
+        ShapeLatLonValidator.validate(&feed, &mut notices);
+
+        let field = |name: &str| -> Vec<_> {
+            let notices = notices.iter();
+            notices.map(|notice| notice.context[name].clone()).collect()
+        };
+        assert_eq!(field("csvRowNumber"), [2, 3, 4, 7]);
+        assert_eq!(field("fieldValue"), [181.0, 182.0, 183.0, 184.0]);
     }
 
     #[test]
