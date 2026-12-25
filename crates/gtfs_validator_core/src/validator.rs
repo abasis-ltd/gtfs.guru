@@ -531,24 +531,10 @@ mod tests {
     /// Rules that still go over the rows of the written out table.
     const WRITING_OUT: &[&str] = &[
         "block_trips_with_overlapping_stop_times",
-        "continuous_pickup_drop_off",
         "duplicate_trip",
-        "location_id_foreign_key",
-        "overlapping_pickup_drop_off_zone",
-        "pickup_booking_rule_id",
-        "pickup_drop_off_window",
         "referential_integrity",
-        "required_fields_non_empty",
-        "required_tables_not_empty",
         "shape_to_stop_matching",
         "stop_headsign_format",
-        "stop_time_arrival_departure_time",
-        "stop_time_increasing_distance",
-        "stop_times_geography_id_presence",
-        "stop_times_record",
-        "stop_times_shape_dist_traveled_presence",
-        "timepoint_time",
-        "too_many_consecutive_stop_times_with_same_time",
         "trip_shape_distance",
     ];
 

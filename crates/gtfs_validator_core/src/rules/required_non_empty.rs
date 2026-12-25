@@ -1,7 +1,5 @@
 use crate::feed::{AGENCY_FILE, ROUTES_FILE, STOP_TIMES_FILE, TRIPS_FILE};
-use crate::{
-    CsvTable, GtfsFeed, NoticeContainer, NoticeSeverity, TableStatus, ValidationNotice, Validator,
-};
+use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, TableStatus, ValidationNotice, Validator};
 
 const CODE_EMPTY_REQUIRED_FILE: &str = "empty_required_file";
 
@@ -22,34 +20,37 @@ impl Validator for RequiredTablesNotEmptyValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        check(feed, AGENCY_FILE, &feed.agency, notices);
-        check(feed, ROUTES_FILE, &feed.routes, notices);
-        check(feed, TRIPS_FILE, &feed.trips, notices);
-        check(feed, STOP_TIMES_FILE, &feed.stop_times, notices);
+        let (agency, routes, trips) = (&feed.agency, &feed.routes, &feed.trips);
+        let stop_times = &feed.stop_times;
+        for (file, headers, row_count) in [
+            (AGENCY_FILE, &agency.headers[..], agency.rows.len()),
+            (ROUTES_FILE, &routes.headers[..], routes.rows.len()),
+            (TRIPS_FILE, &trips.headers[..], trips.rows.len()),
+            (STOP_TIMES_FILE, stop_times.headers(), stop_times.len()),
+        ] {
+            if headers.is_empty() || row_count > 0 {
+                continue;
+            }
+            if feed.table_status(file) != TableStatus::Ok {
+                continue;
+            }
+            let mut notice = ValidationNotice::new(
+                CODE_EMPTY_REQUIRED_FILE,
+                NoticeSeverity::Error,
+                "required file has no data rows",
+            );
+            notice.file = Some(file.to_string());
+            notice.insert_context_field("filename", file);
+            notice.field_order = vec!["filename".into()];
+            notices.push(notice);
+        }
     }
-}
-
-fn check<T>(feed: &GtfsFeed, file: &str, table: &CsvTable<T>, notices: &mut NoticeContainer) {
-    if table.headers.is_empty() || !table.rows.is_empty() {
-        return;
-    }
-    if feed.table_status(file) != TableStatus::Ok {
-        return;
-    }
-    let mut notice = ValidationNotice::new(
-        CODE_EMPTY_REQUIRED_FILE,
-        NoticeSeverity::Error,
-        "required file has no data rows",
-    );
-    notice.file = Some(file.to_string());
-    notice.insert_context_field("filename", file);
-    notice.field_order = vec!["filename".into()];
-    notices.push(notice);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CsvTable;
     use gtfs_guru_model::{Agency, Route, StopTime, Trip};
 
     fn files(notices: &NoticeContainer) -> Vec<String> {
@@ -65,7 +66,11 @@ mod tests {
         let mut feed = GtfsFeed::default();
         feed.agency.headers = vec!["agency_id".into()];
         feed.stops.headers = vec!["stop_id".into()];
-        feed.stop_times.headers = vec!["trip_id".into()];
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into()],
+            ..Default::default()
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RequiredTablesNotEmptyValidator.validate(&feed, &mut notices);
@@ -95,8 +100,12 @@ mod tests {
         feed.routes.rows = vec![Route::default()];
         feed.trips.headers = vec!["trip_id".into()];
         feed.trips.rows = vec![Trip::default()];
-        feed.stop_times.headers = vec!["trip_id".into()];
-        feed.stop_times.rows = vec![StopTime::default()];
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into()],
+            rows: vec![StopTime::default()],
+            row_numbers: vec![2],
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RequiredTablesNotEmptyValidator.validate(&feed, &mut notices);

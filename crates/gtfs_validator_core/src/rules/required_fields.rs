@@ -79,15 +79,19 @@ impl Validator for RequiredFieldsNonEmptyValidator {
             check_non_empty(notices, TRIPS_FILE, "trip_id", &trip.trip_id, row_number);
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            check_non_empty(
-                notices,
-                STOP_TIMES_FILE,
-                "trip_id",
-                &stop_time.trip_id,
-                row_number,
-            );
+        let patterns = feed.stop_times.patterns();
+        let mut buffer = Vec::new();
+        for run in patterns.runs().iter().filter(|run| run.trip_id.0 == 0) {
+            let trip = patterns.read(run, &mut buffer);
+            for index in 0..trip.rows.len() {
+                check_non_empty(
+                    notices,
+                    STOP_TIMES_FILE,
+                    "trip_id",
+                    &trip.trip_id,
+                    trip.row_number(index),
+                );
+            }
         }
 
         if let Some(calendar) = &feed.calendar {
@@ -603,5 +607,32 @@ mod tests {
         RequiredFieldsNonEmptyValidator.validate(&feed, &mut notices);
 
         assert!(notices.is_empty());
+    }
+
+    #[test]
+    fn reports_every_stop_time_without_a_trip_id() {
+        let _guard = crate::validation_context::set_thorough_mode_enabled(true);
+        let mut feed = GtfsFeed::default();
+        let trip_ids = ["", "", "T1", "", ""];
+        let row = |trip_id: &str| gtfs_guru_model::StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into()],
+            rows: trip_ids.map(row).into(),
+            row_numbers: vec![2, 3, 4, 5, 7],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        RequiredFieldsNonEmptyValidator.validate(&feed, &mut notices);
+
+        let rows: Vec<_> = notices.iter().filter_map(|notice| notice.row).collect();
+        assert_eq!(rows, [2, 3, 5, 7]);
+        assert!(notices.iter().all(|notice| {
+            notice.file.as_deref() == Some(STOP_TIMES_FILE)
+                && notice.field.as_deref() == Some("trip_id")
+        }));
     }
 }
