@@ -76,6 +76,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - The browser validator keeps the uploaded ZIP file in memory once, not twice,
   and no longer reserves room for up to twice the rows of a table. Larger feeds
   usually need 40 to 60% less memory.
+- The command line downloads for Linux and macOS, which the GitHub Action uses
+  too, validate feeds faster: they are now optimized with a profile of the tool
+  at work on twelve real feeds. Reports stay the same. The Windows download and
+  `cargo install` are built as before.
 
 ## [1.3.0] - 2026-12-22
 

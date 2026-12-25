@@ -49,7 +49,9 @@ interesting values appear. The corpus deliberately covers pathway modes 1, 2, 4,
 0.23, 0.35, 1.3, 3.4, 3.4, 9.6, 17, 108, 115 and 229 MiB. The small end keeps
 the per-commit gate fast; the large end is where memory behaviour and
 super-linear algorithms show up. The largest feed holds 2.6 M `stop_times` rows
-and drives peak RSS to roughly 0.9 GB.
+and drives peak RSS to roughly 0.9 GB. The published binaries are optimized for
+what these runs do, so the corpus has to keep feeds of that size (see
+[Profile-Guided Builds](agents/benchmarks.md#profile-guided-builds)).
 
 Two further properties come along for free and are worth keeping: five
 countries (US, CA, DE, FR, PT) so region-dependent rules fire, and a spread of

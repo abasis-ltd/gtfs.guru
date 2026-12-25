@@ -8,6 +8,7 @@ Utility scripts for building, testing, and deploying the GTFS Validator.
 |--------|-------------|
 | `bootstrap.sh` | Creates the full project structure from scratch. Useful for onboarding new developers. |
 | `build-installers.sh` | Builds platform-specific installers (DMG, MSI, DEB) using Tauri. |
+| `build-pgo.sh` | Builds the CLI for one target with profile-guided optimization, as the release does for Linux and macOS. See [docs/agents/benchmarks.md](../docs/agents/benchmarks.md#profile-guided-builds). |
 | `build-wasm.sh` | Builds ignored crate-local WASM packages and refreshes the canonical browser assets embedded from `website/`. |
 | `deploy-to-hetzner.sh` | Deploys the validator to a Hetzner server via SSH + Docker Compose. |
 | `generate_all_icons.sh` | Regenerates the desktop app icon set (macOS, Windows, Linux, iOS, Android) from `website/favicon.svg` and `crates/gtfs_validator_gui/icon-src/`. |
