@@ -6,9 +6,16 @@
 //! [`any_pair_crosses`], which asks about every pair, in those cases as well; the
 //! rest of this module picks the pairs that are worth asking about:
 //!
-//! - [`Ring::nearby_edges_cross`] takes edges whose bounding boxes meet.
+//! - [`Ring::nearby_edges_cross`] takes edges whose bounding boxes meet, and
+//!   [`Ring::sweep`] takes over if the boxes overlap too much.
 //! - [`Ring::aligned_edges_cross`] takes edges on nearly the same line. Only there
 //!   can rounding make edges cross that are apart from each other.
+
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+use std::ops::Bound;
+
+use rustc_hash::FxHashMap;
 
 use crate::geojson::BoundingBox;
 use crate::validation_context::until_cancelled;
@@ -38,12 +45,16 @@ const BOX_MARGIN: f64 = 1e-7;
 /// factor of ten for the bound given at [`BOX_MARGIN`].
 const ALIGNED: f64 = 1e-7;
 
+/// The distance that a point has to keep from the edges above and below it, as a
+/// share of the height of the ring, for the sweep to be sure of their order.
+const SWEEP_MARGIN: f64 = 1e-12;
+
 /// Whether any two edges of a ring cross. The edges join the points in their
 /// order; a ring that is not closed has no edge from its last point to the first.
 pub(crate) fn crosses_itself(points: &[Point]) -> bool {
     if points.len() >= SMALL_RING {
         if let Some(ring) = Ring::new(points) {
-            if let Some(crosses) = ring.nearby_edges_cross() {
+            if let Some(crosses) = ring.nearby_edges_cross().or_else(|| ring.sweep()) {
                 return crosses || ring.aligned_edges_cross();
             }
         }
@@ -181,6 +192,111 @@ impl<'a> Ring<'a> {
         None
     }
 
+    /// Like [`Self::nearby_edges_cross`], for rings whose boxes overlap too much.
+    /// A line sweeps over the ring from left to right and keeps the edges it meets
+    /// in their order from bottom to top. Edges are next to each other before they
+    /// cross, so only neighbours have to be checked (Shamos and Hoey, 1976).
+    ///
+    /// `None` if a point comes so close to an edge or to another point that
+    /// rounding could decide.
+    fn sweep(&self) -> Option<bool> {
+        if self.has_close_points() {
+            return None;
+        }
+        let edge = |start: usize| {
+            let (a, b) = (self.points[start], self.points[start + 1]);
+            SweptEdge {
+                start,
+                left: if a < b { a } else { b },
+                right: if a < b { b } else { a },
+                margin: SWEEP_MARGIN * self.height,
+            }
+        };
+        let mut ends = Vec::with_capacity(2 * self.points.len());
+        for edge in (0..self.points.len() - 1).map(edge) {
+            if edge.left != edge.right {
+                ends.extend([
+                    (edge.left, true, edge.start),
+                    (edge.right, false, edge.start),
+                ]);
+            }
+        }
+        // Edges that end in a point leave before others start there.
+        ends.sort_unstable_by(|a, b| {
+            let by_point = a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal);
+            by_point.then(a.1.cmp(&b.1))
+        });
+
+        let mut swept = BTreeSet::new();
+        for (point, starts, start) in until_cancelled(ends) {
+            let edge = edge(start);
+            let in_order = if starts {
+                swept.insert(edge)
+            } else {
+                swept.take(&edge).is_some_and(|taken| taken.start == start)
+            };
+            if !in_order {
+                return None;
+            }
+            let below = swept.range(..edge).next_back();
+            let above = swept
+                .range((Bound::Excluded(edge), Bound::Unbounded))
+                .next();
+            let crosses = |a: Option<&SweptEdge>, b: Option<&SweptEdge>| {
+                a.zip(b)
+                    .is_some_and(|(a, b)| pair_crosses(self.points, a.start, b.start))
+            };
+            if starts {
+                if crosses(below, Some(&edge)) || crosses(Some(&edge), above) {
+                    return Some(true);
+                }
+            } else {
+                if crosses(below, above) {
+                    return Some(true);
+                }
+                // The end of an edge is still between the neighbours it had.
+                let passes = |other: Option<&SweptEdge>, side: Ordering| {
+                    other
+                        .is_none_or(|other| other.right == point || other.side(point) == Some(side))
+                };
+                if !passes(below, Ordering::Greater) || !passes(above, Ordering::Less) {
+                    return None;
+                }
+            }
+        }
+        Some(false)
+    }
+
+    /// Whether two different points lie so close together that their boxes meet.
+    fn has_close_points(&self) -> bool {
+        let (width, height) = (
+            2.0 * BOX_MARGIN * self.width,
+            2.0 * BOX_MARGIN * self.height,
+        );
+        let is_close = |a: Point, b: Point| {
+            a != b && (a.0 - b.0).abs() <= width && (a.1 - b.1).abs() <= height
+        };
+        // Two points in one cell of this grid are close. Until that happens, a cell
+        // holds one point, and what is close to it lies in the cells around.
+        let mut grid: FxHashMap<(i64, i64), Point> = FxHashMap::default();
+        for &point in until_cancelled(self.points) {
+            let column = ((point.0 - self.points[0].0) / width).floor() as i64;
+            let row = ((point.1 - self.points[0].1) / height).floor() as i64;
+            for x in column - 1..=column + 1 {
+                for y in row - 1..=row + 1 {
+                    if grid
+                        .get(&(x, y))
+                        .is_some_and(|&other| is_close(point, other))
+                    {
+                        return true;
+                    }
+                }
+            }
+            grid.insert((column, row), point);
+        }
+        false
+    }
+
     /// Whether two edges on nearly the same line cross, wherever they lie on it.
     fn aligned_edges_cross(&self) -> bool {
         struct Edge {
@@ -226,6 +342,61 @@ impl<'a> Ring<'a> {
         false
     }
 }
+
+/// An edge that the sweep line meets.
+#[derive(Clone, Copy)]
+struct SweptEdge {
+    start: usize,
+    left: Point,
+    right: Point,
+    margin: f64,
+}
+
+impl SweptEdge {
+    /// `Greater` for a point above the edge and `Less` for one below it, `None` if
+    /// it is closer than the margin.
+    fn side(&self, point: Point) -> Option<Ordering> {
+        let side = side_of(self.left, self.right, point);
+        if side.abs() <= self.margin * (self.right.0 - self.left.0) {
+            return None;
+        }
+        0.0.partial_cmp(&side)
+    }
+}
+
+/// From bottom to top, where the line meets the second of the two edges. Edges
+/// that are too close to each other to tell are equal, and a set of edges does
+/// not take in the second one.
+impl Ord for SweptEdge {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let order = if self.start == other.start {
+            Some(Ordering::Equal)
+        } else if self.left < other.left {
+            self.side(other.left).map(Ordering::reverse)
+        } else if other.left < self.left {
+            other.side(self.left)
+        } else if self.right < other.right {
+            other.side(self.right)
+        } else {
+            self.side(other.right).map(Ordering::reverse)
+        };
+        order.unwrap_or(Ordering::Equal)
+    }
+}
+
+impl PartialOrd for SweptEdge {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for SweptEdge {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for SweptEdge {}
 
 #[cfg(test)]
 mod tests {
@@ -336,7 +507,7 @@ mod tests {
     #[test]
     fn random_rings_get_the_answer_of_all_pairs() {
         let mut random = Random::new(1);
-        let (mut nearby, mut aligned) = (0, 0);
+        let (mut nearby, mut aligned) = ([0; 2], [0; 2]);
         for _ in 0..4000 {
             let points = random_ring(&mut random);
             let expected = some_pair_crosses(&points);
@@ -344,19 +515,23 @@ mod tests {
             assert_eq!(crosses_itself(&points), expected, "{points:?}");
             // Short rings do not go this way, but it holds for them as well.
             let ring = Ring::new(&points).expect("ordinary numbers");
-            match ring.nearby_edges_cross() {
-                Some(true) => {
-                    assert!(expected, "{points:?}");
-                    nearby += 1;
+            let stages = [ring.nearby_edges_cross(), ring.sweep()];
+            for (stage, crosses) in stages.into_iter().enumerate() {
+                match crosses {
+                    Some(true) => {
+                        assert!(expected, "{points:?}");
+                        nearby[stage] += 1;
+                    }
+                    Some(false) => {
+                        assert_eq!(ring.aligned_edges_cross(), expected, "{points:?}");
+                        aligned[stage] += usize::from(expected);
+                    }
+                    None => {}
                 }
-                Some(false) => {
-                    assert_eq!(ring.aligned_edges_cross(), expected, "{points:?}");
-                    aligned += usize::from(expected);
-                }
-                None => {}
             }
         }
-        assert!(nearby > 500 && aligned > 20, "{nearby}, {aligned}");
+        assert!(nearby.iter().all(|&count| count > 500), "{nearby:?}");
+        assert!(aligned.iter().all(|&count| count > 10), "{aligned:?}");
     }
 
     #[test]
@@ -399,15 +574,25 @@ mod tests {
             .map(|(x, y)| (x as f64 / 1000.0, y as f64 / 1000.0))
             .collect();
         points.push(points[0]);
-        let ring = Ring::new(&points).expect("ordinary numbers");
-        assert_eq!(ring.nearby_edges_cross(), None);
-        assert!(!some_pair_crosses(&points));
-        assert!(!crosses_itself(&points));
+        // The outer corner of one tooth, moved up and over the next one.
+        let mut crossing = points.clone();
+        crossing[402] = (crossing[402].0 + 0.02, 1.0);
+        // The facing sides of two teeth, touching in the middle.
+        let mut touching = points.clone();
+        let (from, to) = (points[404], points[405]);
+        touching.insert(403, ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0));
 
-        // One tooth leans over its neighbour.
-        points[401].0 += 0.02;
-        assert!(some_pair_crosses(&points));
-        assert!(crosses_itself(&points));
+        for (points, swept, expected) in [
+            (points, Some(false), false),
+            (crossing, Some(true), true),
+            (touching, None, false),
+        ] {
+            let ring = Ring::new(&points).expect("ordinary numbers");
+            assert_eq!(ring.nearby_edges_cross(), None);
+            assert_eq!(ring.sweep(), swept);
+            assert_eq!(some_pair_crosses(&points), expected);
+            assert_eq!(crosses_itself(&points), expected);
+        }
     }
 
     #[test]
