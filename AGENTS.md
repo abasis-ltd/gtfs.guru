@@ -56,7 +56,8 @@ See `docs/system-dependencies.md` for the package list.
   python3 scripts/differential_fuzz.py feeds --seconds 120 \
     --base target/gtfs-guru-base --new target/release/gtfs-guru
   ```
-  See `docs/differential-fuzzing.md`.
+  Declare an intended change in the pull request text with a line
+  `Report-changes: code_a, code_b`. See `docs/differential-fuzzing.md`.
 
 ## Detailed Guides
 

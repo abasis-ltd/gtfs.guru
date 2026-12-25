@@ -8,6 +8,12 @@ a single cell, a service that ends exactly seven days from now, a line break
 inside quotes. `scripts/differential_fuzz.py` makes small feeds full of them,
 runs two builds of the CLI on each and compares the reports.
 
+`.github/workflows/differential.yml` does this for every pull request that
+touches the engine. It takes the commit the branch started from as the other
+build, and compares twice: built as released, and built with
+`RUSTFLAGS="--cfg gtfs_small_blocks"`, with which tables of any size go through
+the block reader that otherwise only sees large ones.
+
 ## Run it
 
 Build the CLI of both commits with the same settings:
@@ -53,7 +59,8 @@ are compared as sets.
 
 The output shows the first difference of each notice code, and at the end how
 many feeds differ in it. The first few feeds of each code are kept in
-`target/differential-fuzz/`, with a folder for each:
+`target/differential-fuzz/`, or in CI in the artifact `differing-feeds-...`, with
+a folder for each:
 
 - `difference.txt` says which codes differ and how, shows the first sample that
   differs, and gives the two commands that repeat the runs;
@@ -73,16 +80,22 @@ builds were made with the same profile and flags. On macOS a sine computed
 together with its cosine can be rounded differently from a sine computed alone,
 and the optimiser decides which of the two a build gets.
 
-## Allow an intended change
+## Declare an intended change
 
-`--allow CODE` accepts differences in one code; all other codes are still
-compared. The word `summary` stands for the summary of the report.
-`--allow-declared VARIABLE` takes the codes from a text in an environment
-variable, from lines of this form:
+A pull request that changes reports on purpose names the codes in its text, in a
+line of its own:
 
 ```
 Report-changes: stop_too_far_from_shape, expired_calendar
 ```
+
+Differences in these codes are accepted, and all other codes are still compared.
+The word `summary` stands for the summary of the report. Editing the text starts
+the workflow again. On the command line, `--allow CODE` does the same.
+
+This is meant for changes of single rules. A change in how files are read can
+reach nearly every code, and naming them all would switch the comparison off.
+Leave the check red then, and explain the differences in the text.
 
 ## Change the generator
 
