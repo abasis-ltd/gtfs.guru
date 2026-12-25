@@ -352,6 +352,24 @@ impl NoticeContainer {
         self.notices.push(notice);
     }
 
+    /// Pushes the notice `build` makes, which is not needed if the group has
+    /// reached its cap.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn push_with(
+        &mut self,
+        code: &str,
+        severity: NoticeSeverity,
+        build: impl FnOnce() -> ValidationNotice,
+    ) {
+        let tallies = self.group_tallies.get(code);
+        let stored = tallies.map_or(0, |tallies| tallies[severity_index(severity)].stored);
+        if self.group_limit.is_some_and(|limit| stored >= limit) {
+            self.count_without_storing(code, severity);
+        } else {
+            self.push(build());
+        }
+    }
+
     /// Counts a notice without storing it, as if the group cap had dropped
     /// it. Rules that can emit huge numbers of one code use this past a
     /// storage bound so totals stay exact without building every notice.
@@ -592,6 +610,26 @@ mod tests {
         assert_eq!(container.severity_counts(), (10, 2, 0));
         assert_eq!(container.group_total("code_a", NoticeSeverity::Error), 10);
         assert_eq!(container.group_total("code_b", NoticeSeverity::Warning), 2);
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn push_with_builds_only_the_notices_it_stores() {
+        for limit in [None, Some(0), Some(2)] {
+            let mut pushed = NoticeContainer::with_group_limit(limit);
+            let mut container = NoticeContainer::with_group_limit(limit);
+            let mut built = 0;
+            for severity in [NoticeSeverity::Warning, NoticeSeverity::Error].repeat(4) {
+                pushed.push(notice("code_a", severity));
+                container.push_with("code_a", severity, || {
+                    built += 1;
+                    notice("code_a", severity)
+                });
+            }
+            assert_eq!(built, container.len());
+            assert_eq!(container.len(), pushed.len());
+            assert_eq!(container.group_counts(), pushed.group_counts());
+        }
     }
 
     #[test]

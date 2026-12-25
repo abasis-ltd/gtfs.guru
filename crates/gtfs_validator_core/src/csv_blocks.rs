@@ -14,12 +14,20 @@
 //! 3. with the number of records before each block known, blocks are parsed,
 //!    deserialized and validated in parallel.
 //!
+//! The rows of the largest tables mostly need less. Once the header row of such
+//! a table has been read, step 1 takes them from the bytes in one pass
+//! ([`csv_typed`]), and only the rows that this leaves over get to step 3. A
+//! block where a line is not always a row goes the long way.
+//!
 //! Row numbers, notices, their order, and the positions quoted in parse errors
 //! are the ones a single sequential reader produces.
+//!
+//! [`csv_typed`]: crate::csv_typed
 
 use std::borrow::Cow;
 use std::io::{self, Read};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Mutex;
 
 use rayon::prelude::*;
 use serde::de::DeserializeOwned;
@@ -28,8 +36,9 @@ use crate::csv_reader::{
     deserialize_validate_record, map_csv_error, with_worker_context, CsvParseError, CsvTable,
 };
 use crate::csv_scan::CsvByteScanner;
+use crate::csv_typed::{IdCache, Plan, TypedRows, PADDING};
 use crate::csv_univocity::{needs_normalization, Normalizer};
-use crate::csv_validation::{validate_headers, RowValidator};
+use crate::csv_validation::{mixed_case_notice, validate_headers, RowValidator, MAX_ROW_NUMBER};
 use crate::validation_context::ValidationContextState;
 use crate::{GtfsInputError, NoticeContainer, NoticeSeverity, StringPool, ValidationNotice};
 
@@ -52,6 +61,26 @@ struct RawBlock {
     file_bytes: u64,
 }
 
+impl RawBlock {
+    /// Cuts the block behind its first line that is not blank, which is the
+    /// header row if this is the first block, and returns what follows.
+    fn split_header(&mut self) -> Option<Self> {
+        let is_content = |byte: &u8| !matches!(byte, b'\r' | b'\n');
+        let start = self.bytes.iter().position(is_content)?;
+        let end = start + memchr::memchr(b'\n', &self.bytes[start..])? + 1;
+        if end == self.bytes.len() {
+            return None;
+        }
+        // The larger part keeps the memory reserved for the block.
+        let header = self.bytes.drain(..end).collect();
+        Some(Self {
+            bytes: std::mem::replace(&mut self.bytes, header),
+            last: std::mem::take(&mut self.last),
+            file_bytes: self.file_bytes,
+        })
+    }
+}
+
 /// The producer's end: cuts a reader into blocks and sends them.
 pub(crate) struct BlockSender {
     tx: SyncSender<RawBlock>,
@@ -64,7 +93,7 @@ impl BlockSender {
     pub(crate) fn pump<R: Read>(self, mut reader: R, file_bytes: u64) -> io::Result<()> {
         let mut block: Vec<u8> = Vec::new();
         loop {
-            block.reserve_exact(self.block_bytes);
+            block.reserve_exact(self.block_bytes + PADDING);
             let searched = block.len();
             let read = (&mut reader)
                 .take(self.block_bytes as u64)
@@ -168,11 +197,14 @@ fn replace_invalid_utf8(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-struct Block {
+struct Block<T> {
     /// The bytes as read, kept only when `text` differs from them.
     raw: Option<Vec<u8>>,
     /// The normalised and decoded bytes the csv crate gets.
     text: Vec<u8>,
+    /// The rows, if they were read in one pass. `text` then holds the lines of
+    /// the slow ones only.
+    typed: Option<TypedRows<T>>,
     raw_len: u64,
     last: bool,
     scanner: CsvByteScanner,
@@ -181,7 +213,45 @@ struct Block {
     counter: RecordCounter,
 }
 
-impl Block {
+impl<T: 'static> Block<T> {
+    /// Reads a block behind the header row in one pass, if its rows allow it.
+    fn read(plan: &Plan<T>, raw: Vec<u8>, last: bool, ids: &mut IdCache) -> Self {
+        let typed = match plan.read(raw, ids) {
+            Ok(typed) => typed,
+            Err(raw) => return Self::scan(raw, last, false, false),
+        };
+        let mut lines = Vec::new();
+        for row in &typed.slow {
+            lines.extend_from_slice(&typed.bytes[row.line.clone()]);
+        }
+        let slow = Self::scan(lines, false, false, false);
+        // Each slow line was taken for a row. They are if they hold as many
+        // records: a line that ends inside a quoted value would share its
+        // record with the next one.
+        let slow_rows = typed.slow.len() as u64;
+        if slow.counter.records != slow_rows
+            || !slow.scanner.is_at_line_start()
+            || !slow.scanner.line_endings_are_clean()
+        {
+            return Self::scan(typed.bytes, last, false, false);
+        }
+
+        let rows = typed.rows.len() as u64;
+        // To the scanner, a line of spaces is no record.
+        let records = rows - slow_rows + slow.scanner.records();
+        Self {
+            raw_len: typed.bytes.len() as u64,
+            last,
+            scanner: CsvByteScanner::clean(&typed.bytes, typed.lines as u64, records),
+            counter: RecordCounter {
+                records: rows,
+                ..slow.counter
+            },
+            typed: Some(typed),
+            ..slow
+        }
+    }
+
     /// `at_file_start` strips a BOM; `in_header` means no record has been seen
     /// before this block, so the scanner has to expect the header row.
     fn scan(mut raw: Vec<u8>, last: bool, at_file_start: bool, in_header: bool) -> Self {
@@ -227,6 +297,7 @@ impl Block {
         Self {
             raw,
             text,
+            typed: None,
             raw_len,
             last,
             scanner,
@@ -236,7 +307,33 @@ impl Block {
     }
 
     fn into_raw(self) -> Vec<u8> {
-        self.raw.unwrap_or(self.text)
+        match self.typed {
+            Some(typed) => typed.bytes,
+            None => self.raw.unwrap_or(self.text),
+        }
+    }
+
+    /// Length of the block in the normalised file, which is the same as in the
+    /// file for a row that is not slow.
+    fn len(&self) -> u64 {
+        let unchanged = self.typed.as_ref().map_or(0, |typed| {
+            let slow = typed.slow.iter().map(|row| row.line.len());
+            typed.bytes.len() - slow.sum::<usize>()
+        });
+        (unchanged + self.text.len()) as u64
+    }
+
+    /// What follows the first terminator byte of the last record. Only line
+    /// endings are left there, and those are in the normalised file as well.
+    fn blank_tail(&self) -> Option<&[u8]> {
+        let bytes = match &self.typed {
+            Some(typed) => &typed.bytes,
+            None => &self.text,
+        };
+        let content = bytes
+            .iter()
+            .rposition(|&byte| byte != b'\n' && byte != b'\r')?;
+        bytes.get(content + 2..)
     }
 
     /// Continues this block, whose end fell inside a record, with the bytes
@@ -273,8 +370,10 @@ struct FilePosition {
 }
 
 /// A run of whole records with its place in the file.
-struct ParseJob {
+struct ParseJob<T> {
     text: Vec<u8>,
+    /// See [`Block::typed`].
+    typed: Option<TypedRows<T>>,
     /// Where the records start in `text` (past the header row).
     offset: usize,
     base: FilePosition,
@@ -287,24 +386,49 @@ struct ParsedBlock<T> {
     rows: Vec<T>,
     row_numbers: Vec<u64>,
     errors: Vec<CsvParseError>,
-    /// Notices of the rows that are settled, see [`consume`]. The container
-    /// stores no more of a kind than the report can list and counts the rest,
-    /// so a table with a problem in every row does not fill the memory.
+    /// The last row whose notices are settled, see [`consume`].
+    settled: u64,
+    /// Notices of the settled rows. The container stores no more of a kind than
+    /// the report can list and counts the rest, so a table with a problem in
+    /// every row does not fill the memory.
     notices: NoticeContainer,
     /// The other notices with their rows.
     held: Vec<(u64, ValidationNotice)>,
 }
 
+impl<T> ParsedBlock<T> {
+    fn new(settled: u64) -> Self {
+        Self {
+            rows: Vec::new(),
+            row_numbers: Vec::new(),
+            errors: Vec::new(),
+            settled,
+            notices: NoticeContainer::new(),
+            held: Vec::new(),
+        }
+    }
+
+    fn push_notice(&mut self, row_number: u64, notice: ValidationNotice) {
+        if row_number <= self.settled {
+            self.notices.push(notice);
+        } else {
+            self.held.push((row_number, notice));
+        }
+    }
+}
+
 /// What the header row determines.
-struct Header {
+struct Header<T> {
     names: Vec<String>,
     /// Trimmed names, the map serde deserializes with.
     record: csv::StringRecord,
     validator: RowValidator,
     has_errors: bool,
+    /// How to read the rows in one pass, if that is possible.
+    plan: Option<Plan<T>>,
 }
 
-impl Header {
+impl<T: 'static> Header<T> {
     fn new(file_name: &str, fields: &csv::ByteRecord, notices: &mut NoticeContainer) -> Self {
         // Header checks and the row validator see the names untrimmed.
         let untrimmed: Vec<String> = fields
@@ -316,6 +440,8 @@ impl Header {
         let has_errors = header_notices
             .iter()
             .any(|notice| notice.severity == NoticeSeverity::Error);
+        // The totals, as the notice itself may not have been stored.
+        let is_clean = header_notices.severity_counts().0 == 0;
         notices.merge(header_notices);
         let names: Vec<String> = untrimmed
             .iter()
@@ -325,11 +451,14 @@ impl Header {
         for name in &names {
             record.push_field(name);
         }
+        let validator = RowValidator::new(file_name, untrimmed.clone());
+        let plan = is_clean.then(|| Plan::for_table(&untrimmed, &validator));
         Self {
             names,
             record,
-            validator: RowValidator::new(file_name, untrimmed),
+            validator,
             has_errors,
+            plan: plan.flatten(),
         }
     }
 }
@@ -342,41 +471,160 @@ fn block_reader<R: Read>(input: R) -> csv::Reader<R> {
         .from_reader(input)
 }
 
-impl ParseJob {
-    fn parse<T: DeserializeOwned>(
+impl<T: DeserializeOwned + 'static> ParseJob<T> {
+    /// `keep_error` decides, given the header names, which row errors are
+    /// reported.
+    fn parse(
+        mut self,
+        file_name: &str,
+        header: &Header<T>,
+        settled: u64,
+        keep_error: impl Fn(&[String], &CsvParseError) -> bool,
+    ) -> ParsedBlock<T> {
+        let keep_error = |error: &CsvParseError| keep_error(&header.names, error);
+        if let Some(typed) = self.typed.take() {
+            match self.parse_slow_rows(typed, file_name, header, settled, keep_error) {
+                Ok(parsed) => return parsed,
+                Err(bytes) => self.text = Block::<T>::scan(bytes, true, false, false).text,
+            }
+        }
+        let mut parsed = ParsedBlock::new(settled);
+        let first_row = self.first_row();
+        self.for_each_record(
+            file_name,
+            header,
+            |index| first_row + index,
+            |row_number, result, notices| {
+                for notice in notices {
+                    parsed.push_notice(row_number, notice);
+                }
+                match result {
+                    Ok(row) => {
+                        parsed.rows.push(row);
+                        parsed.row_numbers.push(row_number);
+                    }
+                    Err(error) if keep_error(&error) => parsed.errors.push(error),
+                    Err(_) => {}
+                }
+            },
+        );
+        parsed
+    }
+
+    /// Row number of the first record. The header is row 1 and record 0.
+    fn first_row(&self) -> u64 {
+        self.base.record + 1
+    }
+
+    /// Puts the slow rows between the others. Gives the bytes of the block back
+    /// if one of them has an error to report: its message quotes a position,
+    /// which takes a reader that has seen all of the rows before.
+    fn parse_slow_rows(
+        &self,
+        typed: TypedRows<T>,
+        file_name: &str,
+        header: &Header<T>,
+        settled: u64,
+        keep_error: impl Fn(&CsvParseError) -> bool,
+    ) -> Result<ParsedBlock<T>, Vec<u8>> {
+        let TypedRows {
+            bytes,
+            mut rows,
+            slow,
+            mixed_case,
+            ..
+        } = typed;
+        let first_row = self.first_row();
+        let last_row = self.base.record + rows.len() as u64;
+        if last_row > MAX_ROW_NUMBER {
+            return Err(bytes);
+        }
+
+        let mut parsed = ParsedBlock::new(settled);
+        let mut unreadable = Vec::new();
+        let mut has_error_to_report = false;
+        let mut mixed_case = mixed_case.into_iter().peekable();
+        let mut push_mixed_case = |parsed: &mut ParsedBlock<T>, before: u64| {
+            while let Some(cell) =
+                mixed_case.next_if(|cell| first_row + (cell.index as u64) < before)
+            {
+                let row_number = first_row + cell.index as u64;
+                let value = String::from_utf8_lossy(&bytes[cell.value]);
+                let field = &header.names[cell.column];
+                let notice = || mixed_case_notice(file_name, field, row_number, &value);
+                if row_number <= settled {
+                    let severity = NoticeSeverity::Warning;
+                    parsed
+                        .notices
+                        .push_with("mixed_case_recommended_field", severity, notice);
+                } else {
+                    parsed.held.push((row_number, notice()));
+                }
+            }
+        };
+        self.for_each_record(
+            file_name,
+            header,
+            |index| first_row + slow[index as usize].index as u64,
+            |row_number, result, notices| {
+                push_mixed_case(&mut parsed, row_number);
+                for notice in notices {
+                    parsed.push_notice(row_number, notice);
+                }
+                match result {
+                    Ok(row) => rows[(row_number - first_row) as usize] = row,
+                    Err(error) => {
+                        has_error_to_report |= keep_error(&error);
+                        unreadable.push(row_number);
+                    }
+                }
+            },
+        );
+        push_mixed_case(&mut parsed, u64::MAX);
+        if has_error_to_report {
+            return Err(bytes);
+        }
+
+        let is_readable = |row_number: &u64| unreadable.binary_search(row_number).is_err();
+        if !unreadable.is_empty() {
+            let mut row_numbers = first_row..;
+            rows.retain(|_| row_numbers.next().as_ref().is_some_and(is_readable));
+        }
+        parsed.rows = rows;
+        parsed.row_numbers = (first_row..=last_row).filter(is_readable).collect();
+        Ok(parsed)
+    }
+
+    /// Reads the records of `text` with the general code. `row_number` tells
+    /// the row of a record, counted from 0, and `take` gets what became of it.
+    fn for_each_record(
         &self,
         file_name: &str,
-        header: &Header,
-        settled: u64,
-    ) -> ParsedBlock<T> {
+        header: &Header<T>,
+        row_number: impl Fn(u64) -> u64,
+        mut take: impl FnMut(u64, Result<T, CsvParseError>, Vec<ValidationNotice>),
+    ) {
         let text = &self.text[self.offset..];
         let guard = bom_guard(!text.starts_with(BOM));
         let shift = guard.len() as u64;
         let mut reader = block_reader(guard.chain(text));
 
-        let mut parsed = ParsedBlock {
-            rows: Vec::new(),
-            row_numbers: Vec::new(),
-            errors: Vec::new(),
-            notices: NoticeContainer::new(),
-            held: Vec::new(),
-        };
         let mut record = csv::ByteRecord::new();
         let mut trimmed = csv::StringRecord::new();
-        loop {
+        for index in 0.. {
             match reader.read_byte_record(&mut record) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(err) => {
-                    parsed
-                        .errors
-                        .push(map_csv_error(file_name, Some(&header.record), err));
+                    let error = map_csv_error(file_name, Some(&header.record), err);
+                    take(row_number(index), Err(error), Vec::new());
                     break;
                 }
             }
-            let (byte, line, index) = record
+            let row_number = row_number(index);
+            let (byte, line) = record
                 .position()
-                .map(|at| (at.byte(), at.line(), at.record()))
+                .map(|at| (at.byte(), at.line()))
                 .unwrap_or_default();
             let mut position = csv::Position::new();
             if byte == 0 {
@@ -388,10 +636,8 @@ impl ParseJob {
                     .set_byte(self.base.byte + byte - shift)
                     .set_line(self.base.line + line - 1 - shift);
             }
-            position.set_record(self.base.record + index);
-            // `Position::record()` counts the header as 0, so this is the
-            // 1-based row number, whatever the line terminator.
-            let row_number = position.record() + 1;
+            // `Position::record()` counts the header as 0.
+            position.set_record(row_number - 1);
             record.set_position(Some(position));
 
             let result;
@@ -410,22 +656,8 @@ impl ParseJob {
                 },
                 &mut trimmed,
             );
-            for notice in notices {
-                if row_number <= settled {
-                    parsed.notices.push(notice);
-                } else {
-                    parsed.held.push((row_number, notice));
-                }
-            }
-            match result {
-                Ok(row) => {
-                    parsed.rows.push(row);
-                    parsed.row_numbers.push(row_number);
-                }
-                Err(err) => parsed.errors.push(err),
-            }
+            take(row_number, result, notices);
         }
-        parsed
     }
 }
 
@@ -465,11 +697,11 @@ pub(crate) fn read_table<T, P>(
     block_bytes: usize,
     notices: &mut NoticeContainer,
     pool: &StringPool,
-    keep_error: impl Fn(&[String], &CsvParseError) -> bool,
+    keep_error: impl Fn(&[String], &CsvParseError) -> bool + Sync,
     produce: P,
 ) -> Result<Option<CsvTable<T>>, GtfsInputError>
 where
-    T: DeserializeOwned + Send,
+    T: DeserializeOwned + Send + 'static,
     P: FnOnce(BlockSender) -> Result<bool, GtfsInputError> + Send,
 {
     let batch_blocks = (rayon::current_num_threads() * 2).clamp(4, 32);
@@ -493,18 +725,20 @@ where
     })
 }
 
-fn consume<T: DeserializeOwned + Send>(
+fn consume<T: DeserializeOwned + Send + 'static>(
     file_name: &str,
     batch_blocks: usize,
     rx: Receiver<RawBlock>,
     notices: &mut NoticeContainer,
     pool: &StringPool,
-    keep_error: impl Fn(&[String], &CsvParseError) -> bool,
+    keep_error: impl Fn(&[String], &CsvParseError) -> bool + Sync,
 ) -> CsvTable<T> {
     let ctx = ValidationContextState::capture();
     let mut table = CsvTable::<T>::default();
     let mut errors: Vec<CsvParseError> = Vec::new();
-    let mut header: Option<Header> = None;
+    let mut header: Option<Header<T>> = None;
+    // Those not in use by a worker; they stay warm from block to block.
+    let id_caches: Mutex<Vec<IdCache>> = Mutex::new(Vec::new());
     // Java reads one record ahead of the row it validates. Whatever comes
     // next, it gets to the rows up to the number of records its parser has
     // completed (the header is row 1). The notices of later rows wait for the
@@ -512,7 +746,7 @@ fn consume<T: DeserializeOwned + Send>(
     let mut held: Vec<(u64, ValidationNotice)> = Vec::new();
 
     let mut scanner = CsvByteScanner::new();
-    let mut unfinished: Option<Block> = None;
+    let mut unfinished: Option<Block<T>> = None;
     let mut position = FilePosition {
         byte: 0,
         line: 1,
@@ -521,27 +755,40 @@ fn consume<T: DeserializeOwned + Send>(
     let mut previous_end = position;
     let mut bytes_read = 0u64;
 
-    while let Ok(first) = rx.recv() {
+    let mut rest_of_first: Option<RawBlock> = None;
+    while let Some(mut first) = rest_of_first.take().or_else(|| rx.recv().ok()) {
         let file_bytes = first.file_bytes;
+        let starts_file = bytes_read == 0 && unfinished.is_none();
+        if starts_file {
+            // How to read the rows is known when the header row has been read.
+            rest_of_first = first.split_header();
+        }
         let mut batch = vec![first];
-        while batch.len() < batch_blocks {
+        while rest_of_first.is_none() && batch.len() < batch_blocks {
             let Ok(block) = rx.try_recv() else { break };
             batch.push(block);
         }
 
-        let starts_file = bytes_read == 0 && unfinished.is_none();
-        let scanned: Vec<Block> = batch
+        let plan = header.as_ref().and_then(|header| header.plan.as_ref());
+        let scanned: Vec<Block<T>> = batch
             .into_par_iter()
             .enumerate()
             .with_max_len(1)
             .map(|(index, block)| {
-                let at_file_start = starts_file && index == 0;
-                Block::scan(block.bytes, block.last, at_file_start, at_file_start)
+                let Some(plan) = plan else {
+                    let at_file_start = starts_file && index == 0;
+                    return Block::scan(block.bytes, block.last, at_file_start, at_file_start);
+                };
+                let idle = id_caches.lock().unwrap().pop();
+                let mut ids = idle.unwrap_or_else(|| IdCache::new(pool, file_bytes));
+                let block = Block::read(plan, block.bytes, block.last, &mut ids);
+                id_caches.lock().unwrap().push(ids);
+                block
             })
             .collect();
 
         // Fold the scans in file order and place every block in the file.
-        let mut jobs: Vec<ParseJob> = Vec::new();
+        let mut jobs: Vec<ParseJob<T>> = Vec::new();
         for next in scanned {
             let block = if let Some(mut block) = unfinished.take() {
                 let last = next.last;
@@ -576,6 +823,16 @@ fn consume<T: DeserializeOwned + Send>(
                 continue;
             }
 
+            let end = FilePosition {
+                byte: position.byte + block.len(),
+                line: position.line + block.scanner.lines(),
+                record: position.record + block.counter.records,
+            };
+            let last_record_end = block.blank_tail().map(|tail| FilePosition {
+                byte: end.byte - tail.len() as u64,
+                line: end.line - memchr::memchr_iter(b'\n', tail).count() as u64,
+                record: 0,
+            });
             scanner.absorb(block.scanner);
             bytes_read += block.raw_len;
             if already_failed && !is_missing_rows(position.record) {
@@ -585,6 +842,7 @@ fn consume<T: DeserializeOwned + Send>(
 
             let mut job = ParseJob {
                 text: block.text,
+                typed: block.typed,
                 offset: 0,
                 base: position,
                 previous_end,
@@ -607,23 +865,8 @@ fn consume<T: DeserializeOwned + Send>(
                 }
             }
 
-            // Everything after the last record's terminator byte.
-            let content = job
-                .text
-                .iter()
-                .rposition(|&byte| byte != b'\n' && byte != b'\r')
-                .map(|last| last + 1);
-            if let Some(content) = content.filter(|&end| end < job.text.len()) {
-                let end = &job.text[..=content];
-                previous_end = FilePosition {
-                    byte: position.byte + end.len() as u64,
-                    line: position.line + memchr::memchr_iter(b'\n', end).count() as u64,
-                    record: 0,
-                };
-            }
-            position.byte += job.text.len() as u64;
-            position.line += memchr::memchr_iter(b'\n', &job.text).count() as u64;
-            position.record += block.counter.records;
+            position = end;
+            previous_end = last_record_end.unwrap_or(previous_end);
             if header.is_some() {
                 jobs.push(job);
             }
@@ -635,7 +878,11 @@ fn consume<T: DeserializeOwned + Send>(
         let parsed: Vec<ParsedBlock<T>> = jobs
             .into_par_iter()
             .with_max_len(1)
-            .map(|job| with_worker_context(pool, &ctx, || job.parse(file_name, header, settled)))
+            .map(|job| {
+                with_worker_context(pool, &ctx, || {
+                    job.parse(file_name, header, settled, &keep_error)
+                })
+            })
             .collect();
 
         let now_settled = held.partition_point(|&(row, _)| row <= settled);
@@ -655,12 +902,7 @@ fn consume<T: DeserializeOwned + Send>(
             held.append(&mut block.held);
             table.rows.append(&mut block.rows);
             table.row_numbers.append(&mut block.row_numbers);
-            errors.extend(
-                block
-                    .errors
-                    .into_iter()
-                    .filter(|error| keep_error(&header.names, error)),
-            );
+            errors.append(&mut block.errors);
         }
     }
 
@@ -687,12 +929,30 @@ fn consume<T: DeserializeOwned + Send>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::csv_scan::MAX_COLUMNS;
     use crate::input::read_table_in_memory;
     use crate::set_notice_group_limit;
+    use gtfs_guru_model::{StopTime, Trip};
     use serde::Deserialize;
+    use std::fmt::Debug;
 
-    const FILE: &str = "stop_times.txt";
+    trait TestRow: Debug + DeserializeOwned + Send + 'static {
+        const FILE: &'static str;
+    }
 
+    impl TestRow for StopTime {
+        const FILE: &'static str = "stop_times.txt";
+    }
+
+    impl TestRow for Trip {
+        const FILE: &'static str = "trips.txt";
+    }
+
+    impl TestRow for Row {
+        const FILE: &'static str = "stop_times.txt";
+    }
+
+    /// There are no readers for these rows, so the general code gets them all.
     #[derive(Debug, Deserialize)]
     #[allow(dead_code)]
     struct Row {
@@ -702,7 +962,7 @@ mod tests {
     }
 
     /// Everything a loaded table and its notices can differ in.
-    fn describe(table: &CsvTable<Row>, notices: &NoticeContainer) -> String {
+    fn describe<T: Debug>(table: &CsvTable<T>, notices: &NoticeContainer) -> String {
         let stored: Vec<_> = notices.iter().collect();
         format!(
             "{:?}\n{:?}\n{:?}\n{stored:#?}\n{:?}",
@@ -713,13 +973,13 @@ mod tests {
         )
     }
 
-    fn read_in_blocks(data: &[u8], block_bytes: usize) -> String {
+    fn read_in_blocks<T: TestRow>(data: &[u8], block_bytes: usize, pool: &StringPool) -> String {
         let mut notices = NoticeContainer::new();
-        let table = read_table::<Row, _>(
-            FILE,
+        let table = read_table::<T, _>(
+            T::FILE,
             block_bytes,
             &mut notices,
-            &StringPool::new(),
+            pool,
             |_, _| true,
             |blocks| {
                 blocks.pump(data, data.len() as u64).expect("slice read");
@@ -732,10 +992,10 @@ mod tests {
     }
 
     /// What the reader for small tables gives.
-    fn read_in_memory(data: &[u8]) -> String {
+    fn read_in_memory<T: TestRow>(data: &[u8], pool: &StringPool) -> String {
         let mut notices = NoticeContainer::new();
-        let table: CsvTable<Row> =
-            read_table_in_memory(FILE, data, &mut notices, &StringPool::new(), |_, _| true)
+        let table: CsvTable<T> =
+            read_table_in_memory(T::FILE, data, &mut notices, pool, |_, _| true)
                 .expect("readable input");
         describe(&table, &notices)
     }
@@ -743,21 +1003,23 @@ mod tests {
     /// How many notices of a kind are stored; the others are only counted.
     const LIMITS: [Option<usize>; 4] = [None, Some(0), Some(1), Some(3)];
 
-    fn assert_same(data: &[u8], block_sizes: impl IntoIterator<Item = usize> + Clone) {
+    fn assert_same<T: TestRow>(data: &[u8], block_sizes: impl IntoIterator<Item = usize> + Clone) {
         for limit in LIMITS {
-            assert_same_with_limit(limit, data, block_sizes.clone());
+            assert_same_with_limit::<T>(limit, data, block_sizes.clone());
         }
     }
 
-    fn assert_same_with_limit(
+    fn assert_same_with_limit<T: TestRow>(
         limit: Option<usize>,
         data: &[u8],
         block_sizes: impl IntoIterator<Item = usize>,
     ) {
         let _limit = set_notice_group_limit(limit);
-        let expected = read_in_memory(data);
+        // Gives a string the same id each time.
+        let pool = StringPool::new();
+        let expected = read_in_memory::<T>(data, &pool);
         for block_bytes in block_sizes {
-            let actual = read_in_blocks(data, block_bytes);
+            let actual = read_in_blocks::<T>(data, block_bytes, &pool);
             let difference = actual
                 .lines()
                 .zip(expected.lines())
@@ -797,11 +1059,11 @@ mod tests {
             "trip_id,trip_id\nT1,T1\nT2,T2\n",
         ];
         for case in cases {
-            assert_same(case.as_bytes(), 1..=case.len() + 1);
+            assert_same::<Row>(case.as_bytes(), 1..=case.len() + 1);
         }
         // Replacing invalid UTF-8 moves the errors in the rows behind it.
         let invalid = b"trip_id,stop_sequence\nT\xff,1\nT\xe2\x82 ,2\nT3,boom\n";
-        assert_same(invalid, 1..=invalid.len() + 1);
+        assert_same::<Row>(invalid, 1..=invalid.len() + 1);
     }
 
     /// Which rows are reported when Java gives up on a table depends on the
@@ -810,7 +1072,7 @@ mod tests {
     #[test]
     fn reports_the_same_rows_before_a_failure() {
         // Too wide by one value, which shows only at the end of the line.
-        let wide = ",".repeat(crate::csv_scan::MAX_COLUMNS);
+        let wide = ",".repeat(MAX_COLUMNS);
         for before in [
             "",
             "T1\n",
@@ -823,11 +1085,12 @@ mod tests {
             for failure in ["T8\"a\",\"a\"b", "\"T8\nT9\"x", &wide] {
                 for after in ["", "\n", "\nT9\n", "\n\"T9\n"] {
                     let data = format!("trip_id,stop_sequence\n{before}{failure}{after}");
-                    assert_same(data.as_bytes(), [1, 2, 3, 5, 8, 13, 21, 34, 200, 1 << 16]);
+                    let block_sizes = [1, 2, 3, 5, 8, 13, 21, 34, 200, 1 << 16];
+                    assert_same::<Row>(data.as_bytes(), block_sizes);
                 }
             }
         }
-        assert_same(format!("{wide}\nT1\n").as_bytes(), [1, 100, 1 << 16]);
+        assert_same::<Row>(format!("{wide}\nT1\n").as_bytes(), [1, 100, 1 << 16]);
     }
 
     #[test]
@@ -890,7 +1153,175 @@ mod tests {
                 data.extend_from_slice(pieces[next(pieces.len())]);
             }
             let block_sizes = [1 + next(8), 1 + next(64), 1 << 16];
-            assert_same_with_limit(LIMITS[case / 2 % 4], &data, block_sizes);
+            assert_same_with_limit::<Row>(LIMITS[case / 2 % 4], &data, block_sizes);
+        }
+    }
+
+    /// The header row and the plan for the rows behind it.
+    fn read_header<T: TestRow>(data: &[u8]) -> Header<T> {
+        let mut fields = csv::ByteRecord::new();
+        let is_there = block_reader(data).read_byte_record(&mut fields);
+        assert!(is_there.expect("readable input"));
+        Header::new(T::FILE, &fields, &mut NoticeContainer::new())
+    }
+
+    /// Reads a table in a single block. Returns how many of its rows were left
+    /// to the general code, or `None` if that got the whole block.
+    fn slow_rows(data: &[u8]) -> Option<usize> {
+        let mut first = RawBlock {
+            bytes: data.to_vec(),
+            last: true,
+            file_bytes: data.len() as u64,
+        };
+        let rows = first.split_header().expect("rows behind the header row");
+        let first = Block::<StopTime>::scan(first.bytes, false, true, true);
+        let plan = read_header(&first.text).plan?;
+        let mut ids = IdCache::new(&StringPool::new(), rows.file_bytes);
+        let block: Block<StopTime> = Block::read(&plan, rows.bytes, rows.last, &mut ids);
+        Some(block.typed?.slow.len())
+    }
+
+    /// Everything known to need care when the rows are read in one pass.
+    #[test]
+    fn leaves_what_is_odd_about_a_table_to_the_general_code() {
+        const HEADER: &str = "trip_id,stop_id,stop_sequence,stop_headsign\n";
+        const ROW: &str = "T1,S1,1,Main St\n";
+        let too_wide = format!("{}\n", ",".repeat(MAX_COLUMNS));
+        let of_rows = [
+            // Quotes that hold the whole value, commas included.
+            ("\"T1\",\"S1\",\"2\",\"Main St, North\"\n", Some(0)),
+            ("T1,S1,2,\"\"\n", Some(0)),
+            // Quotes in any other place.
+            ("T1,S1,2,\"Main \"\"St\"\"\"\n", Some(1)),
+            ("T1,S1,2,Main \"St\"\n", Some(1)),
+            ("T1,S1,2, \"Main St\"\n", Some(1)),
+            ("T1,S1,2,\"Main St\" \n", Some(1)),
+            ("T1,S1,2,\"Main\nSt\"\n", None),
+            ("T1,S1,2,\"Main St\n", None),
+            ("T1,S1,2,\"Main\"St\n", None),
+            // Lines without a value are skipped, unless they hold something.
+            ("\n\r\n\n", Some(0)),
+            ("  \n", Some(1)),
+            (",,,\n", Some(1)),
+            ("\"\"\n", Some(1)),
+            // Rows of another length.
+            ("T1,S1,2\n", Some(1)),
+            ("T1,S1,2,Main St,\n", Some(1)),
+            (too_wide.as_str(), None),
+            // Line endings.
+            ("T1,S1,2,Main St\r\n", Some(0)),
+            ("T1,S1,2,Main St\r\r\n", None),
+            ("T1,S1,2,Main\rSt\n", None),
+            ("\r\r\n", None),
+            // A byte order mark that is not at the start is part of a value.
+            ("\u{feff}T2,S1,2,Main St\n", Some(1)),
+            ("T1,S1,2,\u{feff}Main St\n", Some(0)),
+            // Rows the general code does not read either.
+            ("T1,S1,x,Main St\nT1,S1,,Main St\n", Some(2)),
+        ];
+        let mut cases = vec![(format!("{HEADER}{ROW}"), Some(0))];
+        for (rows, slow) in of_rows {
+            cases.push((format!("{HEADER}{ROW}{rows}{ROW}"), slow));
+        }
+        for (last_line, slow) in [
+            ("T1,S1,2,Main St", Some(0)),
+            ("T1,S1,2,\"Main St\"", Some(0)),
+            ("T1,S1,x,Main St", None),
+            ("T1,S1,2,Main St\r", None),
+            ("  ", None),
+            ("\r", None),
+        ] {
+            cases.push((format!("{HEADER}{ROW}{last_line}"), slow));
+        }
+        for (header, slow) in [
+            // Forms of a header that change nothing.
+            ("\u{feff}trip_id,stop_id,stop_sequence\r\n", Some(0)),
+            ("\n\r\ntrip_id,stop_id,stop_sequence\n\n", Some(0)),
+            ("\"trip_id\",\"stop_id\",\"stop_sequence\"\n", Some(0)),
+            (" trip_id , stop_id,stop_sequence\n", Some(0)),
+            // Names that are not known, or that the validator knows from
+            // another table.
+            ("trip_id,stop_id,stop_sequence,note\n", Some(0)),
+            ("trip_id,stop_id,stop_sequence,route_type\n", None),
+            // Names that are missing, wrong or there twice.
+            ("trip_id,stop_id,note\n", None),
+            ("trip_id,stop_sequence\n", None),
+            ("Trip_id,stop_id,stop_sequence\n", None),
+            ("trip_id,\" stop_id\",stop_sequence\n", None),
+            ("trip_id,stop_id,stop_sequence,stop_id\n", None),
+            ("trip_id,stop_id,stop_sequence,\n", None),
+        ] {
+            let columns = header.matches(',').count();
+            let row = ["T1", "S1", "2", "4"][..=columns].join(",");
+            cases.push((format!("{header}{row}\n{row}\n"), slow));
+        }
+
+        for (table, expected) in cases {
+            assert_eq!(slow_rows(table.as_bytes()), expected, "{table:?}");
+            // The message about the last row quotes its position.
+            for ending in ["", "\nT1,S1,boom,x\n"] {
+                let table = format!("{table}{ending}");
+                // Half a line at a time, so that a block ends behind each one.
+                let block_sizes = (1..table.len() + 8).step_by(7 + table.len() / 100);
+                assert_same_with_limit::<StopTime>(None, table.as_bytes(), block_sizes);
+            }
+        }
+    }
+
+    /// A notice for every row, and a table that fails behind some of them: Java
+    /// reports a row once it has read the one after it.
+    #[test]
+    fn reports_the_same_fast_rows_before_a_failure() {
+        const HEADER: &str = "route_id,service_id,trip_id,trip_headsign\n";
+        assert!(read_header::<Trip>(HEADER.as_bytes()).plan.is_some());
+        for rows in 1..40 {
+            let mut data = HEADER.to_string();
+            for row in 0..rows {
+                data.push_str(&format!("R1,W,T{row},MAIN STREET\n"));
+            }
+            data.push_str("R1,W,\"T\"x,MAIN STREET\nR1,W,T,MAIN STREET\n");
+            assert_same::<Trip>(data.as_bytes(), [1, 100, 1 << 16]);
+        }
+    }
+
+    #[test]
+    fn numbers_fast_rows_up_to_the_most_a_table_may_have() {
+        const ROWS: &[u8] = b"T1,S1,1\nT1,S2,2\n T1,S3,3\nT1,S4,4\n";
+        let header = read_header::<StopTime>(b"trip_id,stop_id,stop_sequence\n");
+        let plan = header.plan.as_ref().expect("a header without surprises");
+        let pool = StringPool::new();
+        let parse = |records: u64, in_one_pass: bool| {
+            let mut ids = IdCache::new(&pool, 0);
+            let block = match in_one_pass {
+                true => Block::read(plan, ROWS.to_vec(), true, &mut ids),
+                false => Block::scan(ROWS.to_vec(), true, false, false),
+            };
+            assert_eq!(block.typed.is_some(), in_one_pass);
+            let base = FilePosition {
+                byte: 0,
+                line: 1,
+                record: records,
+            };
+            let job = ParseJob {
+                text: block.text,
+                typed: block.typed,
+                offset: 0,
+                base,
+                previous_end: base,
+            };
+            let ctx = ValidationContextState::capture();
+            let parsed = with_worker_context(&pool, &ctx, || {
+                job.parse(StopTime::FILE, &header, u64::MAX, |_, _| true)
+            });
+            let table = CsvTable {
+                rows: parsed.rows,
+                row_numbers: parsed.row_numbers,
+                ..CsvTable::default()
+            };
+            describe(&table, &parsed.notices)
+        };
+        for records in MAX_ROW_NUMBER - 5..MAX_ROW_NUMBER + 2 {
+            assert_eq!(parse(records, true), parse(records, false), "{records}");
         }
     }
 
@@ -907,7 +1338,7 @@ mod tests {
         }
         let mut notices = NoticeContainer::new();
         let result = read_table::<Row, _>(
-            FILE,
+            Row::FILE,
             4,
             &mut notices,
             &StringPool::new(),
@@ -916,7 +1347,7 @@ mod tests {
                 blocks
                     .pump(Broken(b"trip_id\nT1\nT2\nT3\n"), 17)
                     .map_err(|source| GtfsInputError::Io {
-                        path: FILE.into(),
+                        path: Row::FILE.into(),
                         source,
                     })?;
                 Ok(true)

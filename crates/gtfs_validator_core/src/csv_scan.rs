@@ -149,6 +149,24 @@ impl CsvByteScanner {
         }
     }
 
+    /// What a [`Self::resume`]d scanner has after `bytes`, in which it would
+    /// find `lines` line feeds, `records` whole records and nothing to report.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn clean(bytes: &[u8], lines: u64, records: u64) -> Self {
+        let chars = if bytes.is_ascii() {
+            bytes.len() as u64
+        } else {
+            bytes.iter().map(|&byte| utf16_units(byte)).sum()
+        };
+        Self {
+            current_line: 1 + lines,
+            newlines: lines,
+            record: records,
+            chars,
+            ..Self::resume(false)
+        }
+    }
+
     /// Joins the scan of the bytes that directly follow this one's, made by a
     /// [`Self::resume`]d scanner. This scan has to end at the start of a line.
     #[cfg(feature = "parallel")]
@@ -194,6 +212,12 @@ impl CsvByteScanner {
     #[cfg(feature = "parallel")]
     pub(crate) fn records(&self) -> u64 {
         self.record
+    }
+
+    /// Line feeds so far, whether or not there was a failure.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn lines(&self) -> u64 {
+        self.current_line - 1
     }
 
     #[cfg(feature = "parallel")]
@@ -759,6 +783,23 @@ mod tests {
     }
 
     const HEADER: &str = "stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station,stop_timezone\nstop1,First Stop,40.7128,-74.0060,0,,\n";
+
+    /// The scan of the bytes behind it goes on from these numbers.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn a_clean_scan_is_the_scan_of_bytes_with_nothing_to_report() {
+        for (text, lines, records) in [
+            ("", 0, 0),
+            ("1,2\n", 1, 1),
+            ("1,\"2, 3\"\r\n\n4,\u{e9}\u{1f68c}\n", 3, 2),
+        ] {
+            let mut scanner = CsvByteScanner::resume(false);
+            scanner.push(text.as_bytes());
+            let clean = CsvByteScanner::clean(text.as_bytes(), lines, records);
+            assert_eq!(format!("{clean:?}"), format!("{scanner:?}"));
+            assert_eq!(clean.lines(), lines);
+        }
+    }
 
     #[test]
     fn locates_unescaped_quote_like_univocity() {

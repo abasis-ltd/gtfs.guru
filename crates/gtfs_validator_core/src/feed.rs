@@ -511,7 +511,7 @@ impl GtfsFeed {
         }
 
         impl<'a> ParallelLoader<'a> {
-            fn load<T: serde::de::DeserializeOwned + Send>(
+            fn load<T: serde::de::DeserializeOwned + Send + 'static>(
                 &self,
                 filename: &str,
             ) -> (

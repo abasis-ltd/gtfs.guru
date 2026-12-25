@@ -12,7 +12,7 @@ use crate::validation_context::{thorough_mode_enabled, validation_country_code};
 use crate::{NoticeContainer, NoticeSeverity, ValidationNotice};
 use gtfs_guru_model::{GtfsColor, GtfsDate, GtfsTime};
 
-const MAX_ROW_NUMBER: u64 = 1_000_000_000;
+pub(crate) const MAX_ROW_NUMBER: u64 = 1_000_000_000;
 
 const MIXED_CASE_FIELDS: &[&str] = &[
     "agency_name",
@@ -446,7 +446,7 @@ impl RowValidator {
     }
 
     /// Nothing is reported for the cells of this column, whatever they hold.
-    #[cfg(all(test, feature = "parallel"))]
+    #[cfg(feature = "parallel")]
     pub(crate) fn is_ignored(&self, column: usize) -> bool {
         let plan = &self.columns[column];
         !plan.is_schema_field && !plan.is_mixed_case && matches!(plan.check, ValueCheck::None)

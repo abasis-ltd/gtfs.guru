@@ -418,7 +418,7 @@ impl GtfsInputReader {
     /// blocks on the producer whenever it runs dry, so this is only worth it
     /// for files large enough to keep the pool busy.
     #[cfg(feature = "parallel")]
-    pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send>(
+    pub(crate) fn read_optional_csv_streaming<T: DeserializeOwned + Send + 'static>(
         &self,
         file_name: &str,
         notices: &mut NoticeContainer,

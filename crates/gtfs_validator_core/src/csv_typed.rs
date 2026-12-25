@@ -807,12 +807,18 @@ fn read_rows<R: TypedRow>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::csv_blocks::read_table;
     use crate::csv_reader::CsvTable;
     use crate::csv_validation::mixed_case_notice;
     use crate::input::read_table_in_memory;
-    use crate::{NoticeContainer, ValidationNotice};
+    use crate::{
+        set_notice_group_limit, set_thorough_mode_enabled, set_validation_country_code,
+        NoticeContainer, ValidationNotice,
+    };
     use serde::de::DeserializeOwned;
     use std::fmt::Debug;
+
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
 
     /// A table with the columns it cannot do without and a usual value for each.
     struct Table {
@@ -1383,6 +1389,200 @@ mod tests {
         let is_taken = taken_cells::<Trip>(&TRIPS, "safe_duration_factor", &cells);
         let count = is_taken.iter().filter(|&&is_taken| is_taken).count();
         assert!(count > 2500, "only {count} were taken");
+    }
+
+    /// The columns of a random table with the cells that are taken there and
+    /// those that are not.
+    type RandomColumns = [(String, Vec<String>, Vec<String>)];
+
+    /// Returns a header row and the lines behind it.
+    fn random_table(columns: &RandomColumns, dice: &mut Dice) -> (Vec<u8>, Vec<u8>) {
+        const ODD_LINES: [&[u8]; 14] = [
+            b"",
+            b"  ",
+            b"x",
+            b",,,",
+            b"x,\"a\nb\"",
+            b"x,\"\n\",\"\"",
+            b"\xEF\xBB\xBF",
+            b"\xEF\xBB\xBFx,y",
+            b"x,\xff,\xe2\x82",
+            b"x\r",
+            // Nothing behind these is read.
+            b"x\ry",
+            b"\r\"x",
+            b"\"x\"y",
+            b"\"",
+        ];
+        let line_end: &[u8] = if dice.one_in(3) { b"\r\n" } else { b"\n" };
+        // One in so many cells or lines is odd. Some tables have none.
+        let odd_cells = *dice.pick(&[3, 30, 300, usize::MAX]);
+        let odd_lines = *dice.pick(&[20, 200, usize::MAX, usize::MAX]);
+
+        let mut header = Vec::new();
+        match dice.below(16) {
+            0 => header.extend_from_slice(BOM),
+            1 => header.extend_from_slice(b"\n\r\n"),
+            _ => {}
+        }
+        for (index, (name, ..)) in columns.iter().enumerate() {
+            if index > 0 {
+                header.push(b',');
+            }
+            let name = match dice.below(200) {
+                0 => name.to_uppercase(),
+                1 => format!("\" {name}\""),
+                2..6 => format!(" {name} "),
+                6..20 => format!("\"{name}\""),
+                _ => name.clone(),
+            };
+            header.extend_from_slice(name.as_bytes());
+        }
+        header.extend_from_slice(line_end);
+
+        let mut lines = Vec::new();
+        let mut row: Vec<&String> = columns
+            .iter()
+            .map(|(_, taken, _)| dice.pick(taken))
+            .collect();
+        for _ in 0..dice.below(150) {
+            if dice.one_in(odd_lines) {
+                lines.extend_from_slice(dice.pick::<&[u8]>(&ODD_LINES));
+            } else {
+                for (index, (_, taken, left)) in columns.iter().enumerate() {
+                    // Values often come several times in a row.
+                    if dice.one_in(odd_cells) && !left.is_empty() {
+                        row[index] = dice.pick(left);
+                    } else if dice.one_in(2) || left.contains(row[index]) {
+                        row[index] = dice.pick(taken);
+                    }
+                    if index > 0 {
+                        lines.push(b',');
+                    }
+                    lines.extend_from_slice(row[index].as_bytes());
+                }
+            }
+            lines.extend_from_slice(line_end);
+        }
+        if dice.one_in(4) {
+            lines.truncate(lines.len().saturating_sub(line_end.len()));
+        }
+        (header, lines)
+    }
+
+    /// Reads random tables in blocks of several sizes and in memory.
+    #[test]
+    fn a_table_is_the_same_whichever_way_it_is_read() {
+        /// Everything a table and its notices can differ in.
+        fn describe<T: Debug>(table: &CsvTable<T>, notices: &NoticeContainer) -> String {
+            let stored: Vec<_> = notices.iter().collect();
+            let (rows, numbers) = (&table.rows, &table.row_numbers);
+            let counts = notices.group_counts();
+            format!(
+                "{:?}\n{rows:?}\n{numbers:?}\n{stored:#?}\n{counts:?}",
+                table.headers
+            )
+        }
+
+        fn check<T: TypedRow + DeserializeOwned + Debug + Send>(table: &Table) {
+            let cells = all_cells();
+            let names = T::COLUMNS
+                .iter()
+                .map(|column| column.name)
+                .chain(["note", "memo"]);
+            let columns: Vec<_> = names
+                .map(|name| {
+                    let is_taken = taken_cells::<T>(table, name, &cells);
+                    let (taken, left): (Vec<_>, Vec<_>) = cells
+                        .iter()
+                        .cloned()
+                        .zip(is_taken)
+                        .partition(|(_, is_taken)| *is_taken);
+                    let cells =
+                        |cells: Vec<(String, bool)>| cells.into_iter().map(|(cell, _)| cell);
+                    (
+                        name.to_string(),
+                        cells(taken).collect(),
+                        cells(left).collect(),
+                    )
+                })
+                .collect::<Vec<(String, Vec<String>, Vec<String>)>>();
+
+            let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
+            let (mut taken, mut slow) = (0, 0);
+            for case in 0..200 {
+                // A table needs some of its columns, in any order.
+                let is_required =
+                    |name: &str| table.columns.iter().any(|(needed, _)| *needed == name);
+                let mut chosen = columns.clone();
+                chosen.retain(|(name, ..)| is_required(name) || dice.one_in(3));
+                for index in 1..chosen.len() {
+                    chosen.swap(index, dice.below(index + 1));
+                }
+                let (header, lines) = random_table(&chosen, &mut dice);
+                let data = [header, lines.clone()].concat();
+
+                let _limit = set_notice_group_limit(*dice.pick(&[None, Some(0), Some(1), Some(3)]));
+                let _thorough = set_thorough_mode_enabled(dice.one_in(3));
+                let country = dice.one_in(5).then(|| "US".to_string());
+                let _country = set_validation_country_code(country);
+                let keep_errors = dice.one_in(2);
+                let pool = StringPool::new();
+
+                let mut notices = NoticeContainer::new();
+                let general: CsvTable<T> =
+                    read_table_in_memory(table.file, &data, &mut notices, &pool, |_, _| {
+                        keep_errors
+                    })
+                    .expect("a readable table");
+                let expected = describe(&general, &notices);
+                for block_bytes in [1 + dice.below(40), 100 + dice.below(1000), 1 << 16] {
+                    let mut notices = NoticeContainer::new();
+                    let in_blocks: CsvTable<T> = read_table(
+                        table.file,
+                        block_bytes,
+                        &mut notices,
+                        &pool,
+                        |_, _| keep_errors,
+                        |blocks| {
+                            blocks
+                                .pump(data.as_slice(), data.len() as u64)
+                                .expect("slice read");
+                            Ok(true)
+                        },
+                    )
+                    .expect("a readable table")
+                    .expect("a table that is there");
+                    let actual = describe(&in_blocks, &notices);
+                    let mut lines = actual.lines().zip(expected.lines());
+                    assert!(
+                        actual == expected,
+                        "{} {case} in blocks of {block_bytes} bytes: {:?}\n{:?}",
+                        table.file,
+                        lines.find(|(actual, expected)| actual != expected),
+                        String::from_utf8_lossy(&data)
+                    );
+                }
+
+                let names: Vec<&str> = chosen.iter().map(|(name, ..)| name.as_str()).collect();
+                let plan = plan::<T>(table.file, &names.join(",")).expect("the usual names");
+                if let Ok(rows) = plan.read(lines, &mut IdCache::new(&pool, 0)) {
+                    taken += rows.rows.len() - rows.slow.len();
+                    slow += rows.slow.len();
+                }
+            }
+            // Else this test would compare the general code with itself.
+            assert!(
+                taken > 3000 && slow > 300,
+                "{}: {taken} rows, {slow} slow",
+                table.file
+            );
+        }
+        check::<StopTime>(&STOP_TIMES);
+        check::<Shape>(&SHAPES);
+        check::<Trip>(&TRIPS);
+        check::<Stop>(&STOPS);
+        check::<CalendarDate>(&CALENDAR_DATES);
     }
 
     #[test]
