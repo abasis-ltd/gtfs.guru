@@ -1,7 +1,6 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use super::in_order::check_in_order;
 use super::s2_earth::distance_meters;
+use crate::farm_hash::farm_hash_fingerprint_64;
 use crate::java_order::{java_hashmap_iteration_order, java_long_hash};
 use crate::{
     feed::STOPS_FILE, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
@@ -64,16 +63,13 @@ impl Validator for StopTimeTravelSpeedValidator {
             trips_by_id,
         };
 
-        // Trips are grouped in the order `byTripIdAsMap()` iterates them.
+        // Trips are grouped in the order `byTripIdAsMap()` iterates them. Those
+        // of a missing route take part: they have a place in the canonical map.
         let trip_groups = feed.stop_times_by_trip_java_order();
-        let string_hashes = StringHashes::new(feed);
+        let encoded_ids = EncodedIds::new(feed);
         let fingerprint = |(trip_id, indices): &(StringId, &[usize])| {
             let (_, trip) = context.trips_by_id.get(trip_id)?;
-            let route_id = trip.route_id;
-            if route_id.0 == 0 || !context.routes_by_id.contains_key(&route_id) {
-                return None;
-            }
-            let fingerprint = Self::trip_fingerprint(trip, indices, feed, &string_hashes);
+            let fingerprint = Self::trip_fingerprint(trip, indices, feed, &encoded_ids);
             Some((fingerprint, *trip_id))
         };
         #[cfg(feature = "parallel")]
@@ -110,34 +106,36 @@ impl Validator for StopTimeTravelSpeedValidator {
     }
 }
 
-/// Hashes of the strings behind the ids fingerprints are made of. `StringId`
-/// values are assigned by racing parallel CSV workers and differ between runs,
-/// so fingerprints must hash the resolved strings instead: the pattern
-/// iteration order (and thus the capped notice sample) depends on them.
-struct StringHashes(FxHashMap<StringId, u64>);
+/// The ids of stops and routes as the canonical fingerprint takes them in: the
+/// length, then the UTF-16 code units, all little-endian.
+struct EncodedIds(FxHashMap<StringId, Box<[u8]>>);
 
-impl StringHashes {
+impl EncodedIds {
     fn new(feed: &GtfsFeed) -> Self {
         let stops = feed.stops.rows.iter().map(|stop| stop.stop_id);
         let routes = feed.routes.rows.iter().map(|route| route.route_id);
         Self(
             stops
                 .chain(routes)
-                .map(|id| (id, Self::compute(id, feed)))
+                .map(|id| (id, Self::encode(id, feed)))
                 .collect(),
         )
     }
 
-    fn compute(id: StringId, feed: &GtfsFeed) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        feed.pool.with_resolved(id, |value| value.hash(&mut hasher));
-        hasher.finish()
+    fn encode(id: StringId, feed: &GtfsFeed) -> Box<[u8]> {
+        feed.pool.with_resolved(id, |value| {
+            let len = value.encode_utf16().count() as i32;
+            let units = value.encode_utf16().flat_map(u16::to_le_bytes);
+            len.to_le_bytes().into_iter().chain(units).collect()
+        })
     }
 
-    /// Ids of stops that do not exist are not in the table.
-    fn get(&self, id: StringId, feed: &GtfsFeed) -> u64 {
-        let known = self.0.get(&id).copied();
-        known.unwrap_or_else(|| Self::compute(id, feed))
+    fn append_to(&self, bytes: &mut Vec<u8>, id: StringId, feed: &GtfsFeed) {
+        match self.0.get(&id) {
+            Some(encoded) => bytes.extend_from_slice(encoded),
+            // Ids of stops and routes that do not exist are not in the table.
+            None => bytes.extend_from_slice(&Self::encode(id, feed)),
+        }
     }
 }
 
@@ -239,30 +237,25 @@ impl StopTimeTravelSpeedValidator {
         }
     }
 
+    /// The canonical fingerprint of a trip. It takes a blank time for midnight.
     fn trip_fingerprint(
         trip: &gtfs_guru_model::Trip,
         indices: &[usize],
         feed: &GtfsFeed,
-        string_hashes: &StringHashes,
+        encoded_ids: &EncodedIds,
     ) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        string_hashes.get(trip.route_id, feed).hash(&mut hasher);
-        indices.len().hash(&mut hasher);
+        let mut bytes = Vec::new();
+        encoded_ids.append_to(&mut bytes, trip.route_id, feed);
+        bytes.extend_from_slice(&(indices.len() as i32).to_le_bytes());
         for &index in indices {
             let stop_time = &feed.stop_times.rows[index];
-            string_hashes.get(stop_time.stop_id, feed).hash(&mut hasher);
-            stop_time
-                .arrival_time
-                .map(|time| time.total_seconds())
-                .unwrap_or(-1)
-                .hash(&mut hasher);
-            stop_time
-                .departure_time
-                .map(|time| time.total_seconds())
-                .unwrap_or(-1)
-                .hash(&mut hasher);
+            encoded_ids.append_to(&mut bytes, stop_time.stop_id, feed);
+            for time in [stop_time.arrival_time, stop_time.departure_time] {
+                let seconds = time.unwrap_or_default().total_seconds();
+                bytes.extend_from_slice(&seconds.to_le_bytes());
+            }
         }
-        hasher.finish()
+        farm_hash_fingerprint_64(&bytes)
     }
 }
 
@@ -420,16 +413,17 @@ fn push_travel_speed_notice(
     notice.insert_context_field("stopSequence1", stop_time1.stop_sequence);
     notice.insert_context_field("stopId1", feed.pool.resolve(stop_time1.stop_id).as_str());
     notice.insert_context_field("stopName1", stop1.stop_name.as_deref().unwrap_or(""));
-    if let Some(departure) = stop_time1.departure_time {
-        notice.insert_context_field("departureTime1", departure);
-    }
+    // Blank here only for a trip that shares a fingerprint with one that has
+    // midnight in this place.
+    notice.insert_context_field(
+        "departureTime1",
+        stop_time1.departure_time.unwrap_or_default(),
+    );
     notice.insert_context_field("csvRowNumber2", feed.stop_times.row_number(index2));
     notice.insert_context_field("stopSequence2", stop_time2.stop_sequence);
     notice.insert_context_field("stopId2", feed.pool.resolve(stop_time2.stop_id).as_str());
     notice.insert_context_field("stopName2", stop2.stop_name.as_deref().unwrap_or(""));
-    if let Some(arrival) = stop_time2.arrival_time {
-        notice.insert_context_field("arrivalTime2", arrival);
-    }
+    notice.insert_context_field("arrivalTime2", stop_time2.arrival_time.unwrap_or_default());
     notice.field_order = vec![
         "tripCsvRowNumber".into(),
         "tripId".into(),
@@ -713,6 +707,41 @@ mod tests {
         feed.stops.rows.push(elsewhere);
         let found = notices_of(&feed, CODE_FAST_TRAVEL_CONSECUTIVE);
         assert_eq!(found, [("T1".to_string(), 2, 3, 5_815)]);
+    }
+
+    #[test]
+    fn groups_follow_the_canonical_fingerprints() {
+        let calls: Vec<[Call; 2]> = (1..9)
+            .map(|i| [("S1", Some(i), Some(i)), ("S3", Some(i + 60), Some(i + 60))])
+            .collect();
+        let ids: Vec<String> = (1..9).map(|i| format!("T{i}")).collect();
+        let trips: Vec<(&str, &[Call])> = ids
+            .iter()
+            .zip(&calls)
+            .map(|(id, calls)| (id.as_str(), calls.as_slice()))
+            .collect();
+        let feed = feed_with_trips(&trips);
+        let order: Vec<String> = notices_of(&feed, CODE_FAST_TRAVEL_CONSECUTIVE)
+            .into_iter()
+            .map(|(trip_id, ..)| trip_id)
+            .collect();
+        assert_eq!(order, ["T3", "T2", "T1", "T5", "T7", "T4", "T6", "T8"]);
+    }
+
+    #[test]
+    fn fingerprint_matches_the_canonical_one() {
+        let mut feed = feed_with_trips(&[("T1", &[("S1", None, Some(60))])]);
+        // The length of an id counts UTF-16 code units, not bytes.
+        feed.stop_times.rows[0].stop_id = feed.pool.intern("Sé");
+        assert_eq!(
+            StopTimeTravelSpeedValidator::trip_fingerprint(
+                &feed.trips.rows[0],
+                &[0],
+                &feed,
+                &EncodedIds::new(&feed),
+            ),
+            0xd1cc_4f33_bf94_ef8c
+        );
     }
 
     #[test]

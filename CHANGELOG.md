@@ -13,6 +13,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   without times. Such pairs were skipped, so too fast a trip between them went
   unnoticed. This notice and `fast_travel_between_far_stops` now agree with
   the canonical validator on totals, distances and rows.
+- The fast travel notices are listed in the order of the canonical validator,
+  so a report that is cut at 1,000 notices shows the same ones.
 
 ## [1.3.0] - 2026-12-22
 

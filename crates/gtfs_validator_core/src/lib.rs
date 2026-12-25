@@ -32,6 +32,7 @@ pub mod csv_univocity;
 mod csv_validation;
 pub mod diff;
 pub mod engine;
+mod farm_hash;
 pub mod feed;
 pub mod fix;
 mod fix_suggest;
