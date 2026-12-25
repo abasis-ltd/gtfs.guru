@@ -331,6 +331,10 @@ impl NoticeContainer {
         }
     }
 
+    pub(crate) fn empty_with_same_limit(&self) -> Self {
+        Self::with_group_limit(self.group_limit)
+    }
+
     pub fn push(&mut self, notice: ValidationNotice) {
         let sev = severity_index(notice.severity);
         self.severity_totals[sev] += 1;

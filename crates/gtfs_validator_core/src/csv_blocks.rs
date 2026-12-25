@@ -340,13 +340,17 @@ impl<T: 'static> Block<T> {
             changed = Some(text);
         }
         let decoded = replace_invalid_utf8(changed.as_deref().unwrap_or(&raw));
-        let (raw, text) = match decoded.or(changed) {
+        let (raw, mut text) = match decoded.or(changed) {
             Some(text) => (Some(raw), text),
             None => (None, raw),
         };
 
         let mut counter = RecordCounter::new(at_file_start);
-        // A second BOM at the start of the file is for the counter to judge.
+        // Match skip_utf8_bom in the in-memory reader. After normalization
+        // a second mark is outside the byte offsets reported by csv.
+        if at_file_start && text.starts_with(BOM) {
+            text.drain(..BOM.len());
+        }
         let plain = scanner.line_endings_are_clean()
             && memchr::memchr(b'"', &text).is_none()
             && !text.starts_with(BOM);
@@ -1228,6 +1232,7 @@ mod tests {
             "trip_id,stop_sequence\n",
             "trip_id,stop_sequence",
             "\u{feff}trip_id,stop_sequence\r\nT1,1\r\nT2,boom\r\nT3,3\r\n",
+            "\u{feff}\u{feff}trip_id,stop_sequence\r\nT1,1\r\nT2,boom\r\nT3,3\r\n",
             // Blank lines before the header, between rows and at the end.
             "\n\r\n\ntrip_id,stop_sequence\n\n\nT1,x\n\r\n\nT2,y\n\n",
             // Quoted line feeds, and a quote that is never closed.

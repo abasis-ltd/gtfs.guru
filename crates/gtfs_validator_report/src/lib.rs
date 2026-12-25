@@ -562,6 +562,43 @@ impl<'a> ReportSummaryContext<'a> {
     }
 }
 
+// Java runs foreign-key validators in class-name order. Most are named
+// Gtfs<Table><Field>ForeignKeyValidator, with a few handwritten exceptions.
+// Keep file order within each validator, including repeated references.
+fn foreign_key_order(notice: &ValidationNotice) -> (u8, &str) {
+    let field = |key: &str| {
+        notice
+            .context
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    let column = field("childFieldName");
+    let table = match (field("childFilename"), column) {
+        ("fare_leg_join_rules.txt", "from_network_id" | "to_network_id") => 0,
+        ("attributions.txt", _) => 1,
+        ("fare_attributes.txt", _) => 2,
+        ("fare_leg_join_rules.txt", _) => 3,
+        ("fare_leg_rules.txt", _) => 4,
+        ("fare_products.txt", _) => 5,
+        ("fare_rules.txt", _) => 6,
+        ("fare_transfer_rules.txt", _) => 7,
+        ("frequencies.txt", _) => 8,
+        ("pathways.txt", _) => 9,
+        ("routes.txt", _) => 10,
+        ("route_networks.txt", _) => 11,
+        ("stop_areas.txt", _) => 12,
+        ("stops.txt", _) => 13,
+        ("stop_times.txt", "location_id") => 17,
+        ("stop_times.txt", _) => 14,
+        ("transfers.txt", _) => 15,
+        ("trips.txt", _) => 16,
+        ("timeframes.txt", _) => 18,
+        _ => 19,
+    };
+    (table, column)
+}
+
 fn build_notice_reports(container: &NoticeContainer) -> Vec<NoticeReport> {
     let mut grouped: BTreeMap<(String, u8), Vec<&ValidationNotice>> = BTreeMap::new();
     for notice in container.iter() {
@@ -570,8 +607,11 @@ fn build_notice_reports(container: &NoticeContainer) -> Vec<NoticeReport> {
     }
 
     let mut reports = Vec::new();
-    for notices in grouped.values() {
+    for notices in grouped.values_mut() {
         let first = notices[0];
+        if first.code == "foreign_key_violation" {
+            notices.sort_by_cached_key(|n| foreign_key_order(n));
+        }
         let sample_notices = notices
             .iter()
             .take(MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY)
@@ -1504,6 +1544,34 @@ mod tests {
         NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity, ValidationNotice,
     };
     use std::collections::{BTreeSet, HashMap};
+
+    #[test]
+    fn foreign_keys_follow_validator_order_then_input_order() {
+        let mut notices = NoticeContainer::new();
+        for (file, field, row) in [
+            ("timeframes.txt", "service_id", 9),
+            ("transfers.txt", "to_stop_id", 2),
+            ("transfers.txt", "from_stop_id", 2),
+            ("transfers.txt", "from_stop_id", 3),
+            ("trips.txt", "service_id", 4),
+        ] {
+            let mut n =
+                ValidationNotice::new("foreign_key_violation", NoticeSeverity::Error, "missing");
+            n.insert_context_field("childFilename", file);
+            n.insert_context_field("childFieldName", field);
+            n.insert_context_field("csvRowNumber", row);
+            notices.push(n);
+        }
+        let samples =
+            serde_json::to_value(&build_notice_reports(&notices)[0].sample_notices).unwrap();
+        let rows: Vec<_> = samples
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["csvRowNumber"].as_i64().unwrap())
+            .collect();
+        assert_eq!(rows, [2, 3, 2, 4, 9]);
+    }
 
     #[test]
     fn groups_notices_by_code_and_severity() {

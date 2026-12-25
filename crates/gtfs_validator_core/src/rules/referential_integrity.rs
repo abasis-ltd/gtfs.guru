@@ -295,6 +295,11 @@ impl Validator for ReferentialIntegrityValidator {
                     .iter()
                     .any(|row| missing(row).iter().any(Option::is_some))
             });
+            // Keep a bounded sample per field during this single pass.
+            // Merging in validator order lets drop-offs take precedence
+            // over pickups even when both exceed the sample limit.
+            let mut columns: [NoticeContainer; 5] =
+                std::array::from_fn(|_| notices.empty_with_same_limit());
             let mut buffer = Vec::new();
             for run in patterns.runs() {
                 let missing_trip =
@@ -306,26 +311,30 @@ impl Validator for ReferentialIntegrityValidator {
                 for (index, row) in rows.rows.iter().enumerate() {
                     let trip =
                         missing_trip.then_some((run.trip_id, "trip_id", TRIPS_FILE, "trip_id"));
-                    for (id, field, parent, key) in
-                        trip.into_iter().chain(missing(row).into_iter().flatten())
+                    let [stop, group, pickup, drop_off] = missing(row);
+                    for (column, reference) in columns
+                        .iter_mut()
+                        .zip([drop_off, group, pickup, stop, trip])
                     {
-                        notices.push_with(
-                            CODE_FOREIGN_KEY_VIOLATION,
-                            NoticeSeverity::Error,
-                            || {
-                                missing_ref_notice(
-                                    CODE_FOREIGN_KEY_VIOLATION,
-                                    STOP_TIMES_FILE,
-                                    field,
-                                    parent,
-                                    key,
-                                    feed.pool.resolve(id).as_str(),
-                                    rows.row_number(index),
-                                )
-                            },
-                        );
+                        let Some((id, field, parent, key)) = reference else {
+                            continue;
+                        };
+                        column.push_with(CODE_FOREIGN_KEY_VIOLATION, NoticeSeverity::Error, || {
+                            missing_ref_notice(
+                                CODE_FOREIGN_KEY_VIOLATION,
+                                STOP_TIMES_FILE,
+                                field,
+                                parent,
+                                key,
+                                feed.pool.resolve(id).as_str(),
+                                rows.row_number(index),
+                            )
+                        });
                     }
                 }
+            }
+            for column in columns {
+                notices.merge(column);
             }
         }
         if trips_ok {
@@ -761,7 +770,9 @@ impl Validator for ReferentialIntegrityValidator {
             }
         }
 
-        if location_group_stops_ok {
+        // Java 9.0.1 has no foreign-key validators for this join table.
+        // Keep both checks available to callers requesting extra diagnostics.
+        if location_group_stops_ok && thorough_mode_enabled() {
             if let Some(location_group_stops) = &feed.location_group_stops {
                 for (index, row) in location_group_stops.rows.iter().enumerate() {
                     let row_number = location_group_stops.row_number(index);
@@ -901,83 +912,57 @@ impl Validator for ReferentialIntegrityValidator {
 
         if fare_rules_ok {
             if let Some(fare_rules) = &feed.fare_rules {
-                for (index, rule) in fare_rules.rows.iter().enumerate() {
-                    let row_number = fare_rules.row_number(index);
-                    if fare_attributes_ok {
-                        let fare_id = rule.fare_id;
-                        if fare_id.0 != 0 && !fare_ids.contains(&fare_id) {
-                            let val = feed.pool.resolve(fare_id);
-                            notices.push(missing_ref_notice(
-                                CODE_FOREIGN_KEY_VIOLATION,
-                                FARE_RULES_FILE,
-                                "fare_id",
-                                FARE_ATTRIBUTES_FILE,
-                                "fare_id",
-                                val.as_str(),
-                                row_number,
-                            ));
-                        }
-                    }
-                    if routes_ok {
-                        if let Some(route_id) = rule.route_id.filter(|id| id.0 != 0) {
-                            if feed.routes.position(route_id).is_none() {
-                                let val = feed.pool.resolve(route_id);
-                                notices.push(missing_ref_notice(
+                // Java checks one column at a time. Visit them in validator
+                // order before the sample limit discards later violations.
+                use gtfs_guru_model::{FareRule, StringId};
+                let mut check =
+                    |field,
+                     parent,
+                     parent_field,
+                     missing: &dyn Fn(&FareRule) -> Option<StringId>| {
+                        for (index, rule) in fare_rules.rows.iter().enumerate() {
+                            if let Some(id) = missing(rule).filter(|id| id.0 != 0) {
+                                notices.push_with(
                                     CODE_FOREIGN_KEY_VIOLATION,
-                                    FARE_RULES_FILE,
-                                    "route_id",
-                                    ROUTES_FILE,
-                                    "route_id",
-                                    val.as_str(),
-                                    row_number,
-                                ));
+                                    NoticeSeverity::Error,
+                                    || {
+                                        missing_ref_notice(
+                                            CODE_FOREIGN_KEY_VIOLATION,
+                                            FARE_RULES_FILE,
+                                            field,
+                                            parent,
+                                            parent_field,
+                                            feed.pool.resolve(id).as_str(),
+                                            fare_rules.row_number(index),
+                                        )
+                                    },
+                                );
                             }
                         }
-                    }
-                    if stops_ok {
-                        if let Some(origin_id) = rule.origin_id.filter(|id| id.0 != 0) {
-                            if !zone_ids.contains(&origin_id) {
-                                let val = feed.pool.resolve(origin_id);
-                                notices.push(missing_ref_notice(
-                                    CODE_FOREIGN_KEY_VIOLATION,
-                                    FARE_RULES_FILE,
-                                    "origin_id",
-                                    STOPS_FILE,
-                                    "zone_id",
-                                    val.as_str(),
-                                    row_number,
-                                ));
-                            }
-                        }
-                        if let Some(destination_id) = rule.destination_id.filter(|id| id.0 != 0) {
-                            if !zone_ids.contains(&destination_id) {
-                                let val = feed.pool.resolve(destination_id);
-                                notices.push(missing_ref_notice(
-                                    CODE_FOREIGN_KEY_VIOLATION,
-                                    FARE_RULES_FILE,
-                                    "destination_id",
-                                    STOPS_FILE,
-                                    "zone_id",
-                                    val.as_str(),
-                                    row_number,
-                                ));
-                            }
-                        }
-                        if let Some(contains_id) = rule.contains_id.filter(|id| id.0 != 0) {
-                            if !zone_ids.contains(&contains_id) {
-                                let val = feed.pool.resolve(contains_id);
-                                notices.push(missing_ref_notice(
-                                    CODE_FOREIGN_KEY_VIOLATION,
-                                    FARE_RULES_FILE,
-                                    "contains_id",
-                                    STOPS_FILE,
-                                    "zone_id",
-                                    val.as_str(),
-                                    row_number,
-                                ));
-                            }
-                        }
-                    }
+                    };
+                let missing_zone = |id: &StringId| !zone_ids.contains(id);
+                if stops_ok {
+                    check("contains_id", STOPS_FILE, "zone_id", &|r| {
+                        r.contains_id.filter(missing_zone)
+                    });
+                    check("destination_id", STOPS_FILE, "zone_id", &|r| {
+                        r.destination_id.filter(missing_zone)
+                    });
+                }
+                if fare_attributes_ok {
+                    check("fare_id", FARE_ATTRIBUTES_FILE, "fare_id", &|r| {
+                        (!fare_ids.contains(&r.fare_id)).then_some(r.fare_id)
+                    });
+                }
+                if stops_ok {
+                    check("origin_id", STOPS_FILE, "zone_id", &|r| {
+                        r.origin_id.filter(missing_zone)
+                    });
+                }
+                if routes_ok {
+                    check("route_id", ROUTES_FILE, "route_id", &|r| {
+                        r.route_id.filter(|id| feed.routes.position(*id).is_none())
+                    });
                 }
             }
         }
@@ -1443,6 +1428,17 @@ mod tests {
         let mut notices = NoticeContainer::new();
         ReferentialIntegrityValidator.validate(&feed, &mut notices);
 
+        let mut capped = NoticeContainer::with_group_limit(Some(1));
+        ReferentialIntegrityValidator.validate(&feed, &mut capped);
+        assert_eq!(
+            capped.group_total(CODE_FOREIGN_KEY_VIOLATION, NoticeSeverity::Error),
+            3
+        );
+        assert_eq!(
+            capped.iter().next().unwrap().context["childFieldName"],
+            "drop_off_booking_rule_id"
+        );
+
         let mut refs: Vec<(u64, String, String)> = notices
             .iter()
             .map(|notice| {
@@ -1521,6 +1517,67 @@ mod tests {
         assert_eq!(
             dangling_references(&feed),
             [(STOPS_FILE.into(), "level_id".into(), "L1".into())]
+        );
+    }
+
+    #[test]
+    fn fare_zone_samples_take_destinations_before_origins() {
+        let mut feed = GtfsFeed::default();
+        feed.fare_rules = Some(CsvTable {
+            headers: vec!["origin_id".into(), "destination_id".into()],
+            rows: vec![
+                gtfs_guru_model::FareRule {
+                    origin_id: Some(feed.pool.intern("A")),
+                    destination_id: Some(feed.pool.intern("B")),
+                    ..Default::default()
+                };
+                2
+            ],
+            row_numbers: vec![2, 3],
+        });
+        let mut notices = NoticeContainer::with_group_limit(Some(2));
+        ReferentialIntegrityValidator.validate(&feed, &mut notices);
+        assert_eq!(
+            notices.group_total(CODE_FOREIGN_KEY_VIOLATION, NoticeSeverity::Error),
+            4
+        );
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|n| n.context["childFieldName"] == "destination_id")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn location_group_stop_references_are_thorough_only() {
+        let mut feed = GtfsFeed::default();
+        feed.location_group_stops = Some(CsvTable {
+            headers: vec!["location_group_id".into(), "stop_id".into()],
+            rows: vec![gtfs_guru_model::LocationGroupStop {
+                location_group_id: feed.pool.intern("G1"),
+                stop_id: feed.pool.intern("S1"),
+            }],
+            row_numbers: vec![2],
+        });
+        let _default = crate::validation_context::set_thorough_mode_enabled(false);
+        assert!(dangling_references(&feed).is_empty());
+        let _thorough = crate::validation_context::set_thorough_mode_enabled(true);
+        assert_eq!(
+            dangling_references(&feed),
+            [
+                (
+                    LOCATION_GROUP_STOPS_FILE.into(),
+                    "location_group_id".into(),
+                    "G1".into()
+                ),
+                (
+                    LOCATION_GROUP_STOPS_FILE.into(),
+                    "stop_id".into(),
+                    "S1".into()
+                ),
+            ]
         );
     }
 

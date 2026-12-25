@@ -92,13 +92,17 @@ and this project follows [Semantic Versioning](https://semver.org/).
   location groups are defined, with those of stops and locations. It used to
   read `location_group_stops.txt`, which only refers to them. The notices come
   in the canonical order.
-- `foreign_key_violation` is reported for `stops.level_id` when `levels.txt` is
-  absent, and for all references to stops, such as those of transfers and
-  pathways, when `stops.txt` is absent. A feed that names levels without
-  having the file gets errors it did not get before, as from the canonical
-  validator.
+- `foreign_key_violation` covers missing `levels.txt` and references to an
+  absent `stops.txt` from tables such as transfers and pathways. Checks of
+  `location_group_stops.txt` references are available with `--thorough`.
 - A row of `fare_rules.txt` that names an unknown fare or route gets one
-  `foreign_key_violation` for it, not two.
+  error per invalid field. Unreadable network tables no longer trigger
+  spurious network errors in `fare_leg_join_rules.txt`.
+- Reports group foreign-key samples in Java validator order. Fare rules and
+  stop times take samples by column so the first 1,000 examples for a field
+  stay in file order even when many rows contain several broken references.
+- The block reader reports the same byte offsets as the in-memory reader on
+  CSV files with two leading UTF-8 byte order marks.
 - `csv_parsing_failed` is no longer added for a broken row in a file whose
   header has an error, such as a missing required column. The canonical
   validator reports the header and does not read the rows.
