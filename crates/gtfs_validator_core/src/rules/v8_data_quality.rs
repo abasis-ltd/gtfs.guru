@@ -198,12 +198,9 @@ impl Validator for TripWithShapeDistTraveledButNoShapeDistancesValidator {
             return;
         };
         let mut shape_completeness: FxHashMap<_, (usize, usize)> = FxHashMap::default();
-        for shape in &shapes.rows {
-            let entry = shape_completeness.entry(shape.shape_id).or_default();
-            entry.0 += 1;
-            if shape.shape_dist_traveled.is_some() {
-                entry.1 += 1;
-            }
+        for line in shapes.packed().lines() {
+            let with_distance = (0..line.len()).filter(|&at| line.distance(at).is_some());
+            shape_completeness.insert(line.shape_id(), (line.len(), with_distance.count()));
         }
         // The first row wins for a duplicated trip_id, as in the canonical index.
         let mut trips: FxHashMap<StringId, (usize, &gtfs_guru_model::Trip)> = FxHashMap::default();

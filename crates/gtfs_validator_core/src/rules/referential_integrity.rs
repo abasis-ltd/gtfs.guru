@@ -97,20 +97,9 @@ impl Validator for ReferentialIntegrityValidator {
         } else {
             FxHashSet::default()
         };
-        let shape_ids: FxHashSet<gtfs_guru_model::StringId> = if shapes_ok {
-            feed.shapes
-                .as_ref()
-                .map(|table| {
-                    table
-                        .rows
-                        .iter()
-                        .map(|shape| shape.shape_id)
-                        .filter(|id| id.0 != 0)
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            FxHashSet::default()
+        let has_shape = |shape_id| {
+            let shapes = feed.shapes.as_ref();
+            shapes.is_some_and(|shapes| shapes.packed().position(shape_id).is_some())
         };
         let area_ids: FxHashSet<gtfs_guru_model::StringId> = if areas_ok {
             feed.areas
@@ -402,7 +391,7 @@ impl Validator for ReferentialIntegrityValidator {
                 }
                 if shapes_ok {
                     if let Some(shape_id) = trip.shape_id.filter(|id| id.0 != 0) {
-                        if !shape_ids.contains(&shape_id) {
+                        if !has_shape(shape_id) {
                             let shape_id_value = feed.pool.resolve(shape_id);
                             notices.push(missing_ref_notice(
                                 CODE_FOREIGN_KEY_VIOLATION,
@@ -1211,7 +1200,7 @@ fn missing_ref_notice(
 mod tests {
     use super::*;
     use crate::CsvTable;
-    use gtfs_guru_model::{Route, RouteType, Stop, StopTime, Trip};
+    use gtfs_guru_model::{Route, RouteType, Shape, Stop, StopTime, Trip};
 
     #[test]
     fn detects_missing_trip_id_in_stop_times() {
@@ -1354,6 +1343,43 @@ mod tests {
                 .unwrap(),
             "route_id"
         );
+    }
+
+    #[test]
+    fn detects_missing_shape_id_in_trips() {
+        let mut feed = GtfsFeed::default();
+        let trip = |shape_id| Trip {
+            shape_id: Some(feed.pool.intern(shape_id)),
+            ..Default::default()
+        };
+        feed.trips = CsvTable {
+            rows: ["SH1", "NONEXISTENT", ""].map(trip).into(),
+            ..Default::default()
+        }
+        .into();
+        let missing = |feed: &GtfsFeed| -> Vec<_> {
+            let mut notices = NoticeContainer::new();
+            ReferentialIntegrityValidator.validate(feed, &mut notices);
+            let notices = notices.iter();
+            notices
+                .map(|notice| notice.context["fieldValue"].clone())
+                .collect()
+        };
+
+        // Without shapes.txt every reference leads nowhere.
+        assert_eq!(missing(&feed), ["SH1", "NONEXISTENT"]);
+        let point = |shape_id| Shape {
+            shape_id: feed.pool.intern(shape_id),
+            ..Default::default()
+        };
+        feed.shapes = Some(
+            CsvTable {
+                rows: ["", "SH1"].map(point).into(),
+                ..Default::default()
+            }
+            .into(),
+        );
+        assert_eq!(missing(&feed), ["NONEXISTENT"]);
     }
 
     #[test]

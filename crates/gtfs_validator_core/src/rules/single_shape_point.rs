@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-
+use crate::java_order::{java_hashmap_iteration_order, java_string_hash};
+use crate::shape_lines::ShapeLine;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 
 const CODE_SINGLE_SHAPE_POINT: &str = "single_shape_point";
@@ -17,27 +17,21 @@ impl Validator for SingleShapePointValidator {
             return;
         };
 
-        let mut counts: HashMap<gtfs_guru_model::StringId, (usize, u64)> = HashMap::new();
-        for (index, shape) in shapes.rows.iter().enumerate() {
-            let shape_id = shape.shape_id;
-            if shape_id.0 == 0 {
-                continue;
-            }
-            let entry = counts
-                .entry(shape_id)
-                .or_insert((0, shapes.row_number(index)));
-            entry.0 += 1;
-        }
-
-        for (shape_id, (count, row_number)) in counts {
-            if count == 1 {
-                let shape_id_value = feed.pool.resolve(shape_id);
+        // The canonical validator counts in a Java hash map and reports in the
+        // order of that map.
+        let lines: Vec<ShapeLine> = shapes.packed().lines().collect();
+        let lines = java_hashmap_iteration_order(&lines, |line| {
+            feed.pool.with_resolved(line.shape_id(), java_string_hash)
+        });
+        for line in lines {
+            if line.len() == 1 {
+                let shape_id_value = feed.pool.resolve(line.shape_id());
                 let mut notice = ValidationNotice::new(
                     CODE_SINGLE_SHAPE_POINT,
                     NoticeSeverity::Warning,
                     "shape has a single point",
                 );
-                notice.insert_context_field("csvRowNumber", row_number);
+                notice.insert_context_field("csvRowNumber", line.first_row());
                 notice.insert_context_field("shapeId", shape_id_value.as_str());
                 notice.field_order = vec!["csvRowNumber".into(), "shapeId".into()];
                 notices.push(notice);
@@ -69,6 +63,30 @@ mod tests {
         SingleShapePointValidator.validate(&feed, &mut notices);
 
         assert!(notices.iter().any(|n| n.code == CODE_SINGLE_SHAPE_POINT));
+    }
+
+    #[test]
+    fn reports_in_the_canonical_order() {
+        let mut feed = GtfsFeed::default();
+        let point = |shape_id| Shape {
+            shape_id: feed.pool.intern(shape_id),
+            ..Default::default()
+        };
+        feed.shapes = Some(Shapes::from(CsvTable {
+            headers: Vec::new(),
+            rows: ["b", "a", "", "q", "a", "c"].map(point).into(),
+            row_numbers: vec![2, 3, 4, 6, 7, 8],
+        }));
+
+        let mut notices = NoticeContainer::new();
+        SingleShapePointValidator.validate(&feed, &mut notices);
+
+        let field = |name: &str| -> Vec<_> {
+            let notices = notices.iter();
+            notices.map(|notice| notice.context[name].clone()).collect()
+        };
+        assert_eq!(field("shapeId"), ["q", "b", "c"]);
+        assert_eq!(field("csvRowNumber"), [6, 2, 8]);
     }
 
     #[test]
