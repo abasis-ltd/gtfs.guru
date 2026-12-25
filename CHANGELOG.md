@@ -23,9 +23,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
   first column unknown.
 - When an archive holds a file twice, the first copy is validated, as in the
   canonical validator. Before, tables below 32 MB were read from the last.
-- With `--thorough`, messages about rows that cannot be parsed quote the same
-  byte positions whatever the size of the table. They differed when a table of
-  32 MB or more was not valid UTF-8.
+- Tables of 32 MB and more get the same report as smaller ones in two rare
+  cases: with `--thorough`, the byte positions in messages about rows that
+  cannot be parsed when the table is not valid UTF-8; and which rows before an
+  unescaped quote or an overlong last line are still reported.
 
 ## [1.3.0] - 2026-12-22
 

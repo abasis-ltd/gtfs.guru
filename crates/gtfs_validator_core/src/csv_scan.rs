@@ -190,6 +190,12 @@ impl CsvByteScanner {
         }
     }
 
+    /// Data records completed so far, or before the failure if there was one.
+    #[cfg(feature = "parallel")]
+    pub(crate) fn records(&self) -> u64 {
+        self.record
+    }
+
     #[cfg(feature = "parallel")]
     pub(crate) fn has_failed(&self) -> bool {
         self.state == QuoteState::Failed
@@ -553,7 +559,7 @@ impl ScanReport {
 
 /// The CSV row a row-level notice is about. Some rules store it in the notice
 /// itself and some only in its context.
-pub(crate) fn notice_row(notice: &ValidationNotice) -> Option<u64> {
+fn notice_row(notice: &ValidationNotice) -> Option<u64> {
     notice.row.or_else(|| {
         notice
             .context

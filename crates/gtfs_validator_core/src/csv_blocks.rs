@@ -27,7 +27,7 @@ use serde::de::DeserializeOwned;
 use crate::csv_reader::{
     deserialize_validate_record, map_csv_error, with_worker_context, CsvParseError, CsvTable,
 };
-use crate::csv_scan::{notice_row, CsvByteScanner};
+use crate::csv_scan::CsvByteScanner;
 use crate::csv_univocity::{needs_normalization, Normalizer};
 use crate::csv_validation::{validate_headers, RowValidator};
 use crate::validation_context::ValidationContextState;
@@ -234,16 +234,6 @@ impl Block {
         self.raw.unwrap_or(self.text)
     }
 
-    /// Whether the next block can be read on its own. Once the scanner has
-    /// failed no later record counts, so where they start no longer matters,
-    /// unless it is the header row that is still unfinished.
-    fn is_complete(&self) -> bool {
-        let between_records = !self.counter.inside_record;
-        self.last
-            || (self.scanner.has_failed() && (between_records || !self.scanner.in_header()))
-            || (self.scanner.is_at_line_start() && between_records)
-    }
-
     /// Continues this block, whose end fell inside a record, with the bytes
     /// that follow it.
     fn append(&mut self, raw: &[u8], last: bool) {
@@ -292,9 +282,10 @@ struct ParsedBlock<T> {
     rows: Vec<T>,
     row_numbers: Vec<u64>,
     errors: Vec<CsvParseError>,
+    /// Notices of the rows that are settled, see [`consume`].
     notices: Vec<ValidationNotice>,
-    /// Number of the last row, parsable or not.
-    last_row: Option<u64>,
+    /// The other notices with their rows.
+    held: Vec<(u64, ValidationNotice)>,
 }
 
 /// What the header row determines.
@@ -345,7 +336,12 @@ fn block_reader<R: Read>(input: R) -> csv::Reader<R> {
 }
 
 impl ParseJob {
-    fn parse<T: DeserializeOwned>(&self, file_name: &str, header: &Header) -> ParsedBlock<T> {
+    fn parse<T: DeserializeOwned>(
+        &self,
+        file_name: &str,
+        header: &Header,
+        settled: u64,
+    ) -> ParsedBlock<T> {
         let text = &self.text[self.offset..];
         let guard = bom_guard(!text.starts_with(BOM));
         let shift = guard.len() as u64;
@@ -356,7 +352,7 @@ impl ParseJob {
             row_numbers: Vec::new(),
             errors: Vec::new(),
             notices: Vec::new(),
-            last_row: None,
+            held: Vec::new(),
         };
         let mut record = csv::ByteRecord::new();
         let mut trimmed = csv::StringRecord::new();
@@ -389,7 +385,6 @@ impl ParseJob {
             // `Position::record()` counts the header as 0, so this is the
             // 1-based row number, whatever the line terminator.
             let row_number = position.record() + 1;
-            parsed.last_row = Some(row_number);
             record.set_position(Some(position));
 
             let result;
@@ -408,7 +403,13 @@ impl ParseJob {
                 },
                 &mut trimmed,
             );
-            parsed.notices.extend(notices);
+            if row_number <= settled {
+                parsed.notices.extend(notices);
+            } else {
+                parsed
+                    .held
+                    .extend(notices.into_iter().map(|notice| (row_number, notice)));
+            }
             match result {
                 Ok(row) => {
                     parsed.rows.push(row);
@@ -497,12 +498,13 @@ fn consume<T: DeserializeOwned + Send>(
     let mut table = CsvTable::<T>::default();
     let mut errors: Vec<CsvParseError> = Vec::new();
     let mut header: Option<Header> = None;
-    // Notices of the last row read. Whether Java gets to report them depends
-    // on the record after it, which may be in the next batch.
-    let mut held: Vec<ValidationNotice> = Vec::new();
-    let mut last_row: Option<u64> = None;
+    // Java reads one record ahead of the row it validates. Whatever comes
+    // next, it gets to the rows up to the number of records its parser has
+    // completed (the header is row 1). The notices of later rows wait for the
+    // records after them, which may be in the next batch.
+    let mut held: Vec<(u64, ValidationNotice)> = Vec::new();
 
-    let mut scanner: Option<CsvByteScanner> = None;
+    let mut scanner = CsvByteScanner::new();
     let mut unfinished: Option<Block> = None;
     let mut position = FilePosition {
         byte: 0,
@@ -520,7 +522,7 @@ fn consume<T: DeserializeOwned + Send>(
             batch.push(block);
         }
 
-        let starts_file = scanner.is_none() && unfinished.is_none();
+        let starts_file = bytes_read == 0 && unfinished.is_none();
         let scanned: Vec<Block> = batch
             .into_par_iter()
             .enumerate()
@@ -538,26 +540,39 @@ fn consume<T: DeserializeOwned + Send>(
                 let last = next.last;
                 block.append(&next.into_raw(), last);
                 block
-            } else if scanner.as_ref().is_some_and(CsvByteScanner::in_header) {
+            } else if bytes_read > 0 && scanner.in_header() {
                 // Nothing but blank lines so far: this block has the header.
                 let last = next.last;
                 Block::scan(next.into_raw(), last, false, true)
             } else {
                 next
             };
-            if !block.is_complete() {
+
+            let already_failed = scanner.has_failed();
+            let mut records = scanner.records();
+            if !already_failed {
+                records += block.scanner.records();
+            }
+            // Once Java has stopped reading, only the header and the rows it
+            // got to matter. The csv crate can be behind it with those: to it,
+            // a carriage return in a value ends the record, and a quote after
+            // that starts one that goes on for lines.
+            let is_missing_rows = |found: u64| found < records.max(1);
+            let between_records = !block.counter.inside_record;
+            let is_complete = if already_failed || block.scanner.has_failed() {
+                between_records || !is_missing_rows(position.record + block.counter.records)
+            } else {
+                between_records && block.scanner.is_at_line_start()
+            };
+            if !is_complete && !block.last {
                 unfinished = Some(block);
                 continue;
             }
 
-            let already_failed = scanner.as_ref().is_some_and(CsvByteScanner::has_failed);
-            match &mut scanner {
-                Some(scanner) => scanner.absorb(block.scanner),
-                None => scanner = Some(block.scanner),
-            }
+            scanner.absorb(block.scanner);
             bytes_read += block.raw_len;
-            if already_failed {
-                // Java stopped reading; only line endings are still checked.
+            if already_failed && !is_missing_rows(position.record) {
+                // Only line endings are still checked.
                 continue;
             }
 
@@ -608,49 +623,31 @@ fn consume<T: DeserializeOwned + Send>(
         }
 
         let Some(header) = &header else { continue };
+        let failed = scanner.has_failed();
+        let settled = scanner.records();
         let parsed: Vec<ParsedBlock<T>> = jobs
             .into_par_iter()
             .with_max_len(1)
-            .map(|job| with_worker_context(pool, &ctx, || job.parse(file_name, header)))
+            .map(|job| with_worker_context(pool, &ctx, || job.parse(file_name, header, settled)))
             .collect();
 
-        // A failure in this batch hides the rows around it; the batches before
-        // it only held earlier rows.
-        let failure = scanner
-            .as_ref()
-            .filter(|scanner| scanner.has_failed())
-            .map(|scanner| scanner.clone().finish(false));
-        last_row = parsed
-            .iter()
-            .rev()
-            .find_map(|block| block.last_row)
-            .or(last_row);
-        let mut report = |notice: ValidationNotice, held: &mut Vec<ValidationNotice>| {
-            if let Some(scan) = &failure {
-                if scan.keeps(&notice) {
-                    notices.push(notice);
-                }
-            } else if last_row.is_some() && notice_row(&notice) == last_row {
-                held.push(notice);
-            } else {
-                notices.push(notice);
-            }
-        };
-        for notice in std::mem::take(&mut held) {
-            report(notice, &mut held);
+        let now_settled = held.partition_point(|&(row, _)| row <= settled);
+        for (_, notice) in held.drain(..now_settled) {
+            notices.push(notice);
         }
         let rows: usize = parsed.iter().map(|block| block.rows.len()).sum();
-        if failure.is_none() {
+        if !failed {
             reserve_rows(&mut table.rows, rows, bytes_read, file_bytes);
             reserve_rows(&mut table.row_numbers, rows, bytes_read, file_bytes);
         }
         for mut block in parsed {
             for notice in block.notices {
-                report(notice, &mut held);
+                notices.push(notice);
             }
-            if failure.is_some() {
+            if failed {
                 continue;
             }
+            held.append(&mut block.held);
             table.rows.append(&mut block.rows);
             table.row_numbers.append(&mut block.row_numbers);
             errors.extend(
@@ -662,9 +659,6 @@ fn consume<T: DeserializeOwned + Send>(
         }
     }
 
-    for notice in held {
-        notices.push(notice);
-    }
     let empty = bytes_read == 0 || (bytes_read == 3 && position.byte == 0);
     if empty {
         notices.push_empty_table(file_name);
@@ -672,8 +666,11 @@ fn consume<T: DeserializeOwned + Send>(
     }
     let header = header.unwrap_or_else(|| Header::new(file_name, &csv::ByteRecord::new(), notices));
     table.headers = header.names;
-    let scan = scanner.unwrap_or_default().finish(true);
+    let scan = scanner.finish(true);
     if !scan.parse_failed() {
+        for (_, notice) in held {
+            notices.push(notice);
+        }
         for error in &errors {
             notices.push_csv_error(error);
         }
@@ -750,19 +747,6 @@ mod tests {
         }
     }
 
-    /// The scanner numbers the record it failed on as univocity does, but the
-    /// csv crate also ends a record at a lone CR and counts a line of nothing
-    /// but whitespace. With one of those ahead of the failure, which notices
-    /// of the last few rows survive depends on what was already reported.
-    fn failure_row_is_ambiguous(data: &[u8]) -> bool {
-        let lone_cr =
-            (0..data.len()).any(|at| data[at] == b'\r' && data.get(at + 1) != Some(&b'\n'));
-        let blank_line = data
-            .split(|&byte| byte == b'\n')
-            .any(|line| line.contains(&b' ') && line.iter().all(|&byte| byte <= b' '));
-        (lone_cr || blank_line) && crate::csv_scan::scan(data).parse_failed()
-    }
-
     #[test]
     fn matches_the_in_memory_reader_wherever_the_cuts_fall() {
         let cases: &[&str] = &[
@@ -794,6 +778,32 @@ mod tests {
         // Replacing invalid UTF-8 moves the errors in the rows behind it.
         let invalid = b"trip_id,stop_sequence\nT\xff,1\nT\xe2\x82 ,2\nT3,boom\n";
         assert_same(invalid, 1..=invalid.len() + 1);
+    }
+
+    /// Which rows are reported when Java gives up on a table depends on the
+    /// records it has completed, not on those the csv crate has. A row with a
+    /// single value has a notice of its own.
+    #[test]
+    fn reports_the_same_rows_before_a_failure() {
+        // Too wide by one value, which shows only at the end of the line.
+        let wide = ",".repeat(crate::csv_scan::MAX_COLUMNS);
+        for before in [
+            "",
+            "T1\n",
+            "T1\nT2\n",
+            "T1\n  \nT2\n",
+            "T1\rT2\nT3\n",
+            "T1\r\"T2\nT3\nT4\n",
+            "T1\r\"T2\nT3\nT4\nT5\nT6\n",
+        ] {
+            for failure in ["T8\"a\",\"a\"b", "\"T8\nT9\"x", &wide] {
+                for after in ["", "\n", "\nT9\n", "\n\"T9\n"] {
+                    let data = format!("trip_id,stop_sequence\n{before}{failure}{after}");
+                    assert_same(data.as_bytes(), (1..60).chain([200, 1 << 16]));
+                }
+            }
+        }
+        assert_same(format!("{wide}\nT1\n").as_bytes(), [1, 100, 1 << 16]);
     }
 
     #[test]
@@ -829,7 +839,6 @@ mod tests {
             state ^= state << 17;
             (state % bound as u64) as usize
         };
-        let mut ambiguous = 0;
         for case in 0..3000 {
             let mut data = Vec::new();
             if case % 8 != 0 {
@@ -856,13 +865,8 @@ mod tests {
             for _ in 0..next(60) {
                 data.extend_from_slice(pieces[next(pieces.len())]);
             }
-            if failure_row_is_ambiguous(&data) {
-                ambiguous += 1;
-                continue;
-            }
             assert_same(&data, [1 + next(8), 1 + next(64), 1 << 16]);
         }
-        assert!(ambiguous < 1000, "{ambiguous} inputs skipped");
     }
 
     #[test]
