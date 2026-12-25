@@ -106,16 +106,21 @@ for (const failure of [null, 'getter', 'postMessage']) {
       },
     };
 
+    const readJson = () => {
+      if (failure === 'getter') throw new Error('Getter failed');
+      return '{}';
+    };
+
     vm.runInNewContext(threadedWorker, {
       self, performance, Uint8Array,
       init: async () => {},
       initThreadPool: async () => {},
+      // The snapshot in website/ reads the getters until the next release.
       validate_gtfs: () => ({
-        get json() {
-          if (failure === 'getter') throw new Error('Getter failed');
-          return '{}';
-        },
+        get json() { return readJson(); },
         html: '',
+        take_json: readJson,
+        take_html: () => '',
         free() { freed++; },
       }),
     });

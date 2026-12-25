@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- npm package: callers that do not need the HTML report can leave it out with
+  `includeHtml: false`.
+
 ### Changed
 
 - The first validation in the browser needs about 150 MB less memory and up to

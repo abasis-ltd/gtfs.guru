@@ -58,7 +58,7 @@ fn feed() -> Vec<u8> {
 fn test_next_feed_fits_into_the_memory_of_the_last() {
     let archive = feed();
     let memory_after_validating = |archive| {
-        validate_gtfs(archive, None, None).expect("Validation should not fail");
+        validate_gtfs(archive, None, None, None).expect("Validation should not fail");
         core::arch::wasm32::memory_size(0) * 65536
     };
 

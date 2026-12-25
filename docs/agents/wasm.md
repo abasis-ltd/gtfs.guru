@@ -101,7 +101,10 @@ WASM retains at most 1,000 sample notices for each `(code, severity)` pair while
 keeping exact totals. JSON samples expose `totalNotices`, and HTML/summary counts
 use the exact totals. `ValidationResult.timings_json` reports aggregate feed
 loading, parsing time for each GTFS table, index construction, and all
-per-validator timings; workers return the parsed breakdown as `timings`.
+per-validator timings; workers return the parsed breakdown as `timings`. The HTML
+report is left out when a caller passes `includeHtml: false`. Workers move the
+reports out with `take_json()` and `take_html()`, because the getters copy them
+inside WASM memory first.
 
 CI builds through `scripts/build-wasm.sh` and runs
 `scripts/test-wasm-browser.mjs` in Chromium. It requires the isolated host to

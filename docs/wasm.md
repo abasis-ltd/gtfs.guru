@@ -122,7 +122,7 @@ Initialize the WASM module. Must be called once before using other functions.
 
 Returns the validator version string.
 
-### `validate_gtfs(bytes, countryCode?): ValidationResult`
+### `validate_gtfs(bytes, countryCode?, date?, includeHtml?): ValidationResult`
 
 Validates a GTFS ZIP file.
 
@@ -130,10 +130,13 @@ Validates a GTFS ZIP file.
 
 - `bytes: Uint8Array` - Raw bytes of the GTFS ZIP file
 - `countryCode?: string` - Optional ISO 3166-1 alpha-2 country code (e.g., "US", "DE", "RU")
+- `date?: string` - Optional validation date in YYYY-MM-DD format
+- `includeHtml?: boolean` - Pass `false` if you do not need the HTML report (default: `true`)
 
 **Returns:** `ValidationResult` object with:
 
 - `json: string` - Full validation report as JSON
+- `html: string` - Full validation report as HTML, empty if `includeHtml` is `false`
 - `error_count: number` - Number of errors
 - `warning_count: number` - Number of warnings
 - `info_count: number` - Number of info notices
@@ -141,7 +144,7 @@ Validates a GTFS ZIP file.
 - `timings_json: string` - Aggregate loading, per-table parsing, indexing, and
   per-validator timings as JSON
 
-### `validate_gtfs_json(bytes, countryCode?): string`
+### `validate_gtfs_json(bytes, countryCode?, date?): string`
 
 Same as `validate_gtfs` but returns only the JSON string.
 
@@ -153,7 +156,10 @@ Web Worker wrapper for non-blocking validation:
 class GtfsValidator {
   constructor(workerUrl?: string);
   waitUntilReady(): Promise<void>;
-  validate(input: File | Blob | ArrayBuffer | Uint8Array, options?: { countryCode?: string }): Promise<ValidationResult>;
+  validate(
+    input: File | Blob | ArrayBuffer | Uint8Array,
+    options?: { countryCode?: string; date?: string; includeHtml?: boolean }
+  ): Promise<ValidationResult>;
   version(): Promise<string>;
   terminate(): void;
 }
@@ -228,7 +234,9 @@ WASM runs in a limited memory environment. For large GTFS feeds:
 
 2. **Web Worker**: Always use the Web Worker for files over 10MB to avoid UI freezing.
 
-3. **Server-Side**: For very large feeds (>200MB), consider server-side validation with the CLI or REST API.
+3. **Free Results**: Call `result.free()` once you have read a `ValidationResult`. The next feed can then use the same memory again. `GtfsValidator` does this for you.
+
+4. **Server-Side**: For very large feeds (>200MB), consider server-side validation with the CLI or REST API.
 
 The uncompressed limit remains essential because ZIP size alone is misleading.
 For example, a feed near the compressed-size ceiling may still exceed the

@@ -39,7 +39,7 @@ fn test_version() {
 
 #[wasm_bindgen_test]
 fn test_validate_empty_bytes() {
-    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None, None).expect("Validation should not fail");
     // Empty bytes should produce errors
     assert!(
         result.error_count() > 0,
@@ -51,7 +51,7 @@ fn test_validate_empty_bytes() {
 #[wasm_bindgen_test]
 fn test_validate_invalid_zip() {
     let invalid_data = vec![0u8; 100];
-    let result = validate_gtfs(invalid_data, None, None).expect("Validation should not fail");
+    let result = validate_gtfs(invalid_data, None, None, None).expect("Validation should not fail");
     // Invalid ZIP should produce errors
     assert!(
         result.error_count() > 0,
@@ -63,7 +63,7 @@ fn test_validate_invalid_zip() {
 #[wasm_bindgen_test]
 fn test_validate_with_country_code() {
     // Should handle country code without panicking
-    let result = validate_gtfs(Vec::new(), Some("US".to_string()), None)
+    let result = validate_gtfs(Vec::new(), Some("US".to_string()), None, None)
         .expect("Validation should not fail");
     assert!(result.error_count() > 0);
 }
@@ -80,7 +80,7 @@ fn test_validate_json_returns_valid_json() {
 
 #[wasm_bindgen_test]
 fn test_validation_result_accessors() {
-    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None, None).expect("Validation should not fail");
 
     // All accessors should work without panic
     let _ = result.json();
@@ -92,12 +92,26 @@ fn test_validation_result_accessors() {
 
 #[wasm_bindgen_test]
 fn test_json_parseable() {
-    let result = validate_gtfs(Vec::new(), None, None).expect("Validation should not fail");
+    let result = validate_gtfs(Vec::new(), None, None, None).expect("Validation should not fail");
     let json = result.json();
 
     // JSON should be parseable
     let parsed: Result<serde_json::Value, _> = serde_json::from_str(&json);
     assert!(parsed.is_ok(), "JSON should be parseable: {}", json);
+}
+
+#[wasm_bindgen_test]
+fn test_html_report_can_be_left_out() {
+    let validate = |include_html| {
+        validate_gtfs(Vec::new(), None, None, include_html).expect("Validation should not fail")
+    };
+
+    let with_html = validate(None);
+    assert!(with_html.html().starts_with("<!DOCTYPE html>"));
+
+    let without_html = validate(Some(false));
+    assert!(without_html.html().is_empty());
+    assert_eq!(without_html.json(), with_html.json());
 }
 
 #[wasm_bindgen_test]
@@ -115,7 +129,7 @@ fn test_archive_is_held_once() {
     // `notes` is still allocated here. A freed block of that size could hold a
     // copy without the memory growing.
     let before = core::arch::wasm32::memory_size(0) * 65536;
-    let result = validate_gtfs(bytes, None, None).expect("Validation should not fail");
+    let result = validate_gtfs(bytes, None, None, None).expect("Validation should not fail");
     let grown = core::arch::wasm32::memory_size(0) * 65536 - before;
 
     assert!(result.json().contains("unknown_file"));

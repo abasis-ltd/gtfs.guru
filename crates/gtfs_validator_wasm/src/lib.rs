@@ -6,6 +6,7 @@ use gtfs_guru_core::{
     canonical_baseline_id, default_runner, diff_feeds, set_notice_group_limit,
     set_thorough_mode_enabled, set_validation_country_code, set_validation_date, spec_revision_id,
     validate_bytes_reader, validate_bytes_reader_with_timing, GtfsBytesReader, TimingCollector,
+    ValidationOutcome,
 };
 use gtfs_guru_report::{
     generate_html_report_string, HtmlReportContext, ReportSummary, ReportSummaryContext,
@@ -53,7 +54,7 @@ impl ValidationResult {
         self.json.clone()
     }
 
-    /// Get the full validation report as HTML
+    /// Get the full validation report as HTML, empty if it was not asked for
     #[wasm_bindgen(getter)]
     pub fn html(&self) -> String {
         self.html.clone()
@@ -220,6 +221,7 @@ const MAX_NOTICES_PER_CODE_AND_SEVERITY: usize = 10_000;
 /// * `zip_bytes` - The raw bytes of a GTFS ZIP file
 /// * `country_code` - Optional ISO 3166-1 alpha-2 country code for country-specific validation
 /// * `date` - Optional validation date in YYYY-MM-DD format
+/// * `include_html` - Whether to build the HTML report as well, true if omitted
 ///
 /// # Returns
 /// A ValidationResult containing the JSON report and summary counts
@@ -232,6 +234,7 @@ pub fn validate_gtfs(
     zip_bytes: Vec<u8>,
     country_code: Option<String>,
     date: Option<String>,
+    include_html: Option<bool>,
 ) -> Result<ValidationResult, JsValue> {
     if let Some(message) = feed_size_error(&zip_bytes) {
         return Err(JsValue::from_str(&message));
@@ -285,23 +288,11 @@ pub fn validate_gtfs(
         .collect();
     let json = serde_json::to_string(&notices_vec).unwrap_or_else(|_| "[]".to_string());
 
-    // Generate HTML Report
-    let mut summary_context = ReportSummaryContext::new().with_validator_version(version());
-
-    if let Some(cc) = report_country_code {
-        summary_context = summary_context.with_country_code(cc);
-    }
-    if let Some(d) = report_date {
-        summary_context = summary_context.with_date_for_validation(d);
-    }
-
-    if let Some(feed) = &outcome.feed {
-        summary_context = summary_context.with_feed(feed);
-    }
-
-    let summary = ReportSummary::from_context(summary_context);
-    let html_context = HtmlReportContext::from_summary(&summary, "Uploaded File");
-    let html = generate_html_report_string(&outcome.notices, &summary, html_context);
+    let html = if include_html.unwrap_or(true) {
+        html_report(&outcome, report_country_code, report_date)
+    } else {
+        String::new()
+    };
 
     Ok(ValidationResult {
         json,
@@ -314,6 +305,29 @@ pub fn validate_gtfs(
     })
 }
 
+fn html_report(
+    outcome: &ValidationOutcome,
+    country_code: Option<String>,
+    date: Option<String>,
+) -> String {
+    let mut summary_context = ReportSummaryContext::new().with_validator_version(version());
+
+    if let Some(cc) = country_code {
+        summary_context = summary_context.with_country_code(cc);
+    }
+    if let Some(d) = date {
+        summary_context = summary_context.with_date_for_validation(d);
+    }
+
+    if let Some(feed) = &outcome.feed {
+        summary_context = summary_context.with_feed(feed);
+    }
+
+    let summary = ReportSummary::from_context(summary_context);
+    let html_context = HtmlReportContext::from_summary(&summary, "Uploaded File");
+    generate_html_report_string(&outcome.notices, &summary, html_context)
+}
+
 /// Validate GTFS and return only the JSON report (simpler API)
 #[wasm_bindgen]
 pub fn validate_gtfs_json(
@@ -321,7 +335,7 @@ pub fn validate_gtfs_json(
     country_code: Option<String>,
     date: Option<String>,
 ) -> Result<String, JsValue> {
-    let mut result = validate_gtfs(zip_bytes, country_code, date)?;
+    let mut result = validate_gtfs(zip_bytes, country_code, date, Some(false))?;
     Ok(result.take_json())
 }
 
