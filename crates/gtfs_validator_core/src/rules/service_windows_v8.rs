@@ -25,7 +25,11 @@ impl Validator for ServiceWindowsV8Validator {
             return;
         }
         validate_service_spread(feed, &active_dates, notices);
-        validate_feed_window(feed, &active_dates, notices);
+        if !feed.table_has_errors(crate::feed::CALENDAR_FILE)
+            && !feed.table_has_errors(crate::feed::CALENDAR_DATES_FILE)
+        {
+            validate_feed_window(feed, &active_dates, notices);
+        }
         validate_future_feed(feed, notices);
     }
 }
@@ -374,6 +378,15 @@ mod tests {
         ] {
             assert!(codes.contains(expected), "missing {expected}");
         }
+
+        feed.table_statuses
+            .insert(crate::feed::CALENDAR_FILE, crate::TableStatus::ParseError);
+        let mut notices = NoticeContainer::new();
+        ServiceWindowsV8Validator.validate(&feed, &mut notices);
+        let codes: HashSet<_> = notices.iter().map(|n| n.code.as_str()).collect();
+        assert!(!codes.contains("future_calendar"));
+        assert!(!codes.contains("feed_valid_beyond_total_service_window"));
+        assert!(codes.contains("future_feed"));
     }
 
     #[test]

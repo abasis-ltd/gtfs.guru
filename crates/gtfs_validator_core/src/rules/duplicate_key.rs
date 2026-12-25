@@ -4,7 +4,7 @@ use crate::feed::{
     AGENCY_FILE, AREAS_FILE, BOOKING_RULES_FILE, CALENDAR_FILE, FARE_ATTRIBUTES_FILE,
     FARE_MEDIA_FILE, FARE_PRODUCTS_FILE, FREQUENCIES_FILE, LEVELS_FILE, LOCATION_GROUPS_FILE,
     NETWORKS_FILE, PATHWAYS_FILE, RIDER_CATEGORIES_FILE, ROUTES_FILE, SHAPES_FILE, STOPS_FILE,
-    TRANSFERS_FILE, TRIPS_FILE,
+    TRANSFERS_FILE, TRANSLATIONS_FILE, TRIPS_FILE,
 };
 use crate::id_set::IdSet;
 use crate::validation_context::thorough_mode_enabled;
@@ -227,6 +227,52 @@ impl Validator for DuplicateKeyValidator {
                 ));
             }
         }
+        if let Some(translations) = feed
+            .translations
+            .as_ref()
+            .filter(|_| !feed.table_has_errors(TRANSLATIONS_FILE))
+        {
+            // The translated text itself is not part of the key. Java lists
+            // only populated key fields in the notice, in schema order.
+            check_keys(
+                notices,
+                translations,
+                TRANSLATIONS_FILE,
+                translations.rows.iter().map(|row| {
+                    (
+                        row.table_name.unwrap_or_default(),
+                        (
+                            row.field_name,
+                            row.language,
+                            row.record_id,
+                            row.record_sub_id,
+                            row.field_value.as_deref(),
+                        ),
+                    )
+                }),
+                |row| {
+                    let mut names = Vec::new();
+                    let mut values = Vec::new();
+                    for (field, id) in [
+                        ("table_name", row.table_name),
+                        ("field_name", row.field_name),
+                        ("language", Some(row.language)),
+                        ("record_id", row.record_id),
+                        ("record_sub_id", row.record_sub_id),
+                    ] {
+                        if let Some(id) = id.filter(|id| id.0 != 0) {
+                            names.push(field);
+                            values.push(feed.pool.resolve(id).as_str().to_owned());
+                        }
+                    }
+                    if let Some(value) = row.field_value.as_deref().filter(|v| !v.is_empty()) {
+                        names.push("field_value");
+                        values.push(value.to_owned());
+                    }
+                    (names.join(","), values.join(","))
+                },
+            );
+        }
         if let Some(frequencies) = feed
             .frequencies
             .as_ref()
@@ -380,6 +426,39 @@ mod tests {
     use super::*;
     use crate::shape_lines::Shapes;
     use gtfs_guru_model::{FareProduct, Frequency, GtfsTime, Route, RouteType, Shape, Stop, Trip};
+
+    #[test]
+    fn translation_key_includes_the_target_but_excludes_translated_text() {
+        let mut feed = GtfsFeed::default();
+        let translation = |value: &str, text: &str| gtfs_guru_model::Translation {
+            table_name: Some(feed.pool.intern("stops")),
+            field_name: Some(feed.pool.intern("stop_name")),
+            language: feed.pool.intern("de"),
+            field_value: Some(value.into()),
+            translation: text.into(),
+            ..Default::default()
+        };
+        feed.translations = Some(CsvTable {
+            rows: vec![
+                translation("A", "X"),
+                translation("B", "X"),
+                translation("A", "Y"),
+            ],
+            row_numbers: vec![2, 4, 7],
+            ..Default::default()
+        });
+        let mut notices = NoticeContainer::new();
+        DuplicateKeyValidator.validate(&feed, &mut notices);
+        assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(
+            notice.context["fieldName1"],
+            "table_name,field_name,language,field_value"
+        );
+        assert_eq!(notice.context["fieldValue1"], "stops,stop_name,de,A");
+        assert_eq!(notice.context["oldCsvRowNumber"], 2);
+        assert_eq!(notice.context["newCsvRowNumber"], 7);
+    }
 
     #[test]
     fn duplicate_shape_points_reference_the_first_csv_row() {

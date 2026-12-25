@@ -702,7 +702,6 @@ pub(crate) fn read_table_in_memory<T: DeserializeOwned + Send>(
     let has_header_errors = header_notices
         .iter()
         .any(|notice| notice.severity == NoticeSeverity::Error);
-    notices.merge(header_notices);
     let validator = RowValidator::new(file_name, headers);
 
     let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
@@ -719,6 +718,9 @@ pub(crate) fn read_table_in_memory<T: DeserializeOwned + Send>(
     )
     .map_err(GtfsInputError::Csv)?;
 
+    if !scan.header_failed() {
+        notices.merge(header_notices);
+    }
     if !has_header_errors {
         for notice in row_notices {
             if scan.keeps(&notice) {
@@ -766,7 +768,6 @@ fn read_csv_bytes_with_notices<T: DeserializeOwned>(
     let has_header_errors = header_notices
         .iter()
         .any(|notice| notice.severity == NoticeSeverity::Error);
-    notices.merge(header_notices);
     let validator = RowValidator::new(file_name, headers);
 
     let (mut table, errors, row_notices) =
@@ -780,6 +781,9 @@ fn read_csv_bytes_with_notices<T: DeserializeOwned>(
         .map_err(GtfsInputError::Csv)?;
 
     let scan = crate::csv_scan::scan(data);
+    if !scan.header_failed() {
+        notices.merge(header_notices);
+    }
     if !has_header_errors {
         for notice in row_notices {
             if scan.keeps(&notice) {
@@ -1459,7 +1463,6 @@ impl GtfsBytesReader {
         let has_header_errors = header_notices
             .iter()
             .any(|notice| notice.severity == NoticeSeverity::Error);
-        notices.merge(header_notices);
         let validator = RowValidator::new(file_name, headers);
         drop(archive);
 
@@ -1513,6 +1516,9 @@ impl GtfsBytesReader {
             })?;
 
         let scan = scanner.finish(reached_eof);
+        if !scan.header_failed() {
+            notices.merge(header_notices);
+        }
         if !has_header_errors {
             for notice in row_notices {
                 if scan.keeps(&notice) {
@@ -1653,7 +1659,6 @@ impl GtfsBytesReader {
                 let mut header_notices = NoticeContainer::new();
                 validate_headers(file_name, &headers, &mut header_notices);
                 let has_header_errors = header_notices.severity_counts().0 != 0;
-                notices.merge(header_notices);
                 let validator = RowValidator::new(file_name, headers);
 
                 let (mut table, errors, row_notices) = read_csv_from_reader_parallel(
@@ -1665,6 +1670,9 @@ impl GtfsBytesReader {
                 .map_err(GtfsInputError::Csv)?;
 
                 let scan = crate::csv_scan::scan(&data);
+                if !scan.header_failed() {
+                    notices.merge(header_notices);
+                }
                 for notice in row_notices {
                     if scan.keeps(&notice) {
                         notices.push(notice);
@@ -1861,6 +1869,34 @@ mod tests {
         assert!(matches!(err, GtfsInputError::NotAFile(_)));
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unparseable_header_has_no_column_diagnostics_or_partial_names() {
+        let dir = temp_path("broken_header");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("levels.txt"),
+            "trans_id,\"la\"ng,translation\na,b,c\n",
+        )
+        .unwrap();
+        let mut notices = NoticeContainer::new();
+        GtfsInput::from_path(&dir)
+            .unwrap()
+            .reader()
+            .read_optional_csv_with_notices::<ExampleRow>(
+                "levels.txt",
+                &mut notices,
+                &crate::StringPool::new(),
+            )
+            .unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.code, crate::notice::NOTICE_CODE_CSV_PARSE_ERROR);
+        let message = notice.context["message"].as_str().unwrap();
+        assert!(message.ends_with("line=0, column=1, record=0, charIndex=14, content parsed=la"));
+        assert!(!message.contains("headers=["));
     }
 
     #[test]

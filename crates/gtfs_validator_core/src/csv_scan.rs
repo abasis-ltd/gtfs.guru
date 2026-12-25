@@ -523,6 +523,9 @@ impl CsvByteScanner {
         if self.check_column_limit(self.newlines) {
             return;
         }
+        // A space-only first record is a header with an empty column
+        // name. A later parse failure must not hide that header error.
+        self.line_has_content |= self.in_header && self.line_has_spaces;
         if self.line_has_content {
             if self.in_header {
                 self.end_header_field();
@@ -620,6 +623,10 @@ impl ScanReport {
         self.unescaped_quote.is_some() || self.column_limit.is_some()
     }
 
+    pub(crate) fn header_failed(&self) -> bool {
+        self.in_header && self.parse_failed()
+    }
+
     /// Row number (as stored in `CsvTable::row_numbers`) of the first record
     /// Java never got to validate, if parsing stopped: the one before the
     /// record it failed on, which univocity was still reading ahead of.
@@ -699,11 +706,24 @@ impl ScanReport {
         has_header_errors: bool,
     ) {
         if self.parse_failed() && (self.in_header || !has_header_errors) {
+            // Univocity has no header names until the entire header parses.
+            let headers = if self.in_header {
+                &[][..]
+            } else {
+                self.headers.as_slice()
+            };
             if let Some(quote) = &self.unescaped_quote {
-                notices.push(unescaped_quote_notice(file_name, quote, &self.headers));
+                notices.push(unescaped_quote_notice(file_name, quote, headers));
             }
             if let Some(limit) = &self.column_limit {
-                let message = format!("CSV record exceeds the maximum of {MAX_COLUMNS} columns");
+                let state = parser_state(
+                    limit.line_index,
+                    (MAX_COLUMNS + 1) as u64,
+                    limit.record,
+                    limit.char_index,
+                    headers,
+                );
+                let message = format!("java.lang.ArrayIndexOutOfBoundsException - Index {MAX_COLUMNS} out of bounds for length {MAX_COLUMNS}\n{}\n{state}", parser_configuration(file_name));
                 notices.push(parse_error_notice(
                     file_name,
                     limit.char_index,
@@ -765,28 +785,39 @@ fn max_chars_per_column(file_name: &str) -> i64 {
     }
 }
 
+fn parser_configuration(file_name: &str) -> String {
+    format!("Parser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null", max_chars = max_chars_per_column(file_name))
+}
+
+fn parser_state(line: u64, column: u64, record: u64, chars: u64, headers: &[String]) -> String {
+    let mut state = format!("Internal state when error was thrown: line={line}, column={column}, record={record}, charIndex={chars}");
+    if !headers.is_empty() {
+        state.push_str(&format!(", headers=[{}]", headers.join(", ")));
+    }
+    state
+}
+
 fn unescaped_quote_notice(
     file_name: &str,
     quote: &UnescapedQuote,
     headers: &[String],
 ) -> ValidationNotice {
-    let state = format!(
-        "Internal state when error was thrown: line={}, column={}, record={}, charIndex={}, headers=[{}], content parsed={}",
+    let mut state = parser_state(
         quote.line_index,
         quote.column_index,
         quote.record,
         quote.char_index,
-        headers.join(", "),
-        quote.parsed_content,
+        headers,
     );
+    state.push_str(&format!(", content parsed={}", quote.parsed_content));
     let reason = if quote.unexpected.is_empty() {
         "Unescaped quote character '\"' inside quoted value of CSV field. To allow unescaped quotes, set 'parseUnescapedQuotes' to 'true' in the CSV parser settings. Cannot parse CSV input.".to_owned()
     } else {
         format!("Unexpected character '{}' following quoted value of CSV field. Expecting ','. Cannot parse CSV input.",String::from_utf8_lossy(&quote.unexpected))
     };
     let message = format!(
-        "com.univocity.parsers.common.TextParsingException - {reason}\n{state}\nParser Configuration: CsvParserSettings:\n\tAuto configuration enabled=true\n\tAuto-closing enabled=true\n\tAutodetect column delimiter=false\n\tAutodetect quotes=false\n\tColumn reordering enabled=true\n\tDelimiters for detection=null\n\tEmpty value=null\n\tEscape unquoted values=false\n\tHeader extraction enabled=true\n\tHeaders=null\n\tIgnore leading whitespaces=true\n\tIgnore leading whitespaces in quotes=false\n\tIgnore trailing whitespaces=true\n\tIgnore trailing whitespaces in quotes=false\n\tInput buffer size=1048576\n\tInput reading on separate thread=false\n\tKeep escape sequences=false\n\tKeep quotes=false\n\tLength of content displayed on error=-1\n\tLine separator detection enabled=false\n\tMaximum number of characters per column={max_chars}\n\tMaximum number of columns=512\n\tNormalize escaped line separators=true\n\tNull value=null\n\tNumber of records to read=all\n\tProcessor=none\n\tRestricting data in exceptions=false\n\tRowProcessor error handler=null\n\tSelected fields=none\n\tSkip bits as whitespace=true\n\tSkip empty lines=true\n\tUnescaped quote handling=RAISE_ERRORFormat configuration:\n\tCsvFormat:\n\t\tComment character=#\n\t\tField delimiter=,\n\t\tLine separator (normalized)=\\n\n\t\tLine separator sequence=\\n\n\t\tQuote character=\"\n\t\tQuote escape character=\"\n\t\tQuote escape escape character=null\n{state}",
-        max_chars = max_chars_per_column(file_name),
+        "com.univocity.parsers.common.TextParsingException - {reason}\n{state}\n{}\n{state}",
+        parser_configuration(file_name),
     );
     parse_error_notice(
         file_name,
@@ -862,6 +893,12 @@ mod tests {
                 let notice = notices.iter().next().unwrap();
                 assert_eq!(notice.code, NOTICE_CODE_CSV_PARSE_ERROR);
                 assert_eq!(notice.context["columnIndex"], (MAX_COLUMNS + 1) as u64);
+                let message = notice.context["message"].as_str().unwrap();
+                assert!(message.starts_with("java.lang.ArrayIndexOutOfBoundsException - Index 512 out of bounds for length 512"));
+                assert_eq!(message.contains("headers=["), !prefix.is_empty());
+                if !prefix.is_empty() {
+                    assert!(message.ends_with("headers=[stop_id]"));
+                }
             }
         }
     }
@@ -1034,6 +1071,7 @@ mod tests {
         for broken in ["1,\"Main \"Street\"\"\n", too_wide.as_str()] {
             // A column is missing, comes twice, or has no name.
             for header in [
+                "  ",
                 "id,level_index",
                 "level_id,level_index,level_id",
                 "level_id,level_index,",

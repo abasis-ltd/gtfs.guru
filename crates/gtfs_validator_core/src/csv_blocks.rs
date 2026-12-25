@@ -915,6 +915,7 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
     let mut table = B::default();
     let mut errors = NoticeContainer::new();
     let mut header: Option<Header<T>> = None;
+    let mut header_notices = NoticeContainer::new();
     // Those not in use by a worker stay warm from block to block.
     let id_caches: Mutex<Vec<IdCache>> = Mutex::new(Vec::new());
     // A worker can hand back several MiB per block. Reuse these allocations
@@ -1040,7 +1041,14 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
                 let mut reader = block_reader(guard.chain(job.text.as_slice()));
                 let mut fields = csv::ByteRecord::new();
                 if let Ok(true) = reader.read_byte_record(&mut fields) {
-                    header = Some(Header::new(file_name, &fields, notices));
+                    // Keep the header before row notices. An unterminated header
+                    // may still hit the column limit when the scanner sees EOF.
+                    let destination = if scanner.in_header() {
+                        &mut header_notices
+                    } else {
+                        &mut *notices
+                    };
+                    header = Some(Header::new(file_name, &fields, destination));
                     let end = reader.position();
                     job.offset = (end.byte() - shift) as usize;
                     job.base = FilePosition {
@@ -1109,7 +1117,11 @@ fn consume<T: DeserializeOwned + Send + 'static, B: TableBuilder<T>>(
         notices.push_empty_table(file_name);
         return Ok(table.finish(Vec::new()));
     }
-    let header = header.unwrap_or_else(|| Header::new(file_name, &csv::ByteRecord::new(), notices));
+    let header = header
+        .unwrap_or_else(|| Header::new(file_name, &csv::ByteRecord::new(), &mut header_notices));
+    if !scan.header_failed() {
+        notices.merge(header_notices);
+    }
     if scan.parse_failed() {
         table = B::default();
     } else {

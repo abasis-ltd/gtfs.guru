@@ -815,10 +815,9 @@ impl<'a> StopPoints<'a> {
             if stop_id.0 == 0 {
                 continue;
             }
-            let location = match stop_or_parent_location(stops_by_id, stop_id) {
-                Some(location) => location,
-                None => continue,
-            };
+            // StopUtil falls back to S2LatLng.CENTER for an unresolved stop.
+            let location = stop_or_parent_location(stops_by_id, stop_id)
+                .unwrap_or(LatLng { lat: 0.0, lon: 0.0 });
             points.push(StopPoint {
                 location,
                 user_distance: stop_time.shape_dist_traveled.unwrap_or(0.0),
@@ -1368,6 +1367,20 @@ mod tests {
     use crate::shape_lines::Shapes;
     use crate::CsvTable;
     use gtfs_guru_model::{Route, Shape, Stop, StopTime, Trip};
+
+    #[test]
+    fn unresolved_stop_uses_origin_but_empty_stop_id_is_skipped() {
+        let times = [
+            StopTime::default(),
+            StopTime {
+                stop_id: StringId(1),
+                ..Default::default()
+            },
+        ];
+        let points = StopPoints::from_stop_times(&times, &FxHashMap::default(), StationSize::Small);
+        assert_eq!(points.points.len(), 1);
+        assert_eq!(lat_lng_array(points.points[0].location), [0.0, 0.0]);
+    }
 
     #[test]
     fn detects_stop_too_far_from_shape() {

@@ -1,7 +1,7 @@
 use crate::feed::{FARE_ATTRIBUTES_FILE, FARE_RULES_FILE, ROUTES_FILE};
 use crate::{GtfsFeed, NoticeContainer, Validator};
 
-/// Fare rules need the file with the fares. Whether the ids in fare_rules.txt
+/// Only thorough mode requires the fares file itself. Whether the ids in fare_rules.txt
 /// exist is checked with all other references, in `ReferentialIntegrityValidator`.
 #[derive(Debug, Default)]
 pub struct FareRulesValidator;
@@ -12,7 +12,10 @@ impl Validator for FareRulesValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        if feed.table_has_errors(ROUTES_FILE) || feed.table_has_errors(FARE_RULES_FILE) {
+        if !crate::validation_context::thorough_mode_enabled()
+            || feed.table_has_errors(ROUTES_FILE)
+            || feed.table_has_errors(FARE_RULES_FILE)
+        {
             return;
         }
 
@@ -87,19 +90,23 @@ mod tests {
     }
 
     #[test]
-    fn requires_fare_attributes() {
+    fn requires_fare_attributes_only_in_thorough_mode() {
         let mut feed = feed_with_rule("F1", "R1");
         feed.fare_attributes = None;
 
         let mut notices = NoticeContainer::new();
         FareRulesValidator.validate(&feed, &mut notices);
 
+        assert!(notices.is_empty());
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
+        FareRulesValidator.validate(&feed, &mut notices);
         assert_eq!(notices.len(), 1);
         assert_eq!(notices.iter().next().unwrap().code, "missing_required_file");
     }
 
     #[test]
     fn skips_when_routes_missing() {
+        let _mode = crate::validation_context::set_thorough_mode_enabled(true);
         let mut feed = feed_with_rule("F1", "R1");
         feed.fare_attributes = None;
         feed.table_statuses

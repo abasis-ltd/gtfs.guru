@@ -29,12 +29,10 @@ impl Validator for TransferDistanceValidator {
                 continue;
             };
 
-            let Some((from_lat, from_lon)) = stop_or_parent_coords(from_stop_id, feed) else {
-                continue;
-            };
-            let Some((to_lat, to_lon)) = stop_or_parent_coords(to_stop_id, feed) else {
-                continue;
-            };
+            // StopUtil falls back to S2LatLng.CENTER for an unresolved stop.
+            let (from_lat, from_lon) =
+                stop_or_parent_coords(from_stop_id, feed).unwrap_or_default();
+            let (to_lat, to_lon) = stop_or_parent_coords(to_stop_id, feed).unwrap_or_default();
             let distance_meters = point_distance_meters(from_lat, from_lon, to_lat, to_lon);
             let distance_km = distance_meters / 1000.0;
 
@@ -177,6 +175,14 @@ mod tests {
         assert!(notices
             .iter()
             .any(|n| n.code == CODE_TRANSFER_DISTANCE_TOO_LARGE));
+        let transfer = &mut feed.transfers.as_mut().unwrap().rows[0];
+        transfer.from_stop_id = Some(feed.pool.intern("missing"));
+        let mut notices = NoticeContainer::new();
+        TransferDistanceValidator.validate(&feed, &mut notices);
+        assert_eq!(
+            notices.iter().next().unwrap().code,
+            CODE_TRANSFER_DISTANCE_TOO_LARGE
+        );
     }
 
     #[test]

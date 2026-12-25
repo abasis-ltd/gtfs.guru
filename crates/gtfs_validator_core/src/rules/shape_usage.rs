@@ -11,7 +11,9 @@ impl Validator for ShapeUsageValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
-        // Only run in thorough mode to match Java default behavior
+        if feed.table_has_errors(crate::feed::TRIPS_FILE) {
+            return;
+        }
 
         let Some(shapes) = &feed.shapes else {
             return;
@@ -77,6 +79,15 @@ mod tests {
         ShapeUsageValidator.validate(&feed, &mut notices);
 
         assert!(notices.iter().any(|n| n.code == CODE_UNUSED_SHAPE));
+        for status in [
+            crate::TableStatus::MissingFile,
+            crate::TableStatus::ParseError,
+        ] {
+            feed.table_statuses.insert(crate::feed::TRIPS_FILE, status);
+            let mut notices = NoticeContainer::new();
+            ShapeUsageValidator.validate(&feed, &mut notices);
+            assert!(notices.is_empty());
+        }
     }
 
     #[test]

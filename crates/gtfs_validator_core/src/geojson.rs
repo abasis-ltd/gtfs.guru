@@ -291,6 +291,14 @@ impl LocationsGeoJson {
 }
 
 impl LocationsGeoJson {
+    pub(crate) fn from_parse_error(error: &serde_json::Error) -> Self {
+        if error.is_eof() && error.line() == 1 && error.column() == 0 {
+            Self::malformed_json("Expected a JSON object at the root")
+        } else {
+            Self::malformed_json(error.to_string())
+        }
+    }
+
     pub fn malformed_json(message: impl Into<String>) -> Self {
         let mut notice = ValidationNotice::new(
             "malformed_json",

@@ -17,6 +17,9 @@ impl Validator for TransfersTripReferenceValidator {
     }
 
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
+        if feed.table_has_errors(crate::feed::STOP_TIMES_FILE) {
+            return;
+        }
         let Some(transfers) = &feed.transfers else {
             return;
         };
@@ -305,6 +308,16 @@ mod tests {
         assert!(notices
             .iter()
             .any(|n| n.code == CODE_TRANSFER_WITH_INVALID_TRIP_AND_STOP));
+        for status in [
+            crate::TableStatus::MissingFile,
+            crate::TableStatus::ParseError,
+        ] {
+            feed.table_statuses
+                .insert(crate::feed::STOP_TIMES_FILE, status);
+            let mut notices = NoticeContainer::new();
+            TransfersTripReferenceValidator.validate(&feed, &mut notices);
+            assert!(notices.is_empty());
+        }
     }
 
     #[test]

@@ -932,9 +932,11 @@ fn table_spec(table_name: &str, feed: &GtfsFeed) -> Option<TableSpec> {
         "agency" => Some(TableSpec::One {
             exists: agency_exists,
         }),
-        "stops" => Some(TableSpec::One {
-            exists: stop_exists,
-        }),
+        "stops" if feed.table_status(crate::feed::STOPS_FILE) != TableStatus::MissingFile => {
+            Some(TableSpec::One {
+                exists: stop_exists,
+            })
+        }
         "routes" => Some(TableSpec::One {
             exists: route_exists,
         }),
@@ -1258,12 +1260,17 @@ mod tests {
     }
 
     #[test]
-    fn runs_without_stops_file() {
-        let mut feed = feed_with_stops_and_translations(vec![("unknown", "stop_name", None, None)]);
+    fn absent_stops_table_is_unknown_even_on_a_flex_feed() {
+        let mut feed =
+            feed_with_stops_and_translations(vec![("stops", "stop_name", Some("S1"), None)]);
+        feed.stops = Default::default();
+        feed.locations = Some(Default::default());
         feed.table_statuses
             .insert(crate::feed::STOPS_FILE, crate::TableStatus::MissingFile);
 
-        assert_eq!(run(&feed).len(), 1);
+        let notices = run(&feed);
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].code, CODE_TRANSLATION_UNKNOWN_TABLE_NAME);
     }
 
     #[test]

@@ -321,10 +321,7 @@ impl GtfsFeed {
             notices.push_missing_file(AGENCY_FILE);
             CsvTable::default()
         });
-        let stops = load_file!(STOPS_FILE)?.unwrap_or_else(|| {
-            notices.push_missing_file(STOPS_FILE);
-            CsvTable::default()
-        });
+        let stops = load_file!(STOPS_FILE)?.unwrap_or_default();
         let routes = load_file!(ROUTES_FILE)?.unwrap_or_else(|| {
             notices.push_missing_file(ROUTES_FILE);
             CsvTable::default()
@@ -365,7 +362,7 @@ impl GtfsFeed {
             match reader.read_optional_json::<GeoJsonFeatureCollection>(LOCATIONS_GEOJSON_FILE) {
                 Ok(data) => data.map(|c| LocationsGeoJson::new(c, &pool)),
                 Err(GtfsInputError::Json { file, source }) if file == LOCATIONS_GEOJSON_FILE => {
-                    Some(LocationsGeoJson::malformed_json(source.to_string()))
+                    Some(LocationsGeoJson::from_parse_error(&source))
                 }
                 Err(err) => return Err(err),
             };
@@ -798,9 +795,7 @@ impl GtfsFeed {
                                                                 == LOCATIONS_GEOJSON_FILE =>
                                                             {
                                                                 let n = NoticeContainer::new();
-                                                                (Ok(Some(LocationsGeoJson::malformed_json(
-                                                                    source.to_string(),
-                                                                ))), n)
+                                                                (Ok(Some(LocationsGeoJson::from_parse_error(&source))), n)
                                                             }
                                                             Err(err) => {
                                                                 (Err(err), NoticeContainer::new())
@@ -1064,7 +1059,7 @@ impl GtfsFeed {
 
         // Required files
         let agency = unwrap_required(agency, AGENCY_FILE, notices)?;
-        let stops = unwrap_required(stops_res, STOPS_FILE, notices)?;
+        let stops = stops_res?.unwrap_or_default();
         let routes = unwrap_required(routes_res, ROUTES_FILE, notices)?;
         let trips = unwrap_required(trips_res, TRIPS_FILE, notices)?;
         let stop_times = unwrap_required(stop_times_result, STOP_TIMES_FILE, notices)?;
@@ -1221,10 +1216,7 @@ impl GtfsFeed {
             notices.push_missing_file(AGENCY_FILE);
             CsvTable::default()
         });
-        let stops = load_file!(STOPS_FILE)?.unwrap_or_else(|| {
-            notices.push_missing_file(STOPS_FILE);
-            CsvTable::default()
-        });
+        let stops = load_file!(STOPS_FILE)?.unwrap_or_default();
         let routes = load_file!(ROUTES_FILE)?.unwrap_or_else(|| {
             notices.push_missing_file(ROUTES_FILE);
             CsvTable::default()
@@ -1261,7 +1253,7 @@ impl GtfsFeed {
             match reader.read_optional_json::<GeoJsonFeatureCollection>(LOCATIONS_GEOJSON_FILE) {
                 Ok(data) => data.map(|c| LocationsGeoJson::new(c, &pool)),
                 Err(GtfsInputError::Json { file, source }) if file == LOCATIONS_GEOJSON_FILE => {
-                    Some(LocationsGeoJson::malformed_json(source.to_string()))
+                    Some(LocationsGeoJson::from_parse_error(&source))
                 }
                 Err(err) => return Err(err),
             };
@@ -1435,6 +1427,34 @@ mod tests {
     }
 
     #[test]
+    fn missing_stops_depends_on_the_presence_of_locations() {
+        let dir = temp_dir("gtfs_flex");
+        fs::create_dir_all(&dir).unwrap();
+        for has_locations in [false, true] {
+            if has_locations {
+                write_file(
+                    &dir,
+                    LOCATIONS_GEOJSON_FILE,
+                    r#"{"type":"FeatureCollection","features":[]}"#,
+                );
+            }
+            let input = GtfsInput::from_path(&dir).unwrap();
+            let outcome = crate::engine::validate_input(&input, &crate::rules::default_runner());
+            assert!(outcome.feed.is_some());
+            let missing = outcome
+                .notices
+                .iter()
+                .filter(|n| {
+                    n.code == crate::notice::NOTICE_CODE_MISSING_FILE
+                        && n.context["filename"] == STOPS_FILE
+                })
+                .count();
+            assert_eq!(missing, usize::from(!has_locations));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn captures_malformed_geojson_as_notice() {
         let dir = temp_dir("gtfs_geojson");
         fs::create_dir_all(&dir).expect("create dir");
@@ -1464,6 +1484,12 @@ mod tests {
 
         assert_eq!(locations.notices.len(), 1);
         assert_eq!(locations.notices[0].code, "malformed_json");
+        write_file(&dir, LOCATIONS_GEOJSON_FILE, "");
+        let locations = GtfsFeed::from_input(&input).unwrap().locations.unwrap();
+        assert_eq!(
+            locations.notices[0].context["message"],
+            "Expected a JSON object at the root"
+        );
 
         fs::remove_dir_all(&dir).ok();
     }
