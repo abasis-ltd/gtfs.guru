@@ -15,6 +15,13 @@ and this project follows [Semantic Versioning](https://semver.org/).
   are now `Option<StringId>`, interned in the feed's string pool like the ids.
   Read them with `feed.pool.resolve(id)`.
 
+### Fixed
+
+- A table that starts with a byte order mark is read as it is without one.
+  Before, a line of spaces above the header went unreported, a quoted first
+  column name lost the spaces after a comma, and a doubled mark made the
+  first column unknown.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

@@ -162,9 +162,10 @@ pub fn collect_input_notices(input: &GtfsInput) -> Result<Vec<ValidationNotice>,
 }
 
 /// CSV bytes as the parser should see them: univocity field boundaries
-/// (see `csv_univocity`), then UTF-8 with invalid sequences replaced.
+/// (see `csv_univocity`), then UTF-8 with invalid sequences replaced. A byte
+/// order mark goes first, as behind it nothing looks like the start of a field.
 fn decode_utf8_lossy(data: &[u8]) -> Cow<'_, str> {
-    match crate::csv_univocity::normalize(data) {
+    match crate::csv_univocity::normalize(strip_utf8_bom(data)) {
         Cow::Borrowed(bytes) => match std::str::from_utf8(bytes) {
             Ok(text) => Cow::Borrowed(text),
             Err(_) => Cow::Owned(String::from_utf8_lossy(bytes).into_owned()),
@@ -1939,6 +1940,36 @@ mod tests {
             .read_file("stops.txt")
             .expect_err("symlink must fail");
         assert!(matches!(err, GtfsInputError::NotAFile(_)));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_change_how_the_header_is_read() {
+        let dir = temp_path("gtfs_dir_bom");
+        fs::create_dir_all(&dir).expect("create dir");
+        let read = |content: String| {
+            fs::write(dir.join("stops.txt"), content).expect("write file");
+            let mut notices = NoticeContainer::new();
+            let table = GtfsInput::from_path(&dir)
+                .expect("input")
+                .reader()
+                .read_optional_csv_with_notices::<ExampleRow>(
+                    "stops.txt",
+                    &mut notices,
+                    &crate::StringPool::new(),
+                )
+                .expect("read csv")
+                .expect("existing file");
+            let notices: Vec<_> = notices.iter().cloned().collect();
+            format!("{:?} {:?} {notices:?}", table.headers, table.row_numbers)
+        };
+
+        // The last one is a second mark, which gets lost like the first.
+        for start in ["", " ", "  \n", "\n", "\"x, y\",", "\u{feff}"] {
+            let marked = read(format!("\u{feff}{start}a,b\n1,2\n"));
+            assert_eq!(marked, read(format!("{start}a,b\n1,2\n")), "{start:?}");
+        }
 
         fs::remove_dir_all(&dir).ok();
     }
