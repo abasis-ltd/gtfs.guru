@@ -7,6 +7,35 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- MCP server: a feed from a URL is downloaded to a temporary file, which is
+  deleted after the validation, and no longer held in memory. It takes as much
+  memory and time as the same file on disk. For a 37 MB archive that is 215 MiB
+  of memory instead of 2.3 GiB.
+- Python: `validate` no longer copies the notices for its result. A feed with
+  860,000 notices takes a quarter less memory.
+- Desktop app: at most 1,000 notices per code and severity are kept, as many as
+  the reports list. The totals stay exact and the reports are the same. The map
+  shows at most that many places per code. A feed with 860,000 notices takes a
+  third of the memory.
+- Web server: the files of the site are sent as they are embedded in the
+  program, without a copy for each request.
+- Web server: a feed that the site fetches through `/cors-proxy` waits in a file
+  until the browser has read it, and no longer in memory. Up to 16 feeds can be
+  on their way at once instead of 4.
+- The web server uses mimalloc as the CLI does, and so do the MCP server and the
+  desktop app, except in the glibc builds for Linux. The container image of the
+  web server also tells mimalloc to give freed memory back at once. Four large
+  feeds at once then take a third less memory than before, and the server is a
+  third of its former size when it is idle after them. This costs up to a fifth
+  more CPU time.
+
+### Fixed
+
+- MCP server: empty files and files in UTF-16 in a feed from a URL get the
+  notices of the Java validator, as they do in a feed on disk.
+
 ## [1.4.0] - 2026-12-25
 
 **Breaking changes for Rust library users.** Version 1.4.0 changes public

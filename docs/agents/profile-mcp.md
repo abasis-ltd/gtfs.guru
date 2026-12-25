@@ -49,7 +49,9 @@ The stdio server never writes logs to stdout because that would corrupt MCP
 JSON-RPC. Local paths are confined to roots configured with `--allow-dir`.
 Network access is disabled unless `--allow-url` is supplied; enabled downloads
 reject local/private/reserved addresses, credentials, oversized bodies, and
-more than five redirects.
+more than five redirects. A downloaded schedule is stored in the system's
+temporary directory until its validation ends. Leave room there for
+`--max-download-mib` times `--max-concurrent-validations`.
 
 ## Transports
 
@@ -91,6 +93,18 @@ cargo run --release -p gtfs-guru-mcp -- \
 - Terminate TLS before exposing the endpoint to the internet. Validation is
   synchronous and stateless: this server does not provide a durable job queue
   or multi-tenant usage accounting.
+
+## Memory
+
+On macOS, on Windows and in the musl build for Linux, the server uses mimalloc,
+which keeps freed memory for the next validation. To give it back to the system
+at once, set `MIMALLOC_PURGE_DELAY=0` in the environment of the process, and on
+Linux also `MIMALLOC_ALLOW_LARGE_OS_PAGES=0`. After ten validations of archives
+of 6 to 195 MB in one process on macOS the footprint was then 17 MiB instead of
+711 MiB, and its peak 626 MiB instead of 1212 MiB.
+
+The glibc builds for Linux use the allocator of the system. Without the two
+settings, mimalloc needs more memory there for the first validations.
 
 ## Verification
 

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use std::collections::{HashMap, VecDeque};
+use std::io::Seek;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -22,9 +23,9 @@ use mime_guess::MimeGuess;
 use reqwest::blocking::Client;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use gtfs_guru_core::{
     default_runner, set_cancellation_token, set_notice_group_limit, validate_input,
@@ -34,6 +35,9 @@ use gtfs_guru_report::{
     write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, ValidationReport,
     MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
 };
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 // The repo-root website/ is the single source of truth: it is what the static
 // deployment serves, and it is embedded here so the axum binary serves the same
@@ -83,7 +87,11 @@ const DEFAULT_MAX_CREATE_JOB_REQUESTS_PER_MINUTE: usize = 60;
 
 /// Keep the browser proxy aligned with the WASM validator's input limit.
 const DEFAULT_MAX_PROXY_BYTES: usize = 70 * 1024 * 1024;
-const DEFAULT_MAX_CONCURRENT_PROXY_REQUESTS: usize = 4;
+/// Feeds that the proxy fetches or sends at once. Each one is a file on disk of
+/// up to `DEFAULT_MAX_PROXY_BYTES` until the client has read it.
+const DEFAULT_MAX_CONCURRENT_PROXY_REQUESTS: usize = 16;
+/// The proxy reads its file in pieces of this size.
+const PROXY_PIECE_BYTES: usize = 256 * 1024;
 const DEFAULT_MAX_PROXY_REQUESTS_PER_MINUTE: usize = 60;
 
 #[tokio::main]
@@ -642,7 +650,7 @@ fn serve_static_path(path: &str) -> Response {
         }
         _ => mime.to_string(),
     };
-    let mut response = Response::new(Body::from(file.contents().to_owned()));
+    let mut response = Response::new(Body::from(file.contents()));
     response.headers_mut().insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_str(&content_type)
@@ -703,19 +711,27 @@ async fn cors_proxy(
     };
 
     let url = query.url;
+    let dir = state.base_dir.clone();
     let max_bytes = state.max_proxy_bytes;
     let result = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        download_url_to_bytes(&url, max_bytes)
+        let file = download_url_to_unnamed_file(&url, &dir, max_bytes)?;
+        let length = file.metadata()?.len();
+        anyhow::Ok((file, length, permit))
     })
     .await;
 
     match result {
-        Ok(Ok(bytes)) => Response::builder()
+        Ok(Ok((file, length, permit))) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(bytes))
+            .header(header::CONTENT_LENGTH, length)
+            .body(stream_file(
+                tokio::fs::File::from_std(file),
+                permit,
+                state.upload_idle_timeout,
+                state.upload_timeout,
+            ))
             .unwrap_or_else(|_| {
                 plain_text_response(StatusCode::INTERNAL_SERVER_ERROR, "response error")
             }),
@@ -726,6 +742,42 @@ async fn cors_proxy(
         Ok(Err(_)) => plain_text_response(StatusCode::BAD_GATEWAY, "remote fetch failed"),
         Err(_) => plain_text_response(StatusCode::INTERNAL_SERVER_ERROR, "proxy worker failed"),
     }
+}
+
+/// Sends a file in pieces, so that the server holds a few of them and not the whole
+/// feed while a client reads it. `permit` is free again as soon as everything is
+/// sent, and also when the client stops reading: the deadlines are those of an
+/// upload, for the same reason.
+fn stream_file(
+    mut file: tokio::fs::File,
+    permit: OwnedSemaphorePermit,
+    idle_timeout: Duration,
+    total_timeout: Duration,
+) -> Body {
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+    tokio::spawn(async move {
+        let _permit = permit;
+        let deadline = tokio::time::Instant::now() + total_timeout;
+        loop {
+            let mut bytes = Vec::with_capacity(PROXY_PIECE_BYTES);
+            let piece = match file.read_buf(&mut bytes).await {
+                Ok(0) => return,
+                Ok(_) => Ok(bytes),
+                Err(error) => Err(error),
+            };
+            // A response that ends before its announced length is an error for the
+            // client, so leaving early cannot pass for a complete feed.
+            let last = piece.is_err();
+            let patience = deadline.min(tokio::time::Instant::now() + idle_timeout);
+            let sent = tokio::time::timeout_at(patience, sender.send(piece)).await;
+            if last || !matches!(sent, Ok(Ok(()))) {
+                return;
+            }
+        }
+    });
+    Body::from_stream(futures_util::stream::poll_fn(move |context| {
+        receiver.poll_recv(context)
+    }))
 }
 
 fn is_cross_site_browser_request(headers: &HeaderMap) -> bool {
@@ -1625,7 +1677,13 @@ fn download_url_to_path(url: &str, path: &Path, max_bytes: usize) -> anyhow::Res
     Ok(())
 }
 
-fn download_url_to_bytes(url: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>> {
+/// Fetches `url` into a file in `dir` that has lost its name already, so that it
+/// is gone as soon as nobody reads it any more.
+fn download_url_to_unnamed_file(
+    url: &str,
+    dir: &Path,
+    max_bytes: usize,
+) -> anyhow::Result<std::fs::File> {
     guard_public_url(url)?;
     let client = build_public_http_client()?;
     let response = client
@@ -1634,14 +1692,22 @@ fn download_url_to_bytes(url: &str, max_bytes: usize) -> anyhow::Result<Vec<u8>>
         .with_context(|| format!("fetch {}", url))?
         .error_for_status()
         .with_context(|| format!("fetch {}", url))?;
-    let initial_capacity = response
-        .content_length()
-        .and_then(|length| usize::try_from(length).ok())
-        .unwrap_or(0)
-        .min(max_bytes);
-    let mut bytes = Vec::with_capacity(initial_capacity);
-    copy_bounded(response, &mut bytes, max_bytes)?;
-    Ok(bytes)
+    let mut file = unnamed_file(dir)?;
+    copy_bounded(response, &mut file, max_bytes)?;
+    file.rewind()?;
+    Ok(file)
+}
+
+fn unnamed_file(dir: &Path) -> anyhow::Result<std::fs::File> {
+    let path = dir.join(format!("proxy-{}", uuid::Uuid::new_v4()));
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .with_context(|| format!("create {}", path.display()))?;
+    std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
+    Ok(file)
 }
 
 fn build_public_http_client() -> anyhow::Result<Client> {
@@ -2242,6 +2308,56 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    fn file_of(bytes: &[u8]) -> tokio::fs::File {
+        let mut file = unnamed_file(&std::env::temp_dir()).expect("create file");
+        std::io::Write::write_all(&mut file, bytes).expect("write file");
+        file.rewind().expect("rewind file");
+        tokio::fs::File::from_std(file)
+    }
+
+    #[tokio::test]
+    async fn the_proxy_sends_a_whole_file_and_then_frees_its_place() {
+        let places = Arc::new(Semaphore::new(1));
+        let permit = places.clone().try_acquire_owned().unwrap();
+        let feed: Vec<u8> = (0..PROXY_PIECE_BYTES * 3 + 17).map(|i| i as u8).collect();
+        let minute = Duration::from_secs(60);
+        let body = stream_file(file_of(&feed), permit, minute, minute);
+
+        let sent = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+
+        assert_eq!(sent, feed);
+        let freed = tokio::time::timeout(minute, places.acquire()).await;
+        assert!(freed.is_ok());
+    }
+
+    /// Neither a client that stops reading nor one that takes a piece now and then
+    /// keeps its place for good, and neither gets a feed that looks complete.
+    #[tokio::test]
+    async fn a_client_that_does_not_read_loses_its_place_in_the_proxy() {
+        let feed = vec![7; PROXY_PIECE_BYTES * 40];
+        let (short, long) = (Duration::from_millis(50), Duration::from_secs(30));
+        for (idle, total, pause) in [(short, long, None), (long, short, Some(short / 5))] {
+            let places = Arc::new(Semaphore::new(1));
+            let permit = places.clone().try_acquire_owned().unwrap();
+            let mut pieces = stream_file(file_of(&feed), permit, idle, total).into_data_stream();
+            let mut received = 0;
+            if let Some(pause) = pause {
+                while let Some(piece) = pieces.next().await {
+                    received += piece.unwrap().len();
+                    tokio::time::sleep(pause).await;
+                }
+            }
+
+            let freed = tokio::time::timeout(Duration::from_secs(5), places.acquire()).await;
+
+            assert!(freed.is_ok(), "the place is still taken");
+            while let Some(piece) = pieces.next().await {
+                received += piece.unwrap().len();
+            }
+            assert!(received < feed.len());
+        }
+    }
+
     /// Stands in for a rule stuck in a long loop: it returns only once the
     /// run is cancelled (or after a safety limit far beyond the test's bound).
     struct SpinUntilCancelled;
@@ -2698,6 +2814,18 @@ mod tests {
         let page = String::from_utf8_lossy(&body);
         assert!(page.contains("noindex"));
         assert!(page.contains("href=\"/notices/\""));
+    }
+
+    #[tokio::test]
+    async fn static_files_are_sent_from_the_binary() {
+        // The browser builds are megabytes, so a request does not get a copy.
+        let path = "pkg/gtfs_guru_wasm_bg.wasm";
+        let body = axum::body::to_bytes(serve_static_path(path).into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let embedded = WEBSITE_DIR.get_file(path).unwrap().contents();
+        assert_eq!(body.len(), embedded.len());
+        assert_eq!(body.as_ptr(), embedded.as_ptr());
     }
 
     #[test]
