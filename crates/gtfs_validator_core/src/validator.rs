@@ -531,7 +531,6 @@ mod tests {
         "block_trips_with_overlapping_stop_times",
         "continuous_pickup_drop_off",
         "duplicate_trip",
-        "duplicate_trips",
         "location_id_foreign_key",
         "overlapping_pickup_drop_off_zone",
         "pickup_booking_rule_id",

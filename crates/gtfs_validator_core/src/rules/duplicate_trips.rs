@@ -3,18 +3,12 @@
 //! Not to be confused with the Google-only `duplicate_trip` rule in
 //! `google_rules.rs`, which also compares route, direction, block and shape.
 
-use std::collections::hash_map::{Entry, RandomState};
-use std::hash::{BuildHasher, Hash, Hasher};
-
 use crate::feed::{STOP_TIMES_FILE, TRIPS_FILE};
+use crate::trip_patterns::TripRun;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{GtfsTime, StopTime, StringId, Trip};
-use rustc_hash::FxHashMap;
+use gtfs_guru_model::{StopTime, StringId};
 
 const CODE_DUPLICATE_TRIPS: &str = "duplicate_trips";
-
-/// Hashed value the canonical validator uses for an absent arrival or departure time.
-const ABSENT_TIME: i32 = -1;
 
 /// Checks that no two trips have the same `service_id`, the same ordered list
 /// of stops and the same arrival and departure times at each stop.
@@ -34,115 +28,51 @@ impl Validator for DuplicateTripsValidator {
         if feed.table_has_errors(TRIPS_FILE) || feed.table_has_errors(STOP_TIMES_FILE) {
             return;
         }
-        // Like the canonical validator, bucket trips by a fingerprint and
-        // compare candidates exactly. The hasher is randomly seeded, so a feed
-        // cannot be built to collide.
-        let hasher = RandomState::new();
-        let fingerprint = |trip: &Trip| {
-            let stop_times = trip_stop_times(feed, trip.trip_id)?;
-            let mut hash = hasher.build_hasher();
-            trip.service_id.hash(&mut hash);
-            stop_times.len().hash(&mut hash);
-            for &index in stop_times {
-                let key = stop_time_key(&feed.stop_times.rows[index]);
-                if key.0 .0 == 0 {
-                    return None;
-                }
-                key.hash(&mut hash);
+        let patterns = feed.stop_times.patterns();
+        let same_calls = patterns.same_calls();
+        // Equal but for the last number, the position in trips.txt.
+        let mut keys: Vec<(StringId, u32, i32, u32)> = Vec::with_capacity(feed.trips.rows.len());
+        for (index, trip) in (0..).zip(&feed.trips.rows) {
+            if let Some(run) = patterns.trip(trip.trip_id) {
+                let calls = same_calls[run.pattern as usize];
+                keys.push((trip.service_id, calls, run.start, index));
             }
-            Some(hash.finish())
-        };
+        }
         #[cfg(feature = "parallel")]
-        let fingerprints: Vec<Option<u64>> = {
-            use rayon::prelude::*;
-            feed.trips.rows.par_iter().map(fingerprint).collect()
-        };
+        rayon::slice::ParallelSliceMut::par_sort_unstable(&mut keys[..]);
         #[cfg(not(feature = "parallel"))]
-        let fingerprints: Vec<Option<u64>> = feed.trips.rows.iter().map(fingerprint).collect();
+        keys.sort_unstable();
 
-        // The first trip, in trips.txt order, of every kind. Trips that differ
-        // but share a fingerprint take the next free one.
-        let mut first_trips: FxHashMap<u64, u32> =
-            FxHashMap::with_capacity_and_hasher(feed.trips.rows.len(), Default::default());
-        for (index, (trip, fingerprint)) in feed.trips.rows.iter().zip(fingerprints).enumerate() {
-            let Some(mut slot) = fingerprint else {
+        // Every trip that equals an earlier one, and the first of its kind.
+        let mut duplicates: Vec<(u32, u32)> = Vec::new();
+        let mut buffer = Vec::new();
+        for same in keys.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2)) {
+            let [(_, calls, _, first), others @ ..] = same else {
                 continue;
             };
-            let first = loop {
-                match first_trips.entry(slot) {
-                    Entry::Vacant(entry) => {
-                        entry.insert(index as u32);
-                        break None;
-                    }
-                    Entry::Occupied(entry) => {
-                        let first = &feed.trips.rows[*entry.get() as usize];
-                        if same_trip(feed, first, trip) {
-                            break Some(first);
-                        }
-                        slot = slot.wrapping_add(1);
-                    }
-                }
-            };
-            let Some(first) = first else {
-                continue;
-            };
-            let first_row = |trip: &Trip| {
-                let indices = trip_stop_times(feed, trip.trip_id).unwrap_or_default();
-                indices
-                    .first()
-                    .map(|&index| feed.stop_times.row_number(index))
-            };
-            if let (Some(row_1), Some(row_2)) = (first_row(first), first_row(trip)) {
-                notices.push(duplicate_trips_notice(
-                    feed,
-                    first.trip_id,
-                    row_1,
-                    trip.trip_id,
-                    row_2,
-                ));
+            let has_stops = |rows: &[StopTime]| rows.iter().all(|row| row.stop_id.0 != 0);
+            let calls = TripRun::of_pattern(*calls);
+            if !others.is_empty() && has_stops(patterns.read(&calls, &mut buffer).rows) {
+                duplicates.extend(others.iter().map(|&(.., index)| (index, *first)));
             }
+        }
+        duplicates.sort_unstable();
+        for (index, first) in duplicates {
+            let [first, trip] = [first, index].map(|index| {
+                let trip_id = feed.trips.rows[index as usize].trip_id;
+                let run = patterns.trip(trip_id).expect("found above");
+                (trip_id, patterns.row_number(run, 0))
+            });
+            notices.push(duplicate_trips_notice(feed, first, trip));
         }
     }
 }
 
-/// Rows of a trip's stop times in stop_sequence order, if it has any.
-fn trip_stop_times(feed: &GtfsFeed, trip_id: StringId) -> Option<&[usize]> {
-    if trip_id.0 == 0 {
-        return None;
-    }
-    let indices = feed.stop_times_by_trip.get(&trip_id)?;
-    (!indices.is_empty()).then_some(indices.as_slice())
-}
-
-/// What two stop times must share for their trips to be duplicates.
-fn stop_time_key(stop_time: &StopTime) -> (StringId, i32, i32) {
-    (
-        stop_time.stop_id,
-        seconds(stop_time.arrival_time),
-        seconds(stop_time.departure_time),
-    )
-}
-
-fn same_trip(feed: &GtfsFeed, a: &Trip, b: &Trip) -> bool {
-    let keys = |trip: &Trip| {
-        let indices = trip_stop_times(feed, trip.trip_id).unwrap_or_default();
-        indices
-            .iter()
-            .map(|&index| stop_time_key(&feed.stop_times.rows[index]))
-    };
-    a.service_id == b.service_id && keys(a).eq(keys(b))
-}
-
-fn seconds(time: Option<GtfsTime>) -> i32 {
-    time.map(|time| time.total_seconds()).unwrap_or(ABSENT_TIME)
-}
-
+/// Takes the ids of both trips, each with the row number of its first stop time.
 fn duplicate_trips_notice(
     feed: &GtfsFeed,
-    trip_id_1: StringId,
-    first_stop_time_row_1: u64,
-    trip_id_2: StringId,
-    first_stop_time_row_2: u64,
+    (trip_id_1, first_stop_time_row_1): (StringId, u64),
+    (trip_id_2, first_stop_time_row_2): (StringId, u64),
 ) -> ValidationNotice {
     let mut notice = ValidationNotice::new(
         CODE_DUPLICATE_TRIPS,
@@ -166,7 +96,7 @@ fn duplicate_trips_notice(
 mod tests {
     use super::*;
     use crate::CsvTable;
-    use gtfs_guru_model::{StopTime, Trip};
+    use gtfs_guru_model::{GtfsTime, Trip};
     use serde_json::json;
 
     fn trip(feed: &GtfsFeed, trip_id: &str, service_id: &str) -> Trip {
@@ -217,7 +147,6 @@ mod tests {
             row_numbers: stop_time_rows,
         }
         .into();
-        feed.rebuild_stop_times_index();
     }
 
     fn run(feed: &GtfsFeed) -> Vec<ValidationNotice> {

@@ -8,10 +8,10 @@
 
 mod words;
 
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 use std::sync::OnceLock;
 
-use gtfs_guru_model::{StopTime, StringId};
+use gtfs_guru_model::{GtfsTime, StopTime, StringId};
 use rustc_hash::FxHashMap;
 
 use crate::{CsvTable, PackedRows};
@@ -87,13 +87,19 @@ enum RowNumbers<'a> {
     Listed(&'a [u32]),
 }
 
+impl RowNumbers<'_> {
+    fn get(self, index: usize) -> u64 {
+        match self {
+            Self::From(first) => u64::from(first) + index as u64,
+            Self::Listed(numbers) => u64::from(numbers[index]),
+        }
+    }
+}
+
 impl TripRows<'_> {
     /// CSV row number of `rows[index]`.
     pub fn row_number(&self, index: usize) -> u64 {
-        match self.numbers {
-            RowNumbers::From(first) => u64::from(first) + index as u64,
-            RowNumbers::Listed(numbers) => u64::from(numbers[index]),
-        }
+        self.numbers.get(index)
     }
 }
 
@@ -118,6 +124,7 @@ pub struct TripPatterns {
     scattered: FxHashMap<StringId, ScatteredTrip>,
     /// By trip_id, the position in `trips` plus one.
     positions: Vec<u32>,
+    same_calls: OnceLock<Vec<u32>>,
     row_count: usize,
 }
 
@@ -186,11 +193,20 @@ impl TripPatterns {
         TripRows {
             trip_id: run.trip_id,
             rows,
-            numbers: match run.first_row {
-                LISTED => RowNumbers::Listed(&self.scattered[&run.trip_id].row_numbers),
-                first => RowNumbers::From(first),
-            },
+            numbers: self.numbers(run),
         }
+    }
+
+    fn numbers(&self, run: &TripRun) -> RowNumbers<'_> {
+        match run.first_row {
+            LISTED => RowNumbers::Listed(&self.scattered[&run.trip_id].row_numbers),
+            first => RowNumbers::From(first),
+        }
+    }
+
+    /// CSV row number of a row of a trip or run.
+    pub fn row_number(&self, run: &TripRun, index: usize) -> u64 {
+        self.numbers(run).get(index)
     }
 
     /// One row of a trip or run, without its trip_id.
@@ -234,6 +250,41 @@ impl TripPatterns {
             let mut buffer = Vec::new();
             patterns.map(|pattern| map(&mut buffer, pattern)).collect()
         }
+    }
+
+    /// For every pattern, the first one with the same stops, arrivals and
+    /// departures. Trips agree in those if they agree in this and in `start`.
+    pub fn same_calls(&self) -> &[u32] {
+        if self.same_calls.get().is_none() {
+            // Not while initialising: `map` waits for the thread pool, and a
+            // thread that waits takes up other rules, which may ask for this.
+            let _ = self.same_calls.set(self.find_same_calls());
+        }
+        self.same_calls.get().expect("set above")
+    }
+
+    fn find_same_calls(&self) -> Vec<u32> {
+        let hasher = RandomState::new();
+        let hashes = self.map(|trip| {
+            let mut hash = hasher.build_hasher();
+            trip.rows.iter().for_each(|row| call(row).hash(&mut hash));
+            hash.finish()
+        });
+        let mut buffers = (Vec::new(), Vec::new());
+        let mut are_same = |a, b| {
+            let a = self.read(&TripRun::of_pattern(a), &mut buffers.0);
+            let b = self.read(&TripRun::of_pattern(b), &mut buffers.1);
+            a.rows.iter().map(call).eq(b.rows.iter().map(call))
+        };
+        let mut by_hash: FxHashMap<u64, u32> = FxHashMap::default();
+        let mut find = |(pattern, mut hash): (u32, u64)| loop {
+            let first = *by_hash.entry(hash).or_insert(pattern);
+            if first == pattern || are_same(first, pattern) {
+                return first;
+            }
+            hash = hash.wrapping_add(1);
+        };
+        (0..).zip(hashes).map(&mut find).collect()
     }
 
     pub fn any_row(&self, test: impl Fn(&StopTime) -> bool + Sync) -> bool {
@@ -450,6 +501,16 @@ impl PatternBuilder {
     }
 }
 
+/// What has to agree for two vehicles to stop at the same place and time.
+fn call(row: &StopTime) -> (StringId, Option<i32>, Option<i32>) {
+    let seconds = |time: Option<GtfsTime>| time.map(|time| time.total_seconds());
+    (
+        row.stop_id,
+        seconds(row.arrival_time),
+        seconds(row.departure_time),
+    )
+}
+
 /// Rows past the last number there is all get that one.
 fn row_number(number: u64) -> u32 {
     number.min(u64::from(LISTED) - 1) as u32
@@ -626,6 +687,35 @@ pub(crate) mod tests {
         );
         assert_eq!((trip.row_number(0), trip.row_number(1)), (4, 5));
         assert!(patterns.trip(StringId(0)).is_none() && patterns.trip(StringId(4)).is_none());
+    }
+
+    #[test]
+    fn patterns_with_the_same_calls_are_found() {
+        let mut random = Random::new();
+        let mut rows = Vec::new();
+        for trip_id in 1..=400 {
+            let trip = [row(0, 1, 60), row(0, 2, 120), row(0, 3, 180)];
+            for mut row in trip.into_iter().take(1 + random.below(3)) {
+                row.trip_id = StringId(trip_id);
+                for _ in 0..random.below(3) {
+                    match random.below(4) {
+                        0 => row.departure_time = None,
+                        1 => row.arrival_time = Some(GtfsTime::from_seconds(61)),
+                        2 => row.stop_id = StringId(random.below(3) as u32),
+                        _ => row.stop_headsign = Some(StringId(random.below(9) as u32)),
+                    }
+                }
+                rows.push(row);
+            }
+        }
+        let patterns = TripPatterns::pack(&table(rows));
+        let calls: Vec<Vec<_>> = patterns.map(|trip| trip.rows.iter().map(call).collect());
+        let expected: Vec<u32> = calls
+            .iter()
+            .map(|own| calls.iter().position(|other| other == own).unwrap() as u32)
+            .collect();
+        assert_eq!(patterns.same_calls(), expected);
+        assert!(expected.iter().zip(0..).any(|(&first, own)| first != own));
     }
 
     /// Tables with trips in one piece, in several, backwards, without an id
