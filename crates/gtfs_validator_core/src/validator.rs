@@ -533,8 +533,6 @@ mod tests {
         "duplicate_trip",
         "duplicate_trips",
         "referential_integrity",
-        "required_fields_non_empty",
-        "required_tables_not_empty",
         "shape_to_stop_matching",
         "stop_headsign_format",
         "stop_time_travel_speed",
