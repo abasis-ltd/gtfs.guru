@@ -43,6 +43,7 @@ mod keyed_table;
 pub mod notice;
 pub mod notice_schema;
 mod packed_table;
+mod parallel;
 pub mod progress;
 pub mod rules;
 pub mod spdx_licenses;

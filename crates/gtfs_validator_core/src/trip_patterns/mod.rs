@@ -8,7 +8,7 @@
 
 mod words;
 
-use std::hash::{BuildHasher, Hash, Hasher, RandomState};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::OnceLock;
 
 use gtfs_guru_model::{GtfsTime, StopTime, StringId};
@@ -77,6 +77,7 @@ pub struct ScatteredTrip {
 #[derive(Debug, Clone, Copy)]
 pub struct TripRows<'a> {
     pub trip_id: StringId,
+    pub pattern: u32,
     pub rows: &'a [StopTime],
     numbers: RowNumbers<'a>,
 }
@@ -124,7 +125,7 @@ pub struct TripPatterns {
     scattered: FxHashMap<StringId, ScatteredTrip>,
     /// By trip_id, the position in `trips` plus one.
     positions: Vec<u32>,
-    same_calls: OnceLock<Vec<u32>>,
+    same_calls: Vec<u32>,
     row_count: usize,
 }
 
@@ -192,6 +193,7 @@ impl TripPatterns {
         };
         TripRows {
             trip_id: run.trip_id,
+            pattern: run.pattern,
             rows,
             numbers: self.numbers(run),
         }
@@ -228,16 +230,21 @@ impl TripPatterns {
     /// What `f` makes of every pattern, by number. See [`TripRun::of_pattern`]
     /// for what it gets to see.
     pub fn map<R: Send>(&self, f: impl Fn(TripRows) -> R + Sync) -> Vec<R> {
-        let map = |buffer: &mut Vec<StopTime>, pattern| {
+        let all: Vec<u32> = (0..self.patterns.len() as u32).collect();
+        self.map_some(&all, f)
+    }
+
+    /// What `f` makes of these patterns, in the same order.
+    pub fn map_some<R: Send>(&self, patterns: &[u32], f: impl Fn(TripRows) -> R + Sync) -> Vec<R> {
+        let map = |buffer: &mut Vec<StopTime>, &pattern: &u32| {
             f(self.read(&TripRun::of_pattern(pattern), buffer))
         };
-        let patterns = 0..self.patterns.len() as u32;
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
             let context = crate::ValidationContextState::capture();
             patterns
-                .into_par_iter()
+                .par_iter()
                 .with_min_len(512)
                 .map_init(
                     || (context.apply(), Vec::new()),
@@ -248,43 +255,15 @@ impl TripPatterns {
         #[cfg(not(feature = "parallel"))]
         {
             let mut buffer = Vec::new();
-            patterns.map(|pattern| map(&mut buffer, pattern)).collect()
+            let map = |pattern| map(&mut buffer, pattern);
+            patterns.iter().map(map).collect()
         }
     }
 
     /// For every pattern, the first one with the same stops, arrivals and
     /// departures. Trips agree in those if they agree in this and in `start`.
     pub fn same_calls(&self) -> &[u32] {
-        if self.same_calls.get().is_none() {
-            // Not while initialising: `map` waits for the thread pool, and a
-            // thread that waits takes up other rules, which may ask for this.
-            let _ = self.same_calls.set(self.find_same_calls());
-        }
-        self.same_calls.get().expect("set above")
-    }
-
-    fn find_same_calls(&self) -> Vec<u32> {
-        let hasher = RandomState::new();
-        let hashes = self.map(|trip| {
-            let mut hash = hasher.build_hasher();
-            trip.rows.iter().for_each(|row| call(row).hash(&mut hash));
-            hash.finish()
-        });
-        let mut buffers = (Vec::new(), Vec::new());
-        let mut are_same = |a, b| {
-            let a = self.read(&TripRun::of_pattern(a), &mut buffers.0);
-            let b = self.read(&TripRun::of_pattern(b), &mut buffers.1);
-            a.rows.iter().map(call).eq(b.rows.iter().map(call))
-        };
-        let mut by_hash: FxHashMap<u64, u32> = FxHashMap::default();
-        let mut find = |(pattern, mut hash): (u32, u64)| loop {
-            let first = *by_hash.entry(hash).or_insert(pattern);
-            if first == pattern || are_same(first, pattern) {
-                return first;
-            }
-            hash = hash.wrapping_add(1);
-        };
-        (0..).zip(hashes).map(&mut find).collect()
+        &self.same_calls
     }
 
     pub fn any_row(&self, test: impl Fn(&StopTime) -> bool + Sync) -> bool {
@@ -358,9 +337,12 @@ struct PatternBuilder {
     /// Patterns by the hash of their words. Another one with the same hash
     /// takes the next number that is free.
     by_hash: FxHashMap<u64, u32>,
+    /// The first pattern with certain calls, by their hash in the same way.
+    by_calls: FxHashMap<u64, u32>,
     /// Has a random key: nobody can write a feed whose hashes all collide.
     hasher: RandomState,
     words: Vec<u32>,
+    buffer: Vec<StopTime>,
 }
 
 impl PatternBuilder {
@@ -416,7 +398,32 @@ impl PatternBuilder {
             self.found.long.insert(pattern, OnceLock::new());
         }
         self.by_hash.insert(hash, pattern);
+        let same_calls = self.find_calls(rows, start, pattern);
+        self.found.same_calls.push(same_calls);
         (pattern, start)
+    }
+
+    /// The first pattern with the stops and times of `rows`, which are those
+    /// of the new `pattern`.
+    fn find_calls(&mut self, rows: &[StopTime], start: i32, pattern: u32) -> u32 {
+        let calls = || rows.iter().map(|row| call(row, start));
+        self.words.clear();
+        for (stop_id, times) in calls() {
+            let [arrival, departure] = times.map(|time| time.unwrap_or(i32::MIN) as u32);
+            self.words.extend([stop_id.0, arrival, departure]);
+        }
+        let mut hash = self.hasher.hash_one(&self.words[..]);
+        loop {
+            let first = *self.by_calls.entry(hash).or_insert(pattern);
+            if first == pattern {
+                return first;
+            }
+            self.found.decode(first, 0, &mut self.buffer);
+            if self.buffer.iter().map(|row| call(row, 0)).eq(calls()) {
+                return first;
+            }
+            hash = hash.wrapping_add(1);
+        }
     }
 
     fn finish(mut self) -> TripPatterns {
@@ -472,6 +479,7 @@ impl PatternBuilder {
         self.found.runs = runs;
         self.found.runs.shrink_to_fit();
         self.found.patterns.shrink_to_fit();
+        self.found.same_calls.shrink_to_fit();
         self.found.positions = positions;
         self.found
     }
@@ -508,14 +516,11 @@ impl PatternBuilder {
     }
 }
 
-/// What has to agree for two vehicles to stop at the same place and time.
-fn call(row: &StopTime) -> (StringId, Option<i32>, Option<i32>) {
-    let seconds = |time: Option<GtfsTime>| time.map(|time| time.total_seconds());
-    (
-        row.stop_id,
-        seconds(row.arrival_time),
-        seconds(row.departure_time),
-    )
+/// The stop, and the arrival and departure in seconds from `start`.
+fn call(row: &StopTime, start: i32) -> (StringId, [Option<i32>; 2]) {
+    let times = [row.arrival_time, row.departure_time];
+    let seconds = |time: GtfsTime| time.total_seconds().wrapping_sub(start);
+    (row.stop_id, times.map(|time| time.map(seconds)))
 }
 
 /// Rows past the last number there is all get that one.
@@ -716,7 +721,8 @@ pub(crate) mod tests {
             }
         }
         let patterns = TripPatterns::pack(&table(rows));
-        let calls: Vec<Vec<_>> = patterns.map(|trip| trip.rows.iter().map(call).collect());
+        let calls: Vec<Vec<_>> =
+            patterns.map(|trip| trip.rows.iter().map(|row| call(row, 0)).collect());
         let expected: Vec<u32> = calls
             .iter()
             .map(|own| calls.iter().position(|other| other == own).unwrap() as u32)

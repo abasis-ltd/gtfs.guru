@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Trips with the same stops, relative times and speed limit now share a
+  travel speed check. Each affected trip still counts in the report.
 - Large feeds need 12 to 14% less memory at peak: each `stop_times.txt` row
   takes 104 bytes instead of 136.
 - Rust library: `StopTime::stop_headsign` and `StopTime::stop_direction_name`

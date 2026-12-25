@@ -542,7 +542,6 @@ mod tests {
         "stop_headsign_format",
         "stop_time_arrival_departure_time",
         "stop_time_increasing_distance",
-        "stop_time_travel_speed",
         "stop_times_geography_id_presence",
         "stop_times_record",
         "stop_times_shape_dist_traveled_presence",
