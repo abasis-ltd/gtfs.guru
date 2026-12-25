@@ -140,13 +140,7 @@ impl StopStationDistanceValidator {
         }
         let levels = feed.levels.as_ref().map(|_| &level_index_by_id);
 
-        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-        for (index, location) in locations.iter().enumerate() {
-            grid.entry((lat_cell(location.lat), lon_cell(location.lon)))
-                .or_default()
-                .push(index);
-        }
-
+        let grid = Grid::new(&locations);
         let search_radius_degrees =
             (SEARCH_RADIUS_METERS / s2_earth::EARTH_RADIUS_METERS).to_degrees();
         let mut neighbors: Vec<usize> = Vec::new();
@@ -172,18 +166,24 @@ impl StopStationDistanceValidator {
             let lon_min = lon_cell_unwrapped(loc1.lon - lon_radius_degrees) - 1;
             let lon_max = lon_cell_unwrapped(loc1.lon + lon_radius_degrees) + 1;
             let lon_span = (lon_max - lon_min + 1).min(LON_CELLS);
+            let lon_start = lon_min.rem_euclid(LON_CELLS);
+            let lon_end = lon_start + lon_span;
             for lat_key in lat_min..=lat_max {
-                for offset in 0..lon_span {
-                    let lon_key = (lon_min + offset).rem_euclid(LON_CELLS);
-                    let Some(cell) = grid.get(&(lat_key, lon_key)) else {
-                        continue;
-                    };
-                    visits += cell.len() as u64;
+                let row = grid.row(lat_key);
+                let before = |lon_key| row.partition_point(|&(cell, _)| i64::from(cell) < lon_key);
+                // Cells are counted eastwards from the prime meridian. The
+                // second piece is what lies beyond it.
+                for cells in [
+                    &row[before(lon_start)..before(lon_end)],
+                    &row[..before(lon_end - LON_CELLS)],
+                ] {
+                    visits += cells.len() as u64;
                     if visits > limits.max_candidate_visits {
                         stopped_at = Some(i);
                         break 'locations;
                     }
-                    neighbors.extend(cell.iter().copied().filter(|&j| j > i));
+                    let indices = cells.iter().map(|&(_, index)| index as usize);
+                    neighbors.extend(indices.filter(|&j| j > i));
                 }
             }
             neighbors.sort_unstable();
@@ -205,6 +205,60 @@ impl StopStationDistanceValidator {
                 locations.len(),
                 limits.max_candidate_visits,
             ));
+        }
+    }
+}
+
+/// The locations by cell: in rows of the same latitude cell, and by longitude
+/// within a row. Whatever is near a location is then in one piece of each of
+/// the few rows around it.
+struct Grid {
+    /// The southernmost row with a location.
+    south: i64,
+    /// Where every row from that one on starts in `entries`, and where the
+    /// northernmost one ends. From pole to pole there are 1.8 million rows.
+    row_starts: Vec<u32>,
+    /// Longitude cell and index of every location.
+    entries: Vec<(u32, u32)>,
+}
+
+impl Grid {
+    fn new(locations: &[Location<'_>]) -> Self {
+        let rows = || locations.iter().map(|location| lat_cell(location.lat));
+        let south = rows().min().unwrap_or(0);
+        let north = rows().max().unwrap_or(0);
+        let mut row_starts = vec![0; (north - south) as usize + 2];
+        for row in rows() {
+            row_starts[(row - south) as usize] += 1;
+        }
+        // First where every row ends: filling it from there leaves its start.
+        let mut end = 0;
+        for count in &mut row_starts {
+            end += *count;
+            *count = end;
+        }
+        let mut entries = vec![(0, 0); locations.len()];
+        for (index, location) in (0..).zip(locations) {
+            let start = &mut row_starts[(lat_cell(location.lat) - south) as usize];
+            *start -= 1;
+            entries[*start as usize] = (lon_cell(location.lon) as u32, index);
+        }
+        for row in row_starts.windows(2) {
+            entries[row[0] as usize..row[1] as usize].sort_unstable();
+        }
+        Self {
+            south,
+            row_starts,
+            entries,
+        }
+    }
+
+    /// Longitude cell and index of the locations in a row.
+    fn row(&self, lat_cell: i64) -> &[(u32, u32)] {
+        let row = usize::try_from(lat_cell - self.south).ok();
+        match row.and_then(|row| self.row_starts.get(row..row + 2)) {
+            Some(&[start, end]) => &self.entries[start as usize..end as usize],
+            _ => &[],
         }
     }
 }
@@ -242,7 +296,10 @@ impl Emitter<'_> {
         let stored = &mut self.stored[kind.index()];
         if *stored < self.max_stored {
             *stored += 1;
-            self.notices.push(pair_notice(feed, kind, loc1, loc2));
+            self.notices
+                .push_with(kind.code(), NoticeSeverity::Warning, || {
+                    pair_notice(feed, kind, loc1, loc2)
+                });
         } else {
             self.notices
                 .count_without_storing(kind.code(), NoticeSeverity::Warning);
@@ -623,11 +680,15 @@ mod tests {
     }
 
     #[test]
-    fn finds_pairs_across_the_antimeridian_and_cell_edges() {
+    fn finds_pairs_across_meridians_and_cell_edges() {
         let notices = run(
             &[
                 row("W", false, 10.0, 179.999_999),
                 row("E", false, 10.0, -179.999_999),
+                row("W0", false, 51.5, -0.000_001),
+                row("E0", false, 51.5, 0.000_001),
+                row("E1", false, 51.6, 0.000_001),
+                row("W1", false, 51.6, -0.000_001),
                 row("N", false, 60.000_099_9, 25.0),
                 row("S", false, 60.000_100_1, 25.0),
                 // High latitude: a longitude step of 4e-5 degrees is ~0.4 m.
@@ -640,6 +701,8 @@ mod tests {
             summary(&notices),
             vec![
                 s(CODE_STOPS_TOO_CLOSE, "W", "E"),
+                s(CODE_STOPS_TOO_CLOSE, "W0", "E0"),
+                s(CODE_STOPS_TOO_CLOSE, "E1", "W1"),
                 s(CODE_STOPS_TOO_CLOSE, "N", "S"),
                 s(CODE_STOPS_TOO_CLOSE, "H1", "H2"),
             ]
