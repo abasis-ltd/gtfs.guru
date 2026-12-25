@@ -444,14 +444,31 @@ impl Validator for DuplicateKeyValidator {
         }
 
         if let Some(shapes) = &feed.shapes {
-            check_duplicate_keys(
-                notices,
-                &feed.pool,
-                shapes,
-                SHAPES_FILE,
-                "shape_id,shape_pt_sequence",
-                |row| (row.shape_id, row.shape_pt_sequence),
-            );
+            // Points with the same sequence are next to each other in a line,
+            // the one that is first in the file before the others.
+            let mut repeated = Vec::new();
+            for line in shapes.packed().lines().filter(|line| !line.grows()) {
+                let mut first = 0;
+                for at in 1..line.len() {
+                    let sequence = line.sequence(at);
+                    if sequence == line.sequence(first) {
+                        let rows = (line.row_number(at), line.row_number(first));
+                        repeated.push((rows, line.shape_id(), sequence));
+                    } else {
+                        first = at;
+                    }
+                }
+            }
+            repeated.sort_unstable();
+            for ((row_number, first_row), shape_id, sequence) in repeated {
+                notices.push(duplicate_key_notice(
+                    SHAPES_FILE,
+                    row_number,
+                    "shape_id,shape_pt_sequence",
+                    &format!("{},{}", feed.pool.resolve(shape_id), sequence),
+                    first_row,
+                ));
+            }
         }
         if let Some(frequencies) = &feed.frequencies {
             check_duplicate_keys(
@@ -567,6 +584,33 @@ mod tests {
             assert_eq!(notice.context["fieldName1"], "shape_id,shape_pt_sequence");
             assert_eq!(notice.context["fieldValue1"], "shape1,4");
         }
+    }
+
+    #[test]
+    fn duplicate_points_of_several_shapes_are_in_the_order_of_the_file() {
+        let mut feed = GtfsFeed::default();
+        let point = |(shape_id, shape_pt_sequence)| Shape {
+            shape_id: feed.pool.intern(shape_id),
+            shape_pt_sequence,
+            ..Default::default()
+        };
+        let rows = [("A", 1), ("B", 7), ("A", 2), ("B", 7), ("A", 1), ("B", 3)];
+        feed.shapes = Some(Shapes::from(CsvTable {
+            headers: Vec::new(),
+            rows: rows.map(point).into(),
+            row_numbers: vec![2, 3, 4, 5, 6, 7],
+        }));
+
+        let mut notices = NoticeContainer::new();
+        DuplicateKeyValidator.validate(&feed, &mut notices);
+
+        let field = |name: &str| -> Vec<_> {
+            let notices = notices.iter();
+            notices.map(|notice| notice.context[name].clone()).collect()
+        };
+        assert_eq!(field("oldCsvRowNumber"), [3, 2]);
+        assert_eq!(field("newCsvRowNumber"), [5, 6]);
+        assert_eq!(field("fieldValue1"), ["B,7", "A,1"]);
     }
 
     #[test]
