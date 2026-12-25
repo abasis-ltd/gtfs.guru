@@ -9,7 +9,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use gtfs_guru_core::{build_notice_schema_map, GtfsFeed, NoticeContainer, NoticeSeverity};
-use gtfs_guru_model::{ExceptionType, GtfsDate, RouteType, ServiceAvailability, StringId};
+use gtfs_guru_model::{
+    ExceptionType, GtfsDate, GtfsTime, RouteType, ServiceAvailability, StopTime, StringId,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -479,7 +481,7 @@ fn build_counts(feed: &GtfsFeed) -> FeedCounts {
         routes: unique_ids(feed.routes.rows.iter().map(|row| row.route_id)),
         stops: unique_ids(feed.stops.rows.iter().map(|row| row.stop_id)),
         trips: unique_ids(feed.trips.rows.iter().map(|row| row.trip_id)),
-        stop_times: feed.stop_times.rows.len(),
+        stop_times: feed.stop_times.len(),
         shapes,
     }
 }
@@ -626,6 +628,36 @@ fn build_service_profile(feed: &GtfsFeed, analysis_date: NaiveDate) -> ServicePr
     }
 }
 
+/// From when to when the trips of a pattern run. Departures and arrivals count
+/// from the start of each trip. The windows of stops without times do not.
+#[derive(Default)]
+struct TripSpan {
+    first_departure: Option<i32>,
+    last_arrival: Option<i32>,
+    window_start: Option<i32>,
+    window_end: Option<i32>,
+}
+
+impl TripSpan {
+    fn of(stop_times: &[StopTime]) -> Self {
+        let mut span = Self::default();
+        for stop_time in stop_times {
+            let seconds = |time: Option<GtfsTime>| time.map(|time| time.total_seconds());
+            let departure = stop_time.departure_time.or(stop_time.arrival_time);
+            let arrival = stop_time.arrival_time.or(stop_time.departure_time);
+            min_assign(&mut span.first_departure, seconds(departure));
+            max_assign(&mut span.last_arrival, seconds(arrival));
+            if departure.is_none() {
+                let start = seconds(stop_time.start_pickup_drop_off_window);
+                let end = seconds(stop_time.end_pickup_drop_off_window);
+                min_assign(&mut span.window_start, start);
+                max_assign(&mut span.window_end, end);
+            }
+        }
+        span
+    }
+}
+
 fn build_service_schedules(feed: &GtfsFeed) -> HashMap<StringId, ServiceSchedule> {
     let mut schedules = HashMap::<StringId, ServiceSchedule>::new();
     let mut seen_trips = HashSet::new();
@@ -639,6 +671,8 @@ fn build_service_schedules(feed: &GtfsFeed) -> HashMap<StringId, ServiceSchedule
         }
     }
 
+    let patterns = feed.stop_times.patterns();
+    let spans = patterns.map(|trip| TripSpan::of(trip.rows));
     for trip in &feed.trips.rows {
         if trip.trip_id.0 == 0 || !seen_trips.insert(trip.trip_id) {
             continue;
@@ -646,21 +680,13 @@ fn build_service_schedules(feed: &GtfsFeed) -> HashMap<StringId, ServiceSchedule
         let schedule = schedules.entry(trip.service_id).or_default();
         let mut trip_first = None;
         let mut trip_last = None;
-        if let Some(indices) = feed.stop_times_by_trip.get(&trip.trip_id) {
-            for index in indices {
-                if let Some(stop_time) = feed.stop_times.rows.get(*index) {
-                    let departure = stop_time
-                        .departure_time
-                        .or(stop_time.arrival_time)
-                        .or(stop_time.start_pickup_drop_off_window);
-                    let arrival = stop_time
-                        .arrival_time
-                        .or(stop_time.departure_time)
-                        .or(stop_time.end_pickup_drop_off_window);
-                    min_assign(&mut trip_first, departure.map(|time| time.total_seconds()));
-                    max_assign(&mut trip_last, arrival.map(|time| time.total_seconds()));
-                }
-            }
+        if let Some(run) = patterns.trip(trip.trip_id) {
+            let span = &spans[run.pattern as usize];
+            let own = |time: i32| time.wrapping_add(run.start);
+            min_assign(&mut trip_first, span.first_departure.map(own));
+            min_assign(&mut trip_first, span.window_start);
+            max_assign(&mut trip_last, span.last_arrival.map(own));
+            max_assign(&mut trip_last, span.window_end);
         }
         if let Some(frequencies) = frequencies_by_trip.get(&trip.trip_id) {
             // A frequency-based trip row stands for a whole series of runs, not
@@ -837,21 +863,23 @@ fn format_gtfs_time(total_seconds: i32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gtfs_guru_core::trip_patterns::StopTimes;
     use gtfs_guru_core::{CsvTable, StringPool, ValidationNotice};
     use gtfs_guru_model::{
-        Agency, Calendar, CalendarDate, ExactTimes, Frequency, GtfsTime, Route, Stop, StopTime,
-        Trip,
+        Agency, Calendar, CalendarDate, ExactTimes, Frequency, Route, Stop, Trip,
     };
 
     #[test]
     fn profile_uses_calendar_exceptions_and_extended_service_times() {
         let mut feed = sample_feed();
-        feed.rebuild_stop_times_index();
+        // As the loader leaves it.
+        feed.stop_times = StopTimes::pack(std::mem::take(&mut *feed.stop_times));
         let notices = NoticeContainer::new();
         let monday = NaiveDate::from_ymd_opt(2026, 7, 27).unwrap();
 
         let profile = FeedProfile::build(&feed, &notices, monday);
 
+        assert!(!feed.stop_times.is_written_out());
         assert_eq!(profile.counts.routes, 1);
         assert_eq!(profile.counts.stops, 2);
         assert_eq!(profile.counts.trips, 2);
@@ -918,7 +946,6 @@ mod tests {
             }],
             ..CsvTable::default()
         });
-        feed.rebuild_stop_times_index();
 
         let profile = FeedProfile::build(
             &feed,
@@ -937,6 +964,44 @@ mod tests {
             Some("10:45:00")
         );
         assert_eq!(profile.service.days[0].trips, 20);
+    }
+
+    #[test]
+    fn trips_of_one_pattern_and_pick_up_windows_have_their_own_hours() {
+        let mut feed = sample_feed();
+        let service_id = feed.pool.intern("weekend");
+        let stop_a = feed.pool.intern("stop-a");
+        for (name, start) in [("late", 22), ("early", 7)] {
+            let trip_id = feed.pool.intern(name);
+            let row = feed.trips.rows[0].clone();
+            feed.trips.rows.push(Trip {
+                trip_id,
+                service_id,
+                ..row
+            });
+            feed.stop_times.rows.extend([
+                stop_time(trip_id, stop_a, 1, start * 3600),
+                stop_time(trip_id, stop_a, 2, (start + 1) * 3600),
+            ]);
+        }
+        let hours = |feed: &GtfsFeed| {
+            let monday = NaiveDate::from_ymd_opt(2026, 7, 27).unwrap();
+            let profile = FeedProfile::build(feed, &NoticeContainer::new(), monday);
+            let saturday = &profile.service.days[5];
+            [&saturday.first_departure, &saturday.last_arrival].map(|time| time.clone().unwrap())
+        };
+        assert_eq!(hours(&feed), ["07:00:00", "23:00:00"]);
+
+        // A stop without times counts with its window, whenever the trip starts.
+        let row = feed.stop_times.rows.last_mut().unwrap();
+        *row = StopTime {
+            arrival_time: None,
+            departure_time: None,
+            start_pickup_drop_off_window: Some(GtfsTime::from_seconds(6 * 3600)),
+            end_pickup_drop_off_window: Some(GtfsTime::from_seconds(24 * 3600)),
+            ..row.clone()
+        };
+        assert_eq!(hours(&feed), ["06:00:00", "24:00:00"]);
     }
 
     #[test]
@@ -964,7 +1029,6 @@ mod tests {
             }],
             ..CsvTable::default()
         });
-        feed.rebuild_stop_times_index();
 
         let profile = FeedProfile::build(
             &feed,
@@ -1040,7 +1104,7 @@ mod tests {
         let stop_a = pool.intern("stop-a");
         let stop_b = pool.intern("stop-b");
 
-        let mut feed = GtfsFeed {
+        GtfsFeed {
             pool,
             agency: CsvTable {
                 rows: vec![Agency {
@@ -1151,9 +1215,7 @@ mod tests {
                 ..CsvTable::default()
             }),
             ..GtfsFeed::default()
-        };
-        feed.rebuild_stop_times_index();
-        feed
+        }
     }
 
     fn stop_time(trip_id: StringId, stop_id: StringId, sequence: u32, seconds: i32) -> StopTime {

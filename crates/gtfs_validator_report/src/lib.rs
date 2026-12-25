@@ -1185,7 +1185,7 @@ fn build_gtfs_features(feed: &GtfsFeed) -> Vec<String> {
             .rows
             .iter()
             .any(|route| route.continuous_pickup.is_some() || route.continuous_drop_off.is_some())
-            || feed.stop_times.rows.iter().any(|stop_time| {
+            || feed.stop_times.patterns().any_row(|stop_time| {
                 stop_time.continuous_pickup.is_some() || stop_time.continuous_drop_off.is_some()
             }),
         &mut ordered,
@@ -1224,55 +1224,24 @@ fn has_headsigns(feed: &GtfsFeed) -> bool {
         .any(|trip| has_text(&trip.trip_headsign))
         || feed
             .stop_times
-            .rows
-            .iter()
-            .any(|stop_time| has_id_opt(stop_time.stop_headsign))
+            .patterns()
+            .any_row(|stop_time| has_id_opt(stop_time.stop_headsign))
 }
 
 fn has_trip_with_only_location_id(feed: &GtfsFeed) -> bool {
-    feed.stop_times.rows.iter().any(|stop_time| {
-        has_id(stop_time.trip_id) && has_id_opt(stop_time.location_id) && !has_id(stop_time.stop_id)
+    feed.stop_times.patterns().any_trip(|rows| {
+        rows.iter()
+            .any(|row| has_id_opt(row.location_id) && !has_id(row.stop_id))
     })
 }
 
 fn has_trip_with_all_fields(feed: &GtfsFeed) -> bool {
-    #[derive(Default)]
-    struct Flags {
-        has_trip_id: bool,
-        has_location_id: bool,
-        has_stop_id: bool,
-        has_arrival_time: bool,
-        has_departure_time: bool,
-    }
-
-    // Few feeds have Flex locations at all; skip the per-trip bookkeeping then.
-    let stop_times = &feed.stop_times.rows;
-    if !stop_times.iter().any(|row| has_id_opt(row.location_id)) {
-        return false;
-    }
-
-    let mut by_trip: FxHashMap<StringId, Flags> = FxHashMap::default();
-    for stop_time in stop_times {
-        let trip_id = stop_time.trip_id;
-        if !has_id(trip_id) {
-            continue;
-        }
-        let flags = by_trip.entry(trip_id).or_default();
-        flags.has_trip_id = true;
-        flags.has_location_id |= has_id_opt(stop_time.location_id);
-        flags.has_stop_id |= has_id(stop_time.stop_id);
-        flags.has_arrival_time |= stop_time.arrival_time.is_some();
-        flags.has_departure_time |= stop_time.departure_time.is_some();
-        if flags.has_trip_id
-            && flags.has_location_id
-            && flags.has_stop_id
-            && flags.has_arrival_time
-            && flags.has_departure_time
-        {
-            return true;
-        }
-    }
-    false
+    feed.stop_times.patterns().any_trip(|rows| {
+        rows.iter().any(|row| has_id_opt(row.location_id))
+            && rows.iter().any(|row| has_id(row.stop_id))
+            && rows.iter().any(|row| row.arrival_time.is_some())
+            && rows.iter().any(|row| row.departure_time.is_some())
+    })
 }
 
 fn has_rows<T>(table: &Option<CsvTable<T>>) -> bool {
@@ -1720,6 +1689,58 @@ mod tests {
                 "extra"
             ]
         );
+    }
+
+    #[test]
+    fn features_of_stop_times_are_found_in_the_packed_table() {
+        use gtfs_guru_core::{trip_patterns::StopTimes, CsvTable};
+        use gtfs_guru_model::{ContinuousPickupDropOff, GtfsTime, StopTime};
+
+        let features = |rows: &[&StopTime]| {
+            let feed = GtfsFeed {
+                stop_times: StopTimes::pack(CsvTable {
+                    rows: rows.iter().copied().cloned().collect(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let features = build_gtfs_features(&feed);
+            assert!(!feed.stop_times.is_written_out());
+            features
+        };
+        let stop = StopTime {
+            trip_id: StringId(1),
+            stop_id: StringId(2),
+            arrival_time: Some(GtfsTime::from_seconds(60)),
+            departure_time: Some(GtfsTime::from_seconds(60)),
+            ..Default::default()
+        };
+        assert!(features(&[&stop]).is_empty());
+        let headsign = StopTime {
+            stop_headsign: Some(StringId(3)),
+            ..stop.clone()
+        };
+        assert_eq!(features(&[&stop, &headsign]), ["Headsigns"]);
+        let continuous = StopTime {
+            continuous_drop_off: Some(ContinuousPickupDropOff::Continuous),
+            ..stop.clone()
+        };
+        assert_eq!(features(&[&stop, &continuous]), ["Continuous Stops"]);
+
+        let zone = "Zone-Based Demand Responsive Services";
+        let deviation = "Predefined Routes with Deviation";
+        let location = StopTime {
+            trip_id: StringId(1),
+            location_id: Some(StringId(4)),
+            ..Default::default()
+        };
+        assert_eq!(features(&[&location, &stop]), [zone, deviation]);
+        let of_trip = |trip_id| StopTime {
+            trip_id: StringId(trip_id),
+            ..location.clone()
+        };
+        assert_eq!(features(&[&of_trip(5), &stop]), [zone]);
+        assert!(features(&[&of_trip(0), &stop]).is_empty());
     }
 
     fn calendar_all_week(

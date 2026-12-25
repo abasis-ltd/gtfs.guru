@@ -291,6 +291,13 @@ impl TripPatterns {
         self.map(|trip| trip.rows.iter().any(&test)).contains(&true)
     }
 
+    /// Whether the rows of any trip pass. Rows without a trip_id are none.
+    pub fn any_trip(&self, test: impl Fn(&[StopTime]) -> bool + Sync) -> bool {
+        let passes = self.map(|trip| test(trip.rows));
+        let mut trips = self.trips().iter();
+        trips.any(|trip| passes[trip.pattern as usize])
+    }
+
     fn words(&self, pattern: Pattern) -> &[u32] {
         &self.chunks[pattern.chunk as usize][pattern.first_word as usize..]
     }
@@ -767,6 +774,7 @@ pub(crate) mod tests {
                 let trip = patterns.read(&run, &mut buffer);
                 for (offset, &index) in expected.iter().enumerate() {
                     assert_eq!(trip.row_number(offset), table.row_number(index));
+                    assert_eq!(patterns.row_number(&run, offset), table.row_number(index));
                     let row = StopTime {
                         trip_id: StringId(0),
                         ..table.rows[index].clone()
@@ -785,6 +793,23 @@ pub(crate) mod tests {
                     trip.in_order == in_order && trip.row_numbers.len() == expected.len()
                 }));
             }
+
+            let mut seen = Vec::new();
+            for run in patterns.runs() {
+                if !seen.contains(&run.pattern) {
+                    seen.push(run.pattern);
+                }
+            }
+            let first_runs = patterns.first_runs().map(|run| run.pattern);
+            assert_eq!(first_runs.collect::<Vec<_>>(), seen);
+
+            let rule = |row: &StopTime| row.pickup_booking_rule_id.is_some();
+            assert_eq!(patterns.any_row(rule), table.rows.iter().any(rule));
+            let has_rule = |row: &StopTime| row.trip_id.0 != 0 && rule(row);
+            assert_eq!(
+                patterns.any_trip(|rows| rows.iter().any(rule)),
+                table.rows.iter().any(has_rule)
+            );
 
             let (rows, row_numbers) = patterns.unpack();
             assert_eq!(format!("{rows:?}"), format!("{:?}", table.rows));

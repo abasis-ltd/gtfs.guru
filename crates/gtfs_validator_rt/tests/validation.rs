@@ -156,7 +156,6 @@ fn schedule() -> GtfsFeed {
             ..Default::default()
         },
     ]);
-    feed.rebuild_stop_times_index();
     feed.calendar
         .get_or_insert_with(Default::default)
         .rows

@@ -224,9 +224,9 @@ pub(super) fn decode(words: &[u32], len: usize, first: usize, start: i32, rows: 
         });
     }
     if reader.has(EXACT_DISTANCE) {
-        let pairs = reader.words[2 * first..].chunks_exact(2);
-        for (row, pair) in reader.rows.iter_mut().zip(pairs) {
-            let distance = u64::from(pair[0]) | u64::from(pair[1]) << 32;
+        let (pairs, _) = reader.words[2 * first..].as_chunks();
+        for (row, &[low, high]) in reader.rows.iter_mut().zip(pairs) {
+            let distance = u64::from(low) | u64::from(high) << 32;
             row.shape_dist_traveled =
                 (distance != ABSENT_DISTANCE).then(|| f64::from_bits(distance));
         }
