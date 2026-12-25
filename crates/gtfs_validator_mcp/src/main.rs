@@ -28,6 +28,9 @@ use rmcp::{
 };
 use tower_http::limit::RequestBodyLimitLayer;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Debug, Parser)]
 #[command(name = "gtfs-guru-mcp")]
 #[command(about = "Read-only validation-focused MCP server for GTFS Guru")]

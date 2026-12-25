@@ -35,6 +35,9 @@ use gtfs_guru_report::{
     MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
 };
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 // The repo-root website/ is the single source of truth: it is what the static
 // deployment serves, and it is embedded here so the axum binary serves the same
 // bytes. This crate is `publish = false` precisely because `cargo package` would

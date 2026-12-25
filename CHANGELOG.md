@@ -21,6 +21,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   third of the memory.
 - Web server: the files of the site are sent as they are embedded in the
   program, without a copy for each request.
+- The web server, the MCP server and the desktop app use mimalloc as the CLI
+  does.
 
 ### Fixed
 

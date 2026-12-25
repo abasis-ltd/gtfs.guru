@@ -20,6 +20,7 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+mimalloc = { version = "0.1", default-features = false }
 reqwest = { workspace = true }
 rmcp = { version = "2.2.0", features = ["server", "transport-io", "transport-streamable-http-server"] }
 schemars = { workspace = true }

@@ -4,6 +4,9 @@
 )]
 #![forbid(unsafe_code)]
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     gtfs_validator_gui_lib::run();
 }
