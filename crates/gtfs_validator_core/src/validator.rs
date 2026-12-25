@@ -529,7 +529,6 @@ mod tests {
     /// Rules that still go over the rows of the written out table.
     const WRITING_OUT: &[&str] = &[
         "block_trips_with_overlapping_stop_times",
-        "continuous_pickup_drop_off",
         "duplicate_trip",
         "duplicate_trips",
         "referential_integrity",
