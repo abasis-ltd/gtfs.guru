@@ -215,6 +215,19 @@ pub fn is_cancelled() -> bool {
     })
 }
 
+/// Items a long loop takes between two looks at [`is_cancelled`].
+const ITEMS_PER_CANCELLATION_CHECK: usize = 4096;
+
+/// The items of a long loop, ending early once this thread's run is cancelled.
+/// What the loop collected is then incomplete and must not be judged.
+pub(crate) fn until_cancelled<I: IntoIterator>(items: I) -> impl Iterator<Item = I::Item> {
+    items
+        .into_iter()
+        .enumerate()
+        .take_while(|(index, _)| index % ITEMS_PER_CANCELLATION_CHECK != 0 || !is_cancelled())
+        .map(|(_, item)| item)
+}
+
 #[derive(Clone, Debug)]
 pub struct ValidationContextState {
     pub date: NaiveDate,

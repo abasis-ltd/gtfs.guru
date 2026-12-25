@@ -7,6 +7,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Service ranges in `calendar.txt` are kept as ranges instead of lists of days.
+  The time and memory a calendar takes depend on its number of rows, not on how
+  long its ranges are. Reports do not change.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed

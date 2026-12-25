@@ -8,12 +8,12 @@
 #![allow(clippy::manual_pattern_char_comparison)]
 #![forbid(unsafe_code)]
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
-use chrono::{Datelike, Local, NaiveDate, SecondsFormat};
+use chrono::{Local, NaiveDate, SecondsFormat};
 use serde::ser::{SerializeMap, Serializer};
 use serde::Serialize;
 use serde_json::{Number, Value};
@@ -27,6 +27,7 @@ use gtfs_guru_core::feed::{
     ROUTE_NETWORKS_FILE, SHAPES_FILE, STOPS_FILE, STOP_AREAS_FILE, STOP_TIMES_FILE,
     TIMEFRAMES_FILE, TRANSFERS_FILE, TRANSLATIONS_FILE, TRIPS_FILE,
 };
+use gtfs_guru_core::service_days::{naive_date, running_weekdays, ServiceDays};
 use gtfs_guru_core::{CsvTable, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice};
 use gtfs_guru_model::{ExceptionType, StringId};
 
@@ -1402,6 +1403,13 @@ fn language_display_name(value: &str) -> String {
     name.to_string()
 }
 
+/// Earliest and latest day on which a service used by a trip actually runs: the
+/// `calendar.txt` weekday patterns with the `calendar_dates.txt` exceptions
+/// applied (`exception_type=1` adds a day, `=2` removes one).
+///
+/// Added exceptions extend the window even when the service also has a `calendar.txt`
+/// row: feeds such as VBB's define a narrow base period in `calendar.txt` and reach the
+/// rest of the year through added exceptions (gtfs.guru#3).
 fn compute_service_window(feed: &GtfsFeed) -> (Option<NaiveDate>, Option<NaiveDate>) {
     // Build set of service_ids used by trips ONCE - O(trips)
     let used_service_ids: FxHashSet<StringId> = feed
@@ -1416,54 +1424,61 @@ fn compute_service_window(feed: &GtfsFeed) -> (Option<NaiveDate>, Option<NaiveDa
         return (None, None);
     }
 
-    // Index calendar_dates by used service_id - O(calendar_dates)
-    let mut dates_by_service: FxHashMap<StringId, Vec<&gtfs_guru_model::CalendarDate>> =
-        FxHashMap::default();
-    if let Some(calendar_dates) = &feed.calendar_dates {
-        for row in &calendar_dates.rows {
-            let service_id = row.service_id;
-            if !has_id(service_id) || !used_service_ids.contains(&service_id) {
-                continue;
-            }
-            dates_by_service.entry(service_id).or_default().push(row);
-        }
-    }
-
-    let mut earliest_start: Option<NaiveDate> = None;
-    let mut latest_end: Option<NaiveDate> = None;
-    let mut services_with_calendar: FxHashSet<StringId> = FxHashSet::default();
-
-    // Services defined in calendar.txt, optionally extended/trimmed by calendar_dates.
+    let mut days_by_service: FxHashMap<StringId, ServiceDays> = FxHashMap::default();
     if let Some(calendar) = &feed.calendar {
         for row in &calendar.rows {
             let service_id = row.service_id;
             if !has_id(service_id) || !used_service_ids.contains(&service_id) {
                 continue;
             }
-            services_with_calendar.insert(service_id);
-            let dates = dates_by_service
-                .get(&service_id)
-                .map(|items| items.as_slice())
-                .unwrap_or(&[]);
-            if let Some((min, max)) = service_min_max(Some(row), dates) {
-                update_naive_bounds(min, &mut earliest_start, &mut latest_end);
-                update_naive_bounds(max, &mut earliest_start, &mut latest_end);
+            let (Some(start), Some(end)) =
+                (service_date(row.start_date), service_date(row.end_date))
+            else {
+                continue;
+            };
+            // A row with start_date after end_date contributes no dates, as in the
+            // canonical v9 ServiceIntervalCache (it is reported separately as
+            // start_and_end_range_out_of_order).
+            days_by_service.entry(service_id).or_default().add_range(
+                start,
+                end,
+                running_weekdays(row),
+            );
+        }
+    }
+    if let Some(calendar_dates) = &feed.calendar_dates {
+        for row in &calendar_dates.rows {
+            let service_id = row.service_id;
+            if !has_id(service_id) || !used_service_ids.contains(&service_id) {
+                continue;
+            }
+            let Some(date) = service_date(row.date) else {
+                continue;
+            };
+            let days = days_by_service.entry(service_id).or_default();
+            match row.exception_type {
+                ExceptionType::Added => days.set_date(date, true),
+                ExceptionType::Removed => days.set_date(date, false),
+                ExceptionType::Other => {}
             }
         }
     }
 
-    // Services that appear only in calendar_dates.txt.
-    for (service_id, dates) in &dates_by_service {
-        if services_with_calendar.contains(service_id) {
-            continue;
-        }
-        if let Some((min, max)) = service_min_max(None, dates) {
-            update_naive_bounds(min, &mut earliest_start, &mut latest_end);
-            update_naive_bounds(max, &mut earliest_start, &mut latest_end);
+    let mut earliest_start: Option<NaiveDate> = None;
+    let mut latest_end: Option<NaiveDate> = None;
+    for days in days_by_service.into_values() {
+        let spans = days.into_spans();
+        if let (Some(first), Some(last)) = (spans.first(), spans.last()) {
+            update_naive_bounds(first.first, &mut earliest_start, &mut latest_end);
+            update_naive_bounds(last.last, &mut earliest_start, &mut latest_end);
         }
     }
-
     (earliest_start, latest_end)
+}
+
+/// A date of a calendar file. 1970-01-01 counts as missing.
+fn service_date(date: gtfs_guru_model::GtfsDate) -> Option<NaiveDate> {
+    naive_date(date).filter(|date| !is_epoch(*date))
 }
 
 fn update_naive_bounds(
@@ -1496,85 +1511,8 @@ fn format_service_window(start: Option<NaiveDate>, end: Option<NaiveDate>) -> (S
     }
 }
 
-fn gtfs_date_to_naive(date: gtfs_guru_model::GtfsDate) -> NaiveDate {
-    NaiveDate::from_ymd_opt(date.year(), date.month() as u32, date.day() as u32)
-        .expect("valid gtfs date")
-}
-
 fn is_epoch(date: NaiveDate) -> bool {
     date == NaiveDate::from_ymd_opt(1970, 1, 1).expect("epoch")
-}
-
-/// Earliest and latest actual service day for a single `service_id`, expanding the
-/// `calendar.txt` weekday pattern across `[start_date, end_date]` and then applying
-/// `calendar_dates.txt` exceptions (`exception_type=1` adds a day, `=2` removes one),
-/// matching GTFS service-day semantics. Returns `None` when the service has no active day.
-///
-/// Added exceptions extend the window even when the service also has a `calendar.txt`
-/// row: feeds such as VBB's define a narrow base period in `calendar.txt` and reach the
-/// rest of the year through added exceptions (gtfs.guru#3).
-fn service_min_max(
-    calendar: Option<&gtfs_guru_model::Calendar>,
-    calendar_dates: &[&gtfs_guru_model::CalendarDate],
-) -> Option<(NaiveDate, NaiveDate)> {
-    let mut days: BTreeSet<NaiveDate> = BTreeSet::new();
-
-    if let Some(row) = calendar {
-        let start = gtfs_date_to_naive(row.start_date);
-        let end = gtfs_date_to_naive(row.end_date);
-        // A row with start_date after end_date contributes no dates, as in the
-        // canonical v9 ServiceIntervalCache (it is reported separately as
-        // start_and_end_range_out_of_order).
-        if !is_epoch(start) && !is_epoch(end) && start <= end {
-            let mut current = start;
-            while current <= end {
-                if service_available_on_date(row, current) {
-                    days.insert(current);
-                }
-                match current.succ_opt() {
-                    Some(next) => current = next,
-                    None => break,
-                }
-            }
-        }
-    }
-
-    for row in calendar_dates {
-        let date = gtfs_date_to_naive(row.date);
-        if is_epoch(date) {
-            continue;
-        }
-        match row.exception_type {
-            ExceptionType::Added => {
-                days.insert(date);
-            }
-            ExceptionType::Removed => {
-                days.remove(&date);
-            }
-            ExceptionType::Other => {}
-        }
-    }
-
-    match (days.first().copied(), days.last().copied()) {
-        (Some(min), Some(max)) => Some((min, max)),
-        _ => None,
-    }
-}
-
-fn service_available_on_date(calendar: &gtfs_guru_model::Calendar, date: NaiveDate) -> bool {
-    let availability = match date.weekday() {
-        chrono::Weekday::Mon => calendar.monday,
-        chrono::Weekday::Tue => calendar.tuesday,
-        chrono::Weekday::Wed => calendar.wednesday,
-        chrono::Weekday::Thu => calendar.thursday,
-        chrono::Weekday::Fri => calendar.friday,
-        chrono::Weekday::Sat => calendar.saturday,
-        chrono::Weekday::Sun => calendar.sunday,
-    };
-    matches!(
-        availability,
-        gtfs_guru_model::ServiceAvailability::Available
-    )
 }
 
 fn path_to_file_url(path: &Path) -> Option<String> {
@@ -1585,10 +1523,11 @@ fn path_to_file_url(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Datelike;
     use gtfs_guru_core::{
         NoticeContainer, NoticeGeometry, NoticeGeometryPoint, NoticeSeverity, ValidationNotice,
     };
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
 
     #[test]
     fn groups_notices_by_code_and_severity() {
@@ -1751,6 +1690,123 @@ mod tests {
             service_id,
             date: gtfs_guru_model::GtfsDate::parse(date).unwrap(),
             exception_type,
+        }
+    }
+
+    /// The window found by listing every day of every calendar row, each row
+    /// with the exceptions of its service.
+    fn service_window_day_by_day(feed: &GtfsFeed) -> (Option<NaiveDate>, Option<NaiveDate>) {
+        let day_of = |date| naive_date(date).unwrap();
+        let calendar = &feed.calendar.as_ref().unwrap().rows;
+        let exceptions = &feed.calendar_dates.as_ref().unwrap().rows;
+        let mut days_in_use = BTreeSet::new();
+        let services = feed.trips.rows.iter().map(|trip| trip.service_id);
+        for service_id in services.filter(|id| has_id(*id)) {
+            let rows = calendar.iter().filter(|row| row.service_id == service_id);
+            // `None` stands for a service that only has exceptions.
+            for row in rows.map(Some).chain([None]) {
+                let mut days = BTreeSet::new();
+                if let Some(row) = row {
+                    let (start, end) = (day_of(row.start_date), day_of(row.end_date));
+                    if !is_epoch(start) && !is_epoch(end) {
+                        let runs = |day: &NaiveDate| {
+                            running_weekdays(row) & (1 << day.weekday().num_days_from_monday()) != 0
+                        };
+                        days.extend(start.iter_days().take_while(|day| *day <= end).filter(runs));
+                    }
+                }
+                for row in exceptions.iter().filter(|row| row.service_id == service_id) {
+                    let day = day_of(row.date);
+                    match row.exception_type {
+                        _ if is_epoch(day) => {}
+                        ExceptionType::Added => {
+                            days.insert(day);
+                        }
+                        ExceptionType::Removed => {
+                            days.remove(&day);
+                        }
+                        ExceptionType::Other => {}
+                    }
+                }
+                days_in_use.extend(days);
+            }
+        }
+        (days_in_use.first().copied(), days_in_use.last().copied())
+    }
+
+    #[test]
+    fn service_window_matches_day_by_day_search() {
+        use gtfs_guru_model::{Calendar, GtfsDate, ServiceAvailability};
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut below = move |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) % bound
+        };
+        for case in 0..3000 {
+            let mut feed = GtfsFeed::default();
+            let services = ["", "S1", "S2", "S3"].map(|id| feed.pool.intern(id));
+            // The first and the last year of a date, and the days around the epoch.
+            let (year, month, day) =
+                [(0, 1, 1), (1969, 12, 1), (2024, 2, 1), (9999, 11, 1)][below(4) as usize];
+            let base = NaiveDate::from_ymd_opt(year, month, day).unwrap();
+            let last = NaiveDate::from_ymd_opt(9999, 12, 31).unwrap();
+            let date = |days: u64| {
+                let date = base + chrono::Duration::days(days as i64);
+                GtfsDate::parse(&date.min(last).format("%Y%m%d").to_string()).unwrap()
+            };
+            let calendar = (0..below(6))
+                .map(|_| {
+                    let weekdays = [0, 1 << below(7), below(128)][below(3) as usize];
+                    let runs = |weekday: u32| match weekdays & (1 << weekday) {
+                        0 => ServiceAvailability::Unavailable,
+                        _ => ServiceAvailability::Available,
+                    };
+                    Calendar {
+                        service_id: services[below(4) as usize],
+                        monday: runs(0),
+                        tuesday: runs(1),
+                        wednesday: runs(2),
+                        thursday: runs(3),
+                        friday: runs(4),
+                        saturday: runs(5),
+                        sunday: runs(6),
+                        start_date: date(below(80)),
+                        end_date: date(below(80)),
+                    }
+                })
+                .collect();
+            let calendar_dates = (0..below(20))
+                .map(|_| gtfs_guru_model::CalendarDate {
+                    service_id: services[below(4) as usize],
+                    date: date(below(80)),
+                    exception_type: match below(5) {
+                        0 => ExceptionType::Other,
+                        1 | 2 => ExceptionType::Added,
+                        _ => ExceptionType::Removed,
+                    },
+                })
+                .collect();
+            feed.trips.rows = (0..below(4))
+                .map(|_| gtfs_guru_model::Trip {
+                    service_id: services[below(4) as usize],
+                    ..Default::default()
+                })
+                .collect();
+            feed.calendar = Some(CsvTable {
+                rows: calendar,
+                ..Default::default()
+            });
+            feed.calendar_dates = Some(CsvTable {
+                rows: calendar_dates,
+                ..Default::default()
+            });
+            assert_eq!(
+                compute_service_window(&feed),
+                service_window_day_by_day(&feed),
+                "case {case}"
+            );
         }
     }
 

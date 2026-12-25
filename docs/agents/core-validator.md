@@ -31,3 +31,5 @@
 
 - Parallel execution is behind the `parallel` feature; WASM builds disable it.
 - Validators log `[PERF]` lines when a single rule takes unusually long.
+- Rules that need the days of a service use `service_days.rs`, which keeps them as ranges. Do not step through the days of a range that comes from the feed.
+- Loops over all rows of a table go through `validation_context::until_cancelled`, and the rule returns if `is_cancelled()` afterwards.

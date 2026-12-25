@@ -1,7 +1,8 @@
+use crate::service_days::{naive_date, running_weekdays, ServiceDays};
+use crate::validation_context::until_cancelled;
 use crate::{
     google_rules_enabled, GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator,
 };
-use chrono::Datelike;
 use gtfs_guru_model::TransferType;
 
 const MAX_ROUTE_SHORT_NAME_LENGTH: usize = 6;
@@ -216,76 +217,55 @@ impl Validator for GoogleServiceGapValidator {
             return;
         }
 
-        let mut active_services: std::collections::HashMap<
-            gtfs_guru_model::StringId,
-            std::collections::HashSet<chrono::NaiveDate>,
-        > = std::collections::HashMap::new();
+        let mut active_services: std::collections::HashMap<gtfs_guru_model::StringId, ServiceDays> =
+            std::collections::HashMap::new();
 
         if let Some(calendar) = &feed.calendar {
-            for row in &calendar.rows {
-                // Convert start/end to NaiveDate
-                let start_opt = chrono::NaiveDate::from_ymd_opt(
-                    row.start_date.year(),
-                    row.start_date.month() as u32,
-                    row.start_date.day() as u32,
-                );
-                let end_opt = chrono::NaiveDate::from_ymd_opt(
-                    row.end_date.year(),
-                    row.end_date.month() as u32,
-                    row.end_date.day() as u32,
-                );
-
-                if let (Some(start), Some(end)) = (start_opt, end_opt) {
-                    let mut dates = std::collections::HashSet::new();
-                    let mut current = start;
-                    while current <= end {
-                        if is_service_active(row, current) {
-                            dates.insert(current);
-                        }
-                        current = current.succ_opt().unwrap_or(end); // Should not wrap around
-                    }
-                    active_services.insert(row.service_id, dates);
+            for row in until_cancelled(&calendar.rows) {
+                if let (Some(start), Some(end)) =
+                    (naive_date(row.start_date), naive_date(row.end_date))
+                {
+                    let mut days = ServiceDays::default();
+                    days.add_range(start, end, running_weekdays(row));
+                    active_services.insert(row.service_id, days);
                 }
             }
         }
 
         if let Some(calendar_dates) = &feed.calendar_dates {
-            for row in &calendar_dates.rows {
-                if let Some(date) = chrono::NaiveDate::from_ymd_opt(
-                    row.date.year(),
-                    row.date.month() as u32,
-                    row.date.day() as u32,
-                ) {
+            for row in until_cancelled(&calendar_dates.rows) {
+                if let Some(date) = naive_date(row.date) {
+                    let days = active_services.entry(row.service_id).or_default();
                     if row.exception_type == gtfs_guru_model::ExceptionType::Added {
-                        active_services
-                            .entry(row.service_id)
-                            .or_default()
-                            .insert(date);
+                        days.set_date(date, true);
                     } else if row.exception_type == gtfs_guru_model::ExceptionType::Removed {
-                        if let Some(dates) = active_services.get_mut(&row.service_id) {
-                            dates.remove(&date);
-                        }
+                        days.set_date(date, false);
                     }
                 }
             }
         }
 
-        let mut all_dates: Vec<chrono::NaiveDate> = active_services
-            .values()
-            .flat_map(|dates| dates.iter())
-            .cloned()
-            .collect();
-
-        all_dates.sort();
-        all_dates.dedup();
-
-        if all_dates.len() < 2 {
+        if crate::is_cancelled() {
             return;
         }
 
-        for i in 0..all_dates.len() - 1 {
-            let current = all_dates[i];
-            let next = all_dates[i + 1];
+        // The last day of the spans that start on a date. Inside a span at most
+        // six days pass without service, so only the days before one can be too
+        // many.
+        let mut last_by_first: std::collections::BTreeMap<chrono::NaiveDate, chrono::NaiveDate> =
+            std::collections::BTreeMap::new();
+        for span in active_services
+            .into_values()
+            .flat_map(ServiceDays::into_spans)
+        {
+            let last = last_by_first.entry(span.first).or_insert(span.last);
+            *last = span.last.max(*last);
+        }
+
+        let mut last_active: Option<chrono::NaiveDate> = None;
+        for (next, last) in last_by_first {
+            let current = last_active.unwrap_or(next);
+            last_active = Some(last.max(current));
 
             // diff is duration. .num_days()
             let diff = (next - current).num_days();
@@ -311,18 +291,6 @@ impl Validator for GoogleServiceGapValidator {
     }
 }
 
-fn is_service_active(calendar: &gtfs_guru_model::Calendar, date: chrono::NaiveDate) -> bool {
-    use gtfs_guru_model::ServiceAvailability;
-    match date.weekday() {
-        chrono::Weekday::Mon => calendar.monday == ServiceAvailability::Available,
-        chrono::Weekday::Tue => calendar.tuesday == ServiceAvailability::Available,
-        chrono::Weekday::Wed => calendar.wednesday == ServiceAvailability::Available,
-        chrono::Weekday::Thu => calendar.thursday == ServiceAvailability::Available,
-        chrono::Weekday::Fri => calendar.friday == ServiceAvailability::Available,
-        chrono::Weekday::Sat => calendar.saturday == ServiceAvailability::Available,
-        chrono::Weekday::Sun => calendar.sunday == ServiceAvailability::Available,
-    }
-}
 // ===================================
 #[derive(Debug, Default)]
 pub struct DuplicateTripValidator;
@@ -439,7 +407,10 @@ impl Validator for DuplicateTripValidator {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeSet, HashMap};
+
     use super::*;
+    use crate::service_days::tests::{feed_with_odd_calendars, runs_on, Random};
     use crate::{set_google_rules_enabled, CsvTable};
     use gtfs_guru_model::GtfsDate;
 
@@ -490,6 +461,48 @@ mod tests {
             notices.iter().next().unwrap().code,
             CODE_TOO_MANY_DAYS_WITHOUT_SERVICE
         );
+    }
+
+    #[test]
+    fn service_gaps_match_day_by_day_search() {
+        let _guard = enable_google_rules();
+        for seed in 1..=3000 {
+            let feed = feed_with_odd_calendars(&mut Random::new(seed));
+            let mut active_services: HashMap<_, BTreeSet<chrono::NaiveDate>> = HashMap::new();
+            for row in &feed.calendar.as_ref().unwrap().rows {
+                let end = naive_date(row.end_date).unwrap();
+                let days = naive_date(row.start_date).unwrap().iter_days();
+                let days = days.take_while(|date| *date <= end);
+                let dates = days.filter(|date| runs_on(row, *date)).collect();
+                active_services.insert(row.service_id, dates);
+            }
+            for row in &feed.calendar_dates.as_ref().unwrap().rows {
+                let date = naive_date(row.date).unwrap();
+                let dates = active_services.entry(row.service_id).or_default();
+                if row.exception_type == gtfs_guru_model::ExceptionType::Added {
+                    dates.insert(date);
+                } else if row.exception_type == gtfs_guru_model::ExceptionType::Removed {
+                    dates.remove(&date);
+                }
+            }
+            let dates: BTreeSet<_> = active_services.into_values().flatten().collect();
+            let gaps: Vec<_> = dates
+                .iter()
+                .zip(dates.iter().skip(1))
+                .filter(|(from, to)| (**to - **from).num_days() >= 14)
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect();
+
+            let mut notices = NoticeContainer::new();
+            GoogleServiceGapValidator.validate(&feed, &mut notices);
+            let found: Vec<_> = notices
+                .iter()
+                .map(|notice| ["firstDate", "nextDate"].map(|field| &notice.context[field]))
+                .map(|[first, next]| (first.as_str().unwrap(), next.as_str().unwrap()))
+                .map(|(first, next)| (first.to_string(), next.to_string()))
+                .collect();
+            assert_eq!(found, gaps, "seed {seed}");
+        }
     }
 
     #[test]

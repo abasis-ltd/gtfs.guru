@@ -42,6 +42,9 @@ pub mod notice;
 pub mod notice_schema;
 pub mod progress;
 pub mod rules;
+/// Shared with the report crate; not part of the public interface.
+#[doc(hidden)]
+pub mod service_days;
 pub mod spdx_licenses;
 pub mod spec_baseline;
 pub mod spec_changes;

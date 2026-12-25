@@ -1,10 +1,10 @@
-use std::collections::{BTreeSet, HashMap};
-
-use chrono::{Datelike, NaiveDate};
+use std::collections::HashMap;
 
 use crate::feed::{CALENDAR_DATES_FILE, CALENDAR_FILE};
+use crate::service_days::{naive_date, running_weekdays, ServiceDays};
+use crate::validation_context::until_cancelled;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::{ExceptionType, GtfsDate, ServiceAvailability, StringId};
+use gtfs_guru_model::{ExceptionType, StringId};
 
 const CODE_EXPIRED_CALENDAR: &str = "expired_calendar";
 
@@ -12,7 +12,7 @@ const CODE_EXPIRED_CALENDAR: &str = "expired_calendar";
 pub struct ExpiredCalendarValidator;
 
 struct ServiceDates {
-    dates_by_service: HashMap<StringId, BTreeSet<NaiveDate>>,
+    days_by_service: HashMap<StringId, ServiceDays>,
     calendar_row_by_service_id: HashMap<StringId, u64>,
     calendar_date_row_by_service_id: HashMap<StringId, u64>,
 }
@@ -27,6 +27,9 @@ impl Validator for ExpiredCalendarValidator {
             return;
         }
         let service_dates = build_service_dates(feed);
+        if crate::is_cancelled() {
+            return;
+        }
         let validation_date = crate::validation_date();
 
         let is_calendar_empty = feed
@@ -38,24 +41,22 @@ impl Validator for ExpiredCalendarValidator {
         let mut expired_calendar_dates_notices: Vec<ValidationNotice> = Vec::new();
         let mut all_calendar_expired = true;
 
-        for (service_id, dates) in &service_dates.dates_by_service {
-            let Some(last_date) = dates.iter().last().copied() else {
+        for (service_id, days) in service_dates.days_by_service {
+            let Some(last_date) = days.into_spans().last().map(|span| span.last) else {
                 continue;
             };
             if last_date < validation_date {
-                if let Some(row_number) = service_dates.calendar_row_by_service_id.get(service_id) {
-                    notices_to_return.push(expired_notice(feed, *row_number, *service_id));
+                if let Some(row_number) = service_dates.calendar_row_by_service_id.get(&service_id)
+                {
+                    notices_to_return.push(expired_notice(feed, *row_number, service_id));
                 } else if is_calendar_empty && all_calendar_expired {
                     let row_number = service_dates
                         .calendar_date_row_by_service_id
-                        .get(service_id)
+                        .get(&service_id)
                         .copied()
                         .unwrap_or(0);
-                    expired_calendar_dates_notices.push(expired_notice(
-                        feed,
-                        row_number,
-                        *service_id,
-                    ));
+                    expired_calendar_dates_notices
+                        .push(expired_notice(feed, row_number, service_id));
                 }
             } else {
                 all_calendar_expired = false;
@@ -87,21 +88,18 @@ fn expired_notice(feed: &GtfsFeed, row_number: u64, service_id: StringId) -> Val
 }
 
 fn build_service_dates(feed: &GtfsFeed) -> ServiceDates {
-    let mut dates_by_service: HashMap<StringId, BTreeSet<NaiveDate>> = HashMap::new();
+    let mut days_by_service: HashMap<StringId, ServiceDays> = HashMap::new();
     let mut calendar_row_by_service_id: HashMap<StringId, u64> = HashMap::new();
     let mut calendar_date_row_by_service_id: HashMap<StringId, u64> = HashMap::new();
 
     if let Some(calendar) = &feed.calendar {
-        for (index, row) in calendar.rows.iter().enumerate() {
-            let Some(mut current) = gtfs_date_to_naive(row.start_date) else {
+        for (index, row) in until_cancelled(calendar.rows.iter().enumerate()) {
+            let Some(start_date) = naive_date(row.start_date) else {
                 continue;
             };
-            let Some(mut end_date) = gtfs_date_to_naive(row.end_date) else {
+            let Some(end_date) = naive_date(row.end_date) else {
                 continue;
             };
-            if current > end_date {
-                end_date = current;
-            }
 
             let service_id = row.service_id;
             if service_id.0 == 0 {
@@ -110,22 +108,18 @@ fn build_service_dates(feed: &GtfsFeed) -> ServiceDates {
             calendar_row_by_service_id
                 .entry(service_id)
                 .or_insert(calendar.row_number(index));
-            let entry = dates_by_service.entry(service_id).or_default();
-            while current <= end_date {
-                if service_available_on_date(row, current) {
-                    entry.insert(current);
-                }
-                match current.succ_opt() {
-                    Some(next) => current = next,
-                    None => break,
-                }
-            }
+            // A row that ends before it starts counts as its start date.
+            days_by_service.entry(service_id).or_default().add_range(
+                start_date,
+                end_date.max(start_date),
+                running_weekdays(row),
+            );
         }
     }
 
     if let Some(calendar_dates) = &feed.calendar_dates {
-        for (index, row) in calendar_dates.rows.iter().enumerate() {
-            let Some(date) = gtfs_date_to_naive(row.date) else {
+        for (index, row) in until_cancelled(calendar_dates.rows.iter().enumerate()) {
+            let Some(date) = naive_date(row.date) else {
                 continue;
             };
             let service_id = row.service_id;
@@ -141,13 +135,13 @@ fn build_service_dates(feed: &GtfsFeed) -> ServiceDates {
                     }
                 })
                 .or_insert(row_number);
-            let entry = dates_by_service.entry(service_id).or_default();
+            let entry = days_by_service.entry(service_id).or_default();
             match row.exception_type {
                 ExceptionType::Added => {
-                    entry.insert(date);
+                    entry.set_date(date, true);
                 }
                 ExceptionType::Removed => {
-                    entry.remove(&date);
+                    entry.set_date(date, false);
                 }
                 _ => {}
             }
@@ -155,7 +149,7 @@ fn build_service_dates(feed: &GtfsFeed) -> ServiceDates {
     }
 
     ServiceDates {
-        dates_by_service,
+        days_by_service,
         calendar_row_by_service_id,
         calendar_date_row_by_service_id,
     }
@@ -169,30 +163,32 @@ fn notice_csv_row_number(notice: &ValidationNotice) -> u64 {
         .unwrap_or(0)
 }
 
-fn gtfs_date_to_naive(date: GtfsDate) -> Option<NaiveDate> {
-    NaiveDate::from_ymd_opt(date.year(), date.month() as u32, date.day() as u32)
-}
-
-fn service_available_on_date(calendar: &gtfs_guru_model::Calendar, date: NaiveDate) -> bool {
-    match date.weekday() {
-        chrono::Weekday::Mon => is_available(calendar.monday),
-        chrono::Weekday::Tue => is_available(calendar.tuesday),
-        chrono::Weekday::Wed => is_available(calendar.wednesday),
-        chrono::Weekday::Thu => is_available(calendar.thursday),
-        chrono::Weekday::Fri => is_available(calendar.friday),
-        chrono::Weekday::Sat => is_available(calendar.saturday),
-        chrono::Weekday::Sun => is_available(calendar.sunday),
-    }
-}
-
-fn is_available(availability: ServiceAvailability) -> bool {
-    matches!(availability, ServiceAvailability::Available)
-}
-
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveDate;
+
     use super::*;
+    use crate::service_days::tests::{dates_day_by_day, feed_with_odd_calendars, Random};
     use crate::CsvTable;
+    use gtfs_guru_model::{GtfsDate, ServiceAvailability};
+
+    #[test]
+    fn last_dates_match_day_by_day_expansion() {
+        for seed in 1..=3000 {
+            let feed = feed_with_odd_calendars(&mut Random::new(seed));
+            let last_dates: HashMap<_, _> = build_service_dates(&feed)
+                .days_by_service
+                .into_iter()
+                .map(|(id, days)| (id, days.into_spans().last().map(|span| span.last)))
+                .collect();
+            let expected: HashMap<_, _> = dates_day_by_day(&feed, true)
+                .into_iter()
+                .filter(|(id, _)| id.0 != 0)
+                .map(|(id, dates)| (id, dates.last().copied()))
+                .collect();
+            assert_eq!(last_dates, expected, "seed {seed}");
+        }
+    }
 
     #[test]
     fn emits_notice_for_expired_calendar() {
