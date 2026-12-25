@@ -498,8 +498,10 @@ mod tests {
         ),
         (
             "translations.txt",
-            "table_name,field_name,language,translation,record_id,record_sub_id\n\
-             stop_times,stop_headsign,de,Y,T1,1\n",
+            "table_name,field_name,language,translation,record_id,record_sub_id,field_value\n\
+             stop_times,stop_headsign,de,Y,T1,1,\n\
+             stop_times,stop_headsign,fr,Y,,,X\n\
+             stop_times,trip_id,fr,Y,,,T1\n",
         ),
         (
             "booking_rules.txt",
@@ -545,19 +547,9 @@ mod tests {
         "stop_times_geography_id_presence",
         "stop_times_record",
         "stop_times_shape_dist_traveled_presence",
-        "stop_zone_id",
         "timepoint_time",
         "too_many_consecutive_stop_times_with_same_time",
-        "transfers_in_seat_transfer_type",
-        "transfers_trip_reference",
-        "translation_field_and_reference",
-        "trip_headsign_matches_intermediate_stop",
         "trip_shape_distance",
-        "trip_shape_id_conditional",
-        "trip_usability",
-        "trip_usage",
-        "trip_with_shape_dist_traveled_but_no_shape_distances",
-        "unsorted_stop_times",
     ];
 
     /// The rows of stop_times.txt take many times the memory of its patterns.
@@ -572,17 +564,22 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(feed.parsed_successfully(), "{:?}", feed.table_statuses);
         assert_eq!(feed.stop_times.len(), 5);
+        // Some rules only ask for stop times when these files are missing.
+        let mut bare = feed.clone();
+        (bare.shapes, bare.locations) = (None, None);
 
         let mut writing = std::collections::BTreeSet::new();
         for (google, thorough) in [(false, false), (false, true), (true, false)] {
             let _google = crate::set_google_rules_enabled(google);
             let _thorough = crate::set_thorough_mode_enabled(thorough);
             for validator in &crate::default_runner().validators {
-                let feed = feed.clone();
-                assert!(!feed.stop_times.is_written_out());
-                validator.validate(&feed, &mut NoticeContainer::new());
-                if feed.stop_times.is_written_out() {
-                    writing.insert(validator.name());
+                for feed in [&feed, &bare] {
+                    let feed = feed.clone();
+                    assert!(!feed.stop_times.is_written_out());
+                    validator.validate(&feed, &mut NoticeContainer::new());
+                    if feed.stop_times.is_written_out() {
+                        writing.insert(validator.name());
+                    }
                 }
             }
         }

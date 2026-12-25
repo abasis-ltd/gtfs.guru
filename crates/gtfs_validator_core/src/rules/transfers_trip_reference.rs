@@ -1,7 +1,9 @@
-use std::collections::HashMap;
+use std::cell::OnceCell;
+
+use rustc_hash::FxHashMap;
 
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
-use gtfs_guru_model::LocationType;
+use gtfs_guru_model::{LocationType, StringId};
 
 const CODE_TRANSFER_WITH_INVALID_TRIP_AND_ROUTE: &str = "transfer_with_invalid_trip_and_route";
 const CODE_TRANSFER_WITH_INVALID_TRIP_AND_STOP: &str = "transfer_with_invalid_trip_and_stop";
@@ -19,60 +21,28 @@ impl Validator for TransfersTripReferenceValidator {
             return;
         };
 
-        let mut trips_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Trip> =
-            HashMap::new();
-        for trip in &feed.trips.rows {
-            let trip_id = trip.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            trips_by_id.insert(trip_id, trip);
-        }
-
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        let mut stops_by_parent: HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Stop>> =
-            HashMap::new();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-            if let Some(parent_station) = stop.parent_station {
-                if parent_station.0 != 0 {
-                    stops_by_parent
-                        .entry(parent_station)
-                        .or_default()
-                        .push(stop);
-                }
-            }
-        }
-
+        // Only filled for a transfer that names both a trip and a station.
+        let child_stops = OnceCell::new();
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let row_number = transfers.row_number(index);
-            validate_trip_side(
-                transfer,
-                TransferSide::From,
-                &trips_by_id,
-                &stops_by_id,
-                &stops_by_parent,
-                row_number,
-                notices,
-                feed,
-            );
-            validate_trip_side(
-                transfer,
-                TransferSide::To,
-                &trips_by_id,
-                &stops_by_id,
-                &stops_by_parent,
-                row_number,
-                notices,
-                feed,
-            );
+            for side in [TransferSide::From, TransferSide::To] {
+                validate_trip_side(transfer, side, &child_stops, row_number, notices, feed);
+            }
         }
     }
+}
+
+/// The stops of every station, by its stop_id.
+type ChildStops = FxHashMap<StringId, Vec<StringId>>;
+
+fn find_child_stops(feed: &GtfsFeed) -> ChildStops {
+    let mut child_stops = ChildStops::default();
+    for stop in feed.stops.rows.iter().filter(|stop| stop.stop_id.0 != 0) {
+        if let Some(station) = stop.parent_station.filter(|id| id.0 != 0) {
+            child_stops.entry(station).or_default().push(stop.stop_id);
+        }
+    }
+    child_stops
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -128,9 +98,7 @@ impl TransferSide {
 fn validate_trip_side(
     transfer: &gtfs_guru_model::Transfer,
     side: TransferSide,
-    trips_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Trip>,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
-    stops_by_parent: &HashMap<gtfs_guru_model::StringId, Vec<&gtfs_guru_model::Stop>>,
+    child_stops: &OnceCell<ChildStops>,
     row_number: u64,
     notices: &mut NoticeContainer,
     feed: &GtfsFeed,
@@ -139,8 +107,8 @@ fn validate_trip_side(
         Some(trip_id) => trip_id,
         None => return,
     };
-    let trip = match trips_by_id.get(&trip_id) {
-        Some(trip) => *trip,
+    let trip = match feed.trips.last_position(trip_id) {
+        Some(position) => &feed.trips.rows[position],
         None => return,
     };
 
@@ -176,23 +144,22 @@ fn validate_trip_side(
         Some(stop_id) => stop_id,
         None => return,
     };
-    let stop = match stops_by_id.get(&stop_id) {
-        Some(stop) => *stop,
+    let stop = match feed.stops.last_position(stop_id) {
+        Some(position) => &feed.stops.rows[position],
         None => return,
     };
 
-    let stop_ids = expand_stop_ids(stop, stops_by_parent);
+    let stop_ids = expand_stop_ids(stop, feed, child_stops);
     if stop_ids.is_empty() {
         return;
     }
 
-    let has_match = match feed.stop_times_by_trip.get(&trip_id) {
-        Some(indices) => indices.iter().any(|&index| {
-            let st = &feed.stop_times.rows[index];
-            stop_ids.contains(&st.stop_id)
-        }),
-        None => false,
-    };
+    let patterns = feed.stop_times.patterns();
+    let has_match = patterns.trip(trip_id).is_some_and(|run| {
+        let mut buffer = Vec::new();
+        let mut stop_times = patterns.read(run, &mut buffer).rows.iter();
+        stop_times.any(|stop_time| stop_ids.contains(&stop_time.stop_id))
+    });
 
     if !has_match {
         let stop_id_value = feed.pool.resolve(stop_id);
@@ -220,16 +187,18 @@ fn validate_trip_side(
 
 fn expand_stop_ids<'a>(
     stop: &'a gtfs_guru_model::Stop,
-    stops_by_parent: &'a HashMap<gtfs_guru_model::StringId, Vec<&'a gtfs_guru_model::Stop>>,
-) -> Vec<gtfs_guru_model::StringId> {
+    feed: &GtfsFeed,
+    child_stops: &'a OnceCell<ChildStops>,
+) -> &'a [StringId] {
     let location_type = stop.location_type.unwrap_or(LocationType::StopOrPlatform);
     match location_type {
-        LocationType::StopOrPlatform => vec![stop.stop_id],
-        LocationType::Station => stops_by_parent
+        LocationType::StopOrPlatform => std::slice::from_ref(&stop.stop_id),
+        LocationType::Station => child_stops
+            .get_or_init(|| find_child_stops(feed))
             .get(&stop.stop_id)
-            .map(|stops| stops.iter().map(|child| child.stop_id).collect())
+            .map(Vec::as_slice)
             .unwrap_or_default(),
-        _ => Vec::new(),
+        _ => &[],
     }
 }
 
@@ -315,7 +284,6 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.rebuild_stop_times_index();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),
@@ -377,7 +345,6 @@ mod tests {
             row_numbers: vec![2],
         }
         .into();
-        feed.rebuild_stop_times_index();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),
@@ -399,5 +366,129 @@ mod tests {
         TransfersTripReferenceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    /// What is reported when trip T1, which only calls at A, is left at each
+    /// of the stops.
+    fn reported_stops(stops: Vec<Stop>, mut feed: GtfsFeed) -> Vec<String> {
+        let trip_id = feed.pool.intern("T1");
+        feed.trips = CsvTable {
+            rows: vec![Trip {
+                trip_id,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .into();
+        feed.stop_times = CsvTable {
+            rows: vec![StopTime {
+                trip_id,
+                stop_id: feed.pool.intern("A"),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .into();
+        feed.transfers = Some(CsvTable {
+            rows: stops
+                .iter()
+                .map(|stop| Transfer {
+                    from_stop_id: Some(stop.stop_id),
+                    from_trip_id: Some(trip_id),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        });
+        feed.stops = CsvTable {
+            rows: stops,
+            ..Default::default()
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TransfersTripReferenceValidator.validate(&feed, &mut notices);
+        notices
+            .iter()
+            .map(|notice| notice.context["stopId"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_station_stands_for_its_stops() {
+        let feed = GtfsFeed::default();
+        let stop = |(id, location_type, parent): (&str, _, &str)| Stop {
+            stop_id: feed.pool.intern(id),
+            location_type: Some(location_type),
+            parent_station: Some(feed.pool.intern(parent)),
+            ..Default::default()
+        };
+        // A belongs to both of the stations it names, and nothing to EMPTY.
+        let stops = [
+            ("STATION", LocationType::Station, ""),
+            ("SECOND", LocationType::Station, ""),
+            ("OTHER", LocationType::Station, ""),
+            ("EMPTY", LocationType::Station, ""),
+            ("A", LocationType::StopOrPlatform, "STATION"),
+            ("A", LocationType::StopOrPlatform, "SECOND"),
+            ("B", LocationType::StopOrPlatform, "OTHER"),
+            ("ENTRANCE", LocationType::EntranceOrExit, "OTHER"),
+        ]
+        .map(stop)
+        .to_vec();
+        assert_eq!(reported_stops(stops, feed), ["OTHER", "B"]);
+    }
+
+    #[test]
+    fn the_last_row_of_a_repeated_stop_counts() {
+        let feed = GtfsFeed::default();
+        let stop = |(id, location_type): (&str, _)| Stop {
+            stop_id: feed.pool.intern(id),
+            location_type: Some(location_type),
+            ..Default::default()
+        };
+        let stops = [
+            ("STATION", LocationType::StopOrPlatform),
+            ("STATION", LocationType::Station),
+            ("STOP", LocationType::Station),
+            ("STOP", LocationType::StopOrPlatform),
+        ]
+        .map(stop)
+        .to_vec();
+        assert_eq!(reported_stops(stops, feed), ["STOP", "STOP"]);
+    }
+
+    #[test]
+    fn the_last_row_of_a_repeated_trip_counts() {
+        let mut feed = GtfsFeed::default();
+        let trip_id = feed.pool.intern("T1");
+        let [first, last] = ["R1", "R2"].map(|id| feed.pool.intern(id));
+        let trip = |route_id| Trip {
+            trip_id,
+            route_id,
+            ..Default::default()
+        };
+        feed.trips = CsvTable {
+            rows: vec![trip(first), trip(last)],
+            ..Default::default()
+        }
+        .into();
+        let transfer = |route_id| Transfer {
+            to_trip_id: Some(trip_id),
+            to_route_id: Some(route_id),
+            ..Default::default()
+        };
+        feed.transfers = Some(CsvTable {
+            rows: vec![transfer(first), transfer(last)],
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        TransfersTripReferenceValidator.validate(&feed, &mut notices);
+
+        assert_eq!(notices.len(), 1);
+        let notice = notices.iter().next().unwrap();
+        assert_eq!(notice.context["csvRowNumber"], 2);
+        assert_eq!(notice.context["expectedRouteId"], "R2");
     }
 }

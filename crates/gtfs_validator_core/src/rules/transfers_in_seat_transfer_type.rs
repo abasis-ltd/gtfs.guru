@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use crate::feed::TRANSFERS_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::{LocationType, TransferType};
@@ -23,16 +21,6 @@ impl Validator for TransfersInSeatTransferTypeValidator {
             return;
         };
 
-        let mut stops_by_id: HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop> =
-            HashMap::new();
-        for stop in &feed.stops.rows {
-            let stop_id = stop.stop_id;
-            if stop_id.0 == 0 {
-                continue;
-            }
-            stops_by_id.insert(stop_id, stop);
-        }
-
         for (index, transfer) in transfers.rows.iter().enumerate() {
             let row_number = transfers.row_number(index);
             if !is_in_seat_transfer(transfer.transfer_type) {
@@ -46,15 +34,7 @@ impl Validator for TransfersInSeatTransferTypeValidator {
                         row_number,
                     ));
                 }
-                validate_stop(
-                    transfer,
-                    side,
-                    trip_id,
-                    &stops_by_id,
-                    row_number,
-                    notices,
-                    feed,
-                );
+                validate_stop(transfer, side, trip_id, row_number, notices, feed);
             }
         }
     }
@@ -100,7 +80,6 @@ fn validate_stop(
     transfer: &gtfs_guru_model::Transfer,
     side: TransferSide,
     trip_id: Option<gtfs_guru_model::StringId>,
-    stops_by_id: &HashMap<gtfs_guru_model::StringId, &gtfs_guru_model::Stop>,
     row_number: u64,
     notices: &mut NoticeContainer,
     feed: &GtfsFeed,
@@ -109,8 +88,8 @@ fn validate_stop(
         Some(stop_id) => stop_id,
         None => return,
     };
-    let stop = match stops_by_id.get(&stop_id) {
-        Some(stop) => *stop,
+    let stop = match feed.stops.last_position(stop_id) {
+        Some(position) => &feed.stops.rows[position],
         None => return,
     };
 
@@ -140,22 +119,21 @@ fn validate_stop(
     let Some(trip_id) = trip_id else {
         return;
     };
-    // Reuse the feed's prebuilt, stop_sequence-sorted index instead of
-    // regrouping and re-sorting every trip's stop times per rule run.
-    let stop_times = match feed.stop_times_by_trip.get(&trip_id) {
-        Some(indices) => indices,
-        None => return,
+    let patterns = feed.stop_times.patterns();
+    let Some(trip) = patterns.trip(trip_id) else {
+        return;
     };
-    if stop_times.is_empty()
-        || !stop_times
-            .iter()
-            .any(|&i| feed.stop_times.rows[i].stop_id == stop_id)
+    let mut buffer = Vec::new();
+    let stop_times = patterns.read(trip, &mut buffer).rows;
+    if !stop_times
+        .iter()
+        .any(|stop_time| stop_time.stop_id == stop_id)
     {
         return;
     }
     let expected_stop_time = match side {
-        TransferSide::From => &feed.stop_times.rows[stop_times[stop_times.len() - 1]],
-        TransferSide::To => &feed.stop_times.rows[stop_times[0]],
+        TransferSide::From => &stop_times[stop_times.len() - 1],
+        TransferSide::To => &stop_times[0],
     };
     if expected_stop_time.stop_id != stop_id {
         let stop_id_value = feed.pool.resolve(stop_id);
@@ -264,7 +242,6 @@ mod tests {
             row_numbers: vec![2],
         });
 
-        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TransfersInSeatTransferTypeValidator.validate(&feed, &mut notices);
 
@@ -315,7 +292,6 @@ mod tests {
             row_numbers: vec![2],
         });
 
-        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TransfersInSeatTransferTypeValidator.validate(&feed, &mut notices);
 
@@ -384,7 +360,6 @@ mod tests {
             row_numbers: vec![2],
         });
 
-        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TransfersInSeatTransferTypeValidator.validate(&feed, &mut notices);
 
@@ -465,10 +440,78 @@ mod tests {
             row_numbers: vec![2],
         });
 
-        feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TransfersInSeatTransferTypeValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn a_trip_ends_where_its_stop_sequence_does() {
+        let mut feed = GtfsFeed::default();
+        let [first, last, other] = ["FIRST", "LAST", "OTHER"].map(|id| feed.pool.intern(id));
+        let trip_id = feed.pool.intern("T1");
+        let stop = |(stop_id, location_type)| Stop {
+            stop_id,
+            location_type: Some(location_type),
+            ..Default::default()
+        };
+        // The last row of a repeated stop_id counts, so this is no station.
+        feed.stops = CsvTable {
+            rows: [
+                (first, LocationType::Station),
+                (first, LocationType::StopOrPlatform),
+                (last, LocationType::StopOrPlatform),
+                (other, LocationType::StopOrPlatform),
+            ]
+            .map(stop)
+            .to_vec(),
+            ..Default::default()
+        }
+        .into();
+        let stop_time = |(stop_id, stop_sequence)| StopTime {
+            trip_id,
+            stop_id,
+            stop_sequence,
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            rows: [(last, 7), (first, 3)].map(stop_time).to_vec(),
+            ..Default::default()
+        }
+        .into();
+        let transfer = |stop_id| Transfer {
+            from_stop_id: Some(stop_id),
+            to_stop_id: Some(stop_id),
+            transfer_type: Some(TransferType::InSeat),
+            from_trip_id: Some(trip_id),
+            to_trip_id: Some(trip_id),
+            ..Default::default()
+        };
+        feed.transfers = Some(CsvTable {
+            rows: [first, last, other].map(transfer).to_vec(),
+            ..Default::default()
+        });
+
+        let mut notices = NoticeContainer::new();
+        TransfersInSeatTransferTypeValidator.validate(&feed, &mut notices);
+
+        let found: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                assert_eq!(notice.code, CODE_TRANSFER_WITH_SUSPICIOUS_MID_TRIP_IN_SEAT);
+                (
+                    &notice.context["stopId"],
+                    &notice.context["stopIdFieldName"],
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (&"FIRST".into(), &"from_stop_id".into()),
+                (&"LAST".into(), &"to_stop_id".into())
+            ]
+        );
     }
 }

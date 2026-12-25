@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use super::in_order::check_in_order;
 use crate::java_order::{java_bucket, java_capacity, java_string_hash};
 use crate::trip_patterns::{TripRows, TripRun};
-use crate::{GtfsFeed, NoticeContainer};
+use crate::{GtfsFeed, NoticeContainer, ValidationNotice};
 
 /// The order in which a rule goes over the trips.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,35 @@ pub(super) fn check_patterns(
     notices.merge(kept);
 }
 
+/// Pushes the notice that `check` has for a trip, in the order of
+/// [`Order::Java`]. Only those that are kept are made. The others are counted
+/// as notices of the same code and severity.
+pub(super) fn push_for_trips<'a, N: FnOnce() -> ValidationNotice>(
+    feed: &'a GtfsFeed,
+    notices: &mut NoticeContainer,
+    check: impl Fn(&'a TripRun) -> Option<N> + Sync,
+) {
+    let trips = feed.stop_times.patterns().trips();
+    let found: Vec<u32> = (0..)
+        .zip(trips)
+        .filter(|(_, trip)| check(trip).is_some())
+        .map(|(position, _)| position)
+        .collect();
+    let notice = |position: u32| check(&trips[position as usize]).map(|notice| notice());
+    let Some(any) = found.first().and_then(|&position| notice(position)) else {
+        return;
+    };
+    let total = found.len();
+    let limit = crate::notice_group_limit().unwrap_or(usize::MAX);
+    let kept = first_in_order(feed, trips, found, Order::Java, limit);
+    check_in_order(&kept, notices, |_, &position, notices| {
+        if let Some(notice) = notice(position) {
+            notices.push(notice);
+        }
+    });
+    notices.count_many_without_storing(&any.code, any.severity, total - kept.len());
+}
+
 /// The first `limit` of the trips at `positions`, which are ascending.
 pub(super) fn first_in_order(
     feed: &GtfsFeed,
@@ -140,7 +169,7 @@ pub(super) fn java_places(
 mod tests {
     use super::*;
     use crate::trip_patterns::tests::Random;
-    use crate::{CsvTable, NoticeSeverity, ValidationNotice};
+    use crate::{CsvTable, NoticeSeverity};
     use gtfs_guru_model::StopTime;
 
     /// Two notices with a share of the rows each, and one for the whole trip.
@@ -221,6 +250,59 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn counts_the_trips_beyond_the_limit() {
+        let mut feed = GtfsFeed::default();
+        let row = |n: u32| StopTime {
+            trip_id: feed.pool.intern(&format!("trip {n}")),
+            stop_sequence: n % 3,
+            ..Default::default()
+        };
+        feed.stop_times = CsvTable {
+            rows: (0..600).map(row).collect(),
+            ..Default::default()
+        }
+        .into();
+        let patterns = feed.stop_times.patterns();
+        let check = |trip: &TripRun| {
+            let stop_sequence = patterns.row(trip, 0).stop_sequence;
+            let trip_id = trip.trip_id.0;
+            (stop_sequence > 0).then_some(move || {
+                let mut notice = ValidationNotice::new("a", NoticeSeverity::Info, "a");
+                notice.insert_context_field("tripId", trip_id);
+                notice
+            })
+        };
+        let mut every = first_in_order(
+            &feed,
+            patterns.trips(),
+            (0..600).collect(),
+            Order::Java,
+            usize::MAX,
+        );
+        every.retain(|position| position % 3 > 0);
+
+        for limit in [Some(0), Some(7), Some(400), None] {
+            let _limit = crate::set_notice_group_limit(limit);
+            let mut notices = NoticeContainer::new();
+            push_for_trips(&feed, &mut notices, check);
+            assert_eq!(notices.severity_counts(), (0, 0, 400));
+            assert_eq!(notices.group_total("a", NoticeSeverity::Info), 400);
+            let kept: Vec<_> = notices
+                .iter()
+                .map(|notice| notice.context["tripId"].as_u64().unwrap())
+                .collect();
+            let first = every
+                .iter()
+                .map(|&position| u64::from(patterns.trips()[position as usize].trip_id.0));
+            assert!(kept.into_iter().eq(first.take(limit.unwrap_or(400))));
+        }
+
+        let mut notices = NoticeContainer::new();
+        push_for_trips(&feed, &mut notices, |_| None::<fn() -> ValidationNotice>);
+        assert_eq!(notices.total_len(), 0);
     }
 
     #[test]
