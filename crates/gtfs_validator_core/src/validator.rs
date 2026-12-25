@@ -556,8 +556,6 @@ mod tests {
         "trip_headsign_matches_intermediate_stop",
         "trip_shape_distance",
         "trip_shape_id_conditional",
-        "trip_usability",
-        "trip_usage",
         "trip_with_shape_dist_traveled_but_no_shape_distances",
         "unsorted_stop_times",
     ];
