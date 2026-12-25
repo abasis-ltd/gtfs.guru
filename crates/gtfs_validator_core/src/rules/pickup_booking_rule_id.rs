@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::PickupDropOffType;
 use gtfs_guru_model::StringId;
@@ -19,42 +20,44 @@ impl Validator for PickupBookingRuleIdValidator {
 
         let has_pickup_type = feed
             .stop_times
-            .headers
+            .headers()
             .iter()
             .any(|header| header.eq_ignore_ascii_case("pickup_type"));
         let has_drop_off_type = feed
             .stop_times
-            .headers
+            .headers()
             .iter()
             .any(|header| header.eq_ignore_ascii_case("drop_off_type"));
         if !has_pickup_type && !has_drop_off_type {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            if stop_time.start_pickup_drop_off_window.is_some()
-                && is_must_phone(stop_time.pickup_type)
-                && !has_value(stop_time.pickup_booking_rule_id)
-            {
-                notices.push(missing_booking_rule_notice(
-                    stop_time,
-                    row_number,
-                    "trip uses start_pickup_drop_off_window but pickup_booking_rule_id is empty",
-                ));
-            }
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let row_number = trip.row_number(index);
+                if stop_time.start_pickup_drop_off_window.is_some()
+                    && is_must_phone(stop_time.pickup_type)
+                    && !has_value(stop_time.pickup_booking_rule_id)
+                {
+                    notices.push(missing_booking_rule_notice(
+                        stop_time,
+                        row_number,
+                        "trip uses start_pickup_drop_off_window but pickup_booking_rule_id is empty",
+                    ));
+                }
 
-            if stop_time.end_pickup_drop_off_window.is_some()
-                && is_must_phone(stop_time.drop_off_type)
-                && !has_value(stop_time.drop_off_booking_rule_id)
-            {
-                notices.push(missing_booking_rule_notice(
-                    stop_time,
-                    row_number,
-                    "trip uses end_pickup_drop_off_window but drop_off_booking_rule_id is empty",
-                ));
+                if stop_time.end_pickup_drop_off_window.is_some()
+                    && is_must_phone(stop_time.drop_off_type)
+                    && !has_value(stop_time.drop_off_booking_rule_id)
+                {
+                    notices.push(missing_booking_rule_notice(
+                        stop_time,
+                        row_number,
+                        "trip uses end_pickup_drop_off_window but drop_off_booking_rule_id is empty",
+                    ));
+                }
             }
-        }
+        });
     }
 }
 

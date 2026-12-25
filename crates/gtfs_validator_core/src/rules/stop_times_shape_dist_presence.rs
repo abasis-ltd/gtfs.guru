@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use crate::{
     validation_context::thorough_mode_enabled, GtfsFeed, NoticeContainer, NoticeSeverity,
     ValidationNotice, Validator,
@@ -18,7 +19,7 @@ impl Validator for StopTimesShapeDistTraveledPresenceValidator {
         if !thorough_mode_enabled() {
             return;
         }
-        let headers = &feed.stop_times.headers;
+        let headers = feed.stop_times.headers();
         let has_shape_dist = headers
             .iter()
             .any(|header| header.eq_ignore_ascii_case("shape_dist_traveled"));
@@ -40,68 +41,70 @@ impl Validator for StopTimesShapeDistTraveledPresenceValidator {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let row_number = trip.row_number(index);
 
-            let has_flex_window = stop_time.start_pickup_drop_off_window.is_some()
-                || stop_time.end_pickup_drop_off_window.is_some();
-            let has_shape_dist = stop_time.shape_dist_traveled.is_some();
+                let has_flex_window = stop_time.start_pickup_drop_off_window.is_some()
+                    || stop_time.end_pickup_drop_off_window.is_some();
+                let has_shape_dist = stop_time.shape_dist_traveled.is_some();
 
-            if has_shape_dist && has_flex_window {
-                let mut notice = ValidationNotice::new(
-                    CODE_FORBIDDEN_SHAPE_DIST_TRAVELED,
-                    NoticeSeverity::Error,
-                    "shape_dist_traveled is forbidden when pickup/drop-off windows are defined",
-                );
-                notice.insert_context_field("csvRowNumber", row_number);
-                if let Some(shape_dist) = stop_time.shape_dist_traveled {
-                    notice.insert_context_field("shapeDistTraveled", shape_dist);
+                if has_shape_dist && has_flex_window {
+                    let mut notice = ValidationNotice::new(
+                        CODE_FORBIDDEN_SHAPE_DIST_TRAVELED,
+                        NoticeSeverity::Error,
+                        "shape_dist_traveled is forbidden when pickup/drop-off windows are defined",
+                    );
+                    notice.insert_context_field("csvRowNumber", row_number);
+                    if let Some(shape_dist) = stop_time.shape_dist_traveled {
+                        notice.insert_context_field("shapeDistTraveled", shape_dist);
+                    }
+                    notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
+                    notice.field_order = vec![
+                        "csvRowNumber".into(),
+                        "shapeDistTraveled".into(),
+                        "tripId".into(),
+                    ];
+                    notices.push(notice);
+                    continue;
                 }
-                notice
-                    .insert_context_field("tripId", feed.pool.resolve(stop_time.trip_id).as_str());
-                notice.field_order = vec![
-                    "csvRowNumber".into(),
-                    "shapeDistTraveled".into(),
-                    "tripId".into(),
-                ];
-                notices.push(notice);
-                continue;
-            }
 
-            if has_stop_id(stop_time, feed) {
-                continue;
-            }
-            if (stop_time.location_group_id.is_some() || stop_time.location_id.is_some())
-                && stop_time.shape_dist_traveled.is_some()
-            {
-                let location_group_value = feed
-                    .pool
-                    .resolve(stop_time.location_group_id.unwrap_or(StringId(0)));
-                let location_id_value = stop_time.location_id.map(|id| feed.pool.resolve(id));
-                let mut notice = ValidationNotice::new(
-                    CODE_FORBIDDEN_SHAPE_DIST_TRAVELED,
-                    NoticeSeverity::Error,
-                    "shape_dist_traveled is forbidden without stop_id",
-                );
-                notice.insert_context_field("csvRowNumber", row_number);
-                notice.insert_context_field("locationGroupId", location_group_value.as_str());
-                notice
-                    .insert_context_field("locationId", location_id_value.as_deref().unwrap_or(""));
-                if let Some(shape_dist) = stop_time.shape_dist_traveled {
-                    notice.insert_context_field("shapeDistTraveled", shape_dist);
+                if has_stop_id(stop_time, feed) {
+                    continue;
                 }
-                notice
-                    .insert_context_field("tripId", feed.pool.resolve(stop_time.trip_id).as_str());
-                notice.field_order = vec![
-                    "csvRowNumber".into(),
-                    "locationGroupId".into(),
-                    "locationId".into(),
-                    "shapeDistTraveled".into(),
-                    "tripId".into(),
-                ];
-                notices.push(notice);
+                if (stop_time.location_group_id.is_some() || stop_time.location_id.is_some())
+                    && stop_time.shape_dist_traveled.is_some()
+                {
+                    let location_group_value = feed
+                        .pool
+                        .resolve(stop_time.location_group_id.unwrap_or(StringId(0)));
+                    let location_id_value = stop_time.location_id.map(|id| feed.pool.resolve(id));
+                    let mut notice = ValidationNotice::new(
+                        CODE_FORBIDDEN_SHAPE_DIST_TRAVELED,
+                        NoticeSeverity::Error,
+                        "shape_dist_traveled is forbidden without stop_id",
+                    );
+                    notice.insert_context_field("csvRowNumber", row_number);
+                    notice.insert_context_field("locationGroupId", location_group_value.as_str());
+                    notice.insert_context_field(
+                        "locationId",
+                        location_id_value.as_deref().unwrap_or(""),
+                    );
+                    if let Some(shape_dist) = stop_time.shape_dist_traveled {
+                        notice.insert_context_field("shapeDistTraveled", shape_dist);
+                    }
+                    notice.insert_context_field("tripId", feed.pool.resolve(trip.trip_id).as_str());
+                    notice.field_order = vec![
+                        "csvRowNumber".into(),
+                        "locationGroupId".into(),
+                        "locationId".into(),
+                        "shapeDistTraveled".into(),
+                        "tripId".into(),
+                    ];
+                    notices.push(notice);
+                }
             }
-        }
+        });
     }
 }
 
@@ -212,5 +215,36 @@ mod tests {
         StopTimesShapeDistTraveledPresenceValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn names_the_trip_of_every_row() {
+        let _guard = crate::validation_context::set_thorough_mode_enabled(true);
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str, window| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            shape_dist_traveled: Some(10.0),
+            location_id: Some(feed.pool.intern("L1")),
+            start_pickup_drop_off_window: window,
+            ..Default::default()
+        };
+        let window = Some(GtfsTime::from_seconds(3600));
+        feed.stop_times = CsvTable {
+            headers: vec!["shape_dist_traveled".into(), "location_id".into()],
+            rows: vec![
+                row("T1", None),
+                row("", window),
+                row("T2", window),
+                row("T3", None),
+            ],
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        StopTimesShapeDistTraveledPresenceValidator.validate(&feed, &mut notices);
+
+        let trip_ids: Vec<_> = notices.iter().map(|n| &n.context["tripId"]).collect();
+        assert_eq!(trip_ids, ["T1", "", "T2", "T3"]);
     }
 }

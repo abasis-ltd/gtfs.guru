@@ -1,3 +1,4 @@
+use super::by_pattern::{check_patterns, Order};
 use super::in_order::check_in_order;
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
@@ -125,78 +126,80 @@ impl Validator for TimepointTimeValidator {
     fn validate(&self, feed: &GtfsFeed, notices: &mut NoticeContainer) {
         let has_timepoint_column = feed
             .stop_times
-            .headers
+            .headers()
             .iter()
             .any(|header| header.eq_ignore_ascii_case("timepoint"));
         if !has_timepoint_column {
             return;
         }
 
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            let has_arrival = stop_time.arrival_time.is_some();
-            let has_departure = stop_time.departure_time.is_some();
-            let has_timepoint = stop_time.timepoint.is_some();
+        check_patterns(feed, Order::File, notices, |trip, notices| {
+            for (index, stop_time) in trip.rows.iter().enumerate() {
+                let row_number = trip.row_number(index);
+                let has_arrival = stop_time.arrival_time.is_some();
+                let has_departure = stop_time.departure_time.is_some();
+                let has_timepoint = stop_time.timepoint.is_some();
 
-            if (has_arrival || has_departure) && !has_timepoint {
-                let trip_id = feed.pool.resolve(stop_time.trip_id);
-                let mut notice = ValidationNotice::new(
-                    CODE_MISSING_TIMEPOINT_VALUE,
-                    NoticeSeverity::Warning,
-                    "timepoint is required when arrival_time or departure_time is provided",
-                );
-                notice.insert_context_field("csvRowNumber", row_number);
-                notice.insert_context_field("stopSequence", stop_time.stop_sequence);
-                notice.insert_context_field("tripId", trip_id.as_str());
-                notice.field_order = vec![
-                    "csvRowNumber".into(),
-                    "stopSequence".into(),
-                    "tripId".into(),
-                ];
-                notices.push(notice);
-            }
-
-            if matches!(stop_time.timepoint, Some(gtfs_guru_model::Timepoint::Exact)) {
-                if !has_arrival {
-                    let trip_id = feed.pool.resolve(stop_time.trip_id);
+                if (has_arrival || has_departure) && !has_timepoint {
+                    let trip_id = feed.pool.resolve(trip.trip_id);
                     let mut notice = ValidationNotice::new(
-                        CODE_STOP_TIME_TIMEPOINT_WITHOUT_TIMES,
-                        NoticeSeverity::Error,
-                        "timepoint=1 requires arrival_time and departure_time",
+                        CODE_MISSING_TIMEPOINT_VALUE,
+                        NoticeSeverity::Warning,
+                        "timepoint is required when arrival_time or departure_time is provided",
                     );
                     notice.insert_context_field("csvRowNumber", row_number);
-                    notice.insert_context_field("specifiedField", "arrival_time");
                     notice.insert_context_field("stopSequence", stop_time.stop_sequence);
                     notice.insert_context_field("tripId", trip_id.as_str());
                     notice.field_order = vec![
                         "csvRowNumber".into(),
-                        "specifiedField".into(),
                         "stopSequence".into(),
                         "tripId".into(),
                     ];
                     notices.push(notice);
                 }
-                if !has_departure {
-                    let trip_id = feed.pool.resolve(stop_time.trip_id);
-                    let mut notice = ValidationNotice::new(
-                        CODE_STOP_TIME_TIMEPOINT_WITHOUT_TIMES,
-                        NoticeSeverity::Error,
-                        "timepoint=1 requires arrival_time and departure_time",
-                    );
-                    notice.insert_context_field("csvRowNumber", row_number);
-                    notice.insert_context_field("specifiedField", "departure_time");
-                    notice.insert_context_field("stopSequence", stop_time.stop_sequence);
-                    notice.insert_context_field("tripId", trip_id.as_str());
-                    notice.field_order = vec![
-                        "csvRowNumber".into(),
-                        "specifiedField".into(),
-                        "stopSequence".into(),
-                        "tripId".into(),
-                    ];
-                    notices.push(notice);
+
+                if matches!(stop_time.timepoint, Some(gtfs_guru_model::Timepoint::Exact)) {
+                    if !has_arrival {
+                        let trip_id = feed.pool.resolve(trip.trip_id);
+                        let mut notice = ValidationNotice::new(
+                            CODE_STOP_TIME_TIMEPOINT_WITHOUT_TIMES,
+                            NoticeSeverity::Error,
+                            "timepoint=1 requires arrival_time and departure_time",
+                        );
+                        notice.insert_context_field("csvRowNumber", row_number);
+                        notice.insert_context_field("specifiedField", "arrival_time");
+                        notice.insert_context_field("stopSequence", stop_time.stop_sequence);
+                        notice.insert_context_field("tripId", trip_id.as_str());
+                        notice.field_order = vec![
+                            "csvRowNumber".into(),
+                            "specifiedField".into(),
+                            "stopSequence".into(),
+                            "tripId".into(),
+                        ];
+                        notices.push(notice);
+                    }
+                    if !has_departure {
+                        let trip_id = feed.pool.resolve(trip.trip_id);
+                        let mut notice = ValidationNotice::new(
+                            CODE_STOP_TIME_TIMEPOINT_WITHOUT_TIMES,
+                            NoticeSeverity::Error,
+                            "timepoint=1 requires arrival_time and departure_time",
+                        );
+                        notice.insert_context_field("csvRowNumber", row_number);
+                        notice.insert_context_field("specifiedField", "departure_time");
+                        notice.insert_context_field("stopSequence", stop_time.stop_sequence);
+                        notice.insert_context_field("tripId", trip_id.as_str());
+                        notice.field_order = vec![
+                            "csvRowNumber".into(),
+                            "specifiedField".into(),
+                            "stopSequence".into(),
+                            "tripId".into(),
+                        ];
+                        notices.push(notice);
+                    }
                 }
             }
-        }
+        });
     }
 }
 
@@ -398,5 +401,34 @@ mod tests {
         TimepointTimeValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn timepoints_name_the_trip_of_every_row() {
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str, time, timepoint| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            arrival_time: time,
+            timepoint,
+            ..Default::default()
+        };
+        let time = Some(GtfsTime::from_seconds(3600));
+        feed.stop_times = CsvTable {
+            headers: vec!["trip_id".into(), "timepoint".into()],
+            rows: vec![
+                row("T1", time, None),
+                row("", time, None),
+                row("T2", None, Some(Timepoint::Exact)),
+                row("T3", time, None),
+            ],
+            row_numbers: vec![2, 3, 4, 5],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        TimepointTimeValidator.validate(&feed, &mut notices);
+
+        let trip_ids: Vec<_> = notices.iter().map(|n| &n.context["tripId"]).collect();
+        assert_eq!(trip_ids, ["T1", "", "T2", "T2", "T3"]);
     }
 }
