@@ -333,10 +333,10 @@ mod tests {
             }],
             row_numbers: Vec::new(),
         };
-        feed.stops = CsvTable::default();
-        feed.routes = CsvTable::default();
-        feed.trips = CsvTable::default();
-        feed.stop_times = CsvTable::default();
+        feed.stops = CsvTable::default().into();
+        feed.routes = CsvTable::default().into();
+        feed.trips = CsvTable::default().into();
+        feed.stop_times = CsvTable::default().into();
         feed
     }
 

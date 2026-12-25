@@ -21,9 +21,10 @@ const STREAMING_THRESHOLD_BYTES: u64 = 32 * 1024 * 1024;
 use crate::geojson::{GeoJsonFeatureCollection, LocationsGeoJson};
 use crate::input::GtfsBytesReader;
 use crate::progress::ProgressHandler;
+use crate::trip_patterns::StopTimes;
 use crate::{
-    CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, NoticeContainer, NoticeSeverity,
-    TableStatus,
+    CsvTable, GtfsInput, GtfsInputError, GtfsInputReader, KeyedTable, NoticeContainer,
+    NoticeSeverity, TableStatus,
 };
 
 pub const AGENCY_FILE: &str = "agency.txt";
@@ -107,10 +108,10 @@ pub const GTFS_FILE_NAMES: &[&str] = &[
 #[derive(Debug, Clone, Default)]
 pub struct GtfsFeed {
     pub agency: CsvTable<Agency>,
-    pub stops: CsvTable<Stop>,
-    pub routes: CsvTable<Route>,
-    pub trips: CsvTable<Trip>,
-    pub stop_times: CsvTable<StopTime>,
+    pub stops: KeyedTable<Stop>,
+    pub routes: KeyedTable<Route>,
+    pub trips: KeyedTable<Trip>,
+    pub stop_times: StopTimes,
     pub calendar: Option<CsvTable<Calendar>>,
     pub calendar_dates: Option<CsvTable<CalendarDate>>,
     pub fare_attributes: Option<CsvTable<FareAttribute>>,
@@ -433,10 +434,10 @@ impl GtfsFeed {
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
-            stop_times,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
+            stop_times: StopTimes::pack(stop_times),
             calendar,
             calendar_dates,
             fare_attributes,
@@ -1090,10 +1091,10 @@ impl GtfsFeed {
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
-            stop_times,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
+            stop_times: StopTimes::pack(stop_times),
             calendar,
             calendar_dates,
             fare_attributes,
@@ -1333,10 +1334,10 @@ impl GtfsFeed {
 
         Ok(Self {
             agency,
-            stops,
-            routes,
-            trips,
-            stop_times,
+            stops: stops.into(),
+            routes: routes.into(),
+            trips: trips.into(),
+            stop_times: StopTimes::pack(stop_times),
             calendar,
             calendar_dates,
             fare_attributes,

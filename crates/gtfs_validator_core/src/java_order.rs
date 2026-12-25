@@ -21,23 +21,30 @@ pub(crate) fn java_hashmap_iteration_order<T: Copy>(
     // factor. Doubling splits every bin in two and keeps the order within, so
     // the final layout is the keys in insertion order, binned once by the
     // final capacity.
-    let mut capacity = 16usize;
-    while keys_in_insertion_order.len() > capacity / 4 * 3 {
-        capacity *= 2;
-    }
+    let capacity = java_capacity(keys_in_insertion_order.len());
     let mut order: Vec<(u32, u32)> = keys_in_insertion_order
         .iter()
         .enumerate()
-        .map(|(index, key)| {
-            let bucket = (capacity - 1) as u32 & java_spread_hash(hash(key));
-            (bucket, index as u32)
-        })
+        .map(|(index, key)| (java_bucket(capacity, hash(key)), index as u32))
         .collect();
     order.sort_unstable();
     order
         .into_iter()
         .map(|(_, index)| keys_in_insertion_order[index as usize])
         .collect()
+}
+
+/// Number of buckets of that table once it holds `len` keys.
+pub(crate) fn java_capacity(len: usize) -> usize {
+    let mut capacity = 16;
+    while len > capacity / 4 * 3 {
+        capacity *= 2;
+    }
+    capacity
+}
+
+pub(crate) fn java_bucket(capacity: usize, hash: i32) -> u32 {
+    (capacity - 1) as u32 & java_spread_hash(hash)
 }
 
 fn java_spread_hash(hash: i32) -> u32 {

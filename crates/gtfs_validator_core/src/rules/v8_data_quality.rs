@@ -302,7 +302,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         UnsortedStopTimesValidator.validate(&feed, &mut notices);
@@ -357,7 +358,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops.rows = vec![
             Stop {
                 stop_id: stop_1,
@@ -394,7 +396,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
@@ -443,7 +446,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.stops.rows = [(stop_1, "Start"), (stop_2, "Middle"), (stop_3, "End")]
             .into_iter()
             .map(|(stop_id, name)| Stop {
@@ -469,7 +473,8 @@ mod tests {
                 stop_time(line_trip, stop_3, 3),
             ],
             row_numbers: (2..8).collect(),
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();

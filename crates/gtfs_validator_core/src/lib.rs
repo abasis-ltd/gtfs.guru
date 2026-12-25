@@ -38,8 +38,10 @@ mod fix_suggest;
 pub mod geojson;
 pub mod input;
 mod java_order;
+mod keyed_table;
 pub mod notice;
 pub mod notice_schema;
+mod packed_table;
 pub mod progress;
 pub mod rules;
 pub mod spdx_licenses;
@@ -49,6 +51,7 @@ pub mod spec_surface;
 pub mod string_pool;
 mod table_status;
 pub mod timing;
+pub mod trip_patterns;
 mod validation_context;
 pub mod validator;
 
@@ -67,11 +70,13 @@ pub use input::{
     collect_input_notices, GtfsBytesReader, GtfsInput, GtfsInputError, GtfsInputReader,
     GtfsInputSource,
 };
+pub use keyed_table::{KeyedRow, KeyedTable};
 pub use notice::{
     Fix, FixOperation, FixSafety, NoticeContainer, NoticeGeometry, NoticeGeometryPoint,
     NoticeSeverity, ValidationNotice,
 };
 pub use notice_schema::build_notice_schema_map;
+pub use packed_table::{PackedRows, PackedTable};
 pub use progress::{NoOpProgressHandler, ProgressHandler};
 pub use rules::default_runner;
 pub use spec_baseline::{

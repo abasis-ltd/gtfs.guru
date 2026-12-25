@@ -441,10 +441,11 @@ mod tests {
             headers: Vec::new(),
             rows: stops,
             row_numbers: Vec::new(),
-        };
-        feed.routes = CsvTable::default();
-        feed.trips = CsvTable::default();
-        feed.stop_times = CsvTable::default();
+        }
+        .into();
+        feed.routes = CsvTable::default().into();
+        feed.trips = CsvTable::default().into();
+        feed.stop_times = CsvTable::default().into();
     }
 
     fn context_str<'a>(notice: &'a ValidationNotice, key: &str) -> &'a str {

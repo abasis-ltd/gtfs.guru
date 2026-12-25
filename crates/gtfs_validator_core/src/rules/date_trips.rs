@@ -289,7 +289,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         let _guard = crate::set_validation_date(Some(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()));
 
         let mut notices = NoticeContainer::new();

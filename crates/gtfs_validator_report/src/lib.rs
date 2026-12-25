@@ -1770,7 +1770,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         feed.calendar = Some(CsvTable {
             rows: vec![calendar_all_week(service_id, "20260620", "20260908")],
             ..Default::default()
@@ -1812,7 +1813,8 @@ mod tests {
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
         feed.calendar = Some(CsvTable {
             rows: vec![
                 calendar_all_week(service_a, "20260601", "20260607"),
@@ -1853,7 +1855,8 @@ mod tests {
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
         feed.calendar = Some(CsvTable {
             rows: vec![
                 calendar_all_week(service_a, "20260601", "20260607"),

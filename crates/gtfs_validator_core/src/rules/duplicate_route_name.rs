@@ -129,7 +129,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![1, 2],
-        };
+        }
+        .into();
         feed
     }
 
@@ -155,7 +156,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![1, 2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateRouteNameValidator.validate(&feed, &mut notices);

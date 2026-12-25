@@ -95,7 +95,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into()],
             rows: vec![StopTime {
@@ -104,7 +105,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedStopValidator.validate(&feed, &mut notices);
@@ -149,7 +151,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into()],
             rows: vec![StopTime {
@@ -158,7 +161,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedStopValidator.validate(&feed, &mut notices);
@@ -179,8 +183,9 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
-        feed.stop_times = CsvTable::default();
+        }
+        .into();
+        feed.stop_times = CsvTable::default().into();
 
         let mut notices = NoticeContainer::new();
         UnusedStopValidator.validate(&feed, &mut notices);

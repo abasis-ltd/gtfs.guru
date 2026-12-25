@@ -57,7 +57,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = None;
 
         let mut notices = NoticeContainer::new();
@@ -83,7 +84,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = Some(LocationsGeoJson::default());
 
         let mut notices = NoticeContainer::new();
@@ -104,7 +106,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = None;
 
         let mut notices = NoticeContainer::new();

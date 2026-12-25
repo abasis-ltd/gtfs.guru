@@ -154,7 +154,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.fare_rules = Some(CsvTable {
             headers: vec!["fare_id".into(), "route_id".into()],
             rows: vec![FareRule {
@@ -190,7 +191,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.fare_rules = Some(CsvTable {
             headers: vec!["fare_id".into(), "route_id".into()],
             rows: vec![FareRule {

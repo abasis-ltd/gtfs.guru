@@ -202,7 +202,8 @@ mod tests {
             headers: vec!["route_id".into(), "service_id".into(), "trip_id".into()],
             rows: trips,
             row_numbers: trip_rows,
-        };
+        }
+        .into();
         let stop_time_rows = (2..2 + stop_times.len() as u64).collect();
         feed.stop_times = CsvTable {
             headers: vec![
@@ -214,7 +215,8 @@ mod tests {
             ],
             rows: stop_times,
             row_numbers: stop_time_rows,
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
     }
 

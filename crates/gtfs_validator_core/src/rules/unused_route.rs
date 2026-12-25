@@ -89,7 +89,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -98,7 +99,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedRouteValidator.validate(&feed, &mut notices);
@@ -131,7 +133,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -140,7 +143,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         UnusedRouteValidator.validate(&feed, &mut notices);

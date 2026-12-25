@@ -148,7 +148,8 @@ mod tests {
             ],
             rows,
             row_numbers,
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TooManyConsecutiveStopTimesWithSameTimeValidator.validate(feed, &mut notices);

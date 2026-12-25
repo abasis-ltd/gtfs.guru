@@ -294,7 +294,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4, 5],
-        };
+        }
+        .into();
         let hop = |from: &str, to: &str, feed: &mut GtfsFeed| Pathway {
             pathway_id: feed.pool.intern(&format!("{from}-{to}")),
             from_stop_id: feed.pool.intern(from),
@@ -363,7 +364,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         // Pathway from E1 to P1, but no way back or to an exit
         feed.pathways = Some(CsvTable {
             headers: vec![
@@ -427,7 +429,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         // Bidirectional pathway between E1 and P1
         feed.pathways = Some(CsvTable {
             headers: vec![

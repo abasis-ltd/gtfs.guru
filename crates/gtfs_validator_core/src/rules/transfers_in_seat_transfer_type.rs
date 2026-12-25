@@ -245,7 +245,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),
@@ -293,7 +294,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),
@@ -342,7 +344,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into(), "stop_sequence".into()],
             rows: vec![
@@ -360,7 +363,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),
@@ -409,7 +413,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into(), "stop_sequence".into()],
             rows: vec![
@@ -439,7 +444,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4, 5],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec![
                 "from_stop_id".into(),

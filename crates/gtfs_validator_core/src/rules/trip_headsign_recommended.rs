@@ -55,10 +55,10 @@ fn missing_recommended_field_notice(row_number: u64) -> ValidationNotice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CsvTable;
+    use crate::{CsvTable, KeyedTable};
     use gtfs_guru_model::Trip;
 
-    fn trips(headers: &[&str], headsigns: &[Option<&str>]) -> CsvTable<Trip> {
+    fn trips(headers: &[&str], headsigns: &[Option<&str>]) -> KeyedTable<Trip> {
         CsvTable {
             headers: headers.iter().map(|h| h.to_string()).collect(),
             rows: headsigns
@@ -70,6 +70,7 @@ mod tests {
                 .collect(),
             row_numbers: (2..2 + headsigns.len() as u64).collect(),
         }
+        .into()
     }
 
     fn rows(notices: &NoticeContainer) -> Vec<u64> {

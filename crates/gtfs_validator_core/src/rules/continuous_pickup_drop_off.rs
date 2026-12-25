@@ -157,7 +157,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into()],
             rows: vec![Trip {
@@ -166,7 +167,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "start_pickup_drop_off_window".into()],
             rows: vec![StopTime {
@@ -175,7 +177,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ContinuousPickupDropOffValidator.validate(&feed, &mut notices);
@@ -198,7 +201,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into()],
             rows: vec![Trip {
@@ -207,7 +211,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![StopTime {
@@ -215,7 +220,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ContinuousPickupDropOffValidator.validate(&feed, &mut notices);
@@ -233,7 +239,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         // stop_times missing window headers, validator should skip
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
@@ -243,7 +250,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ContinuousPickupDropOffValidator.validate(&feed, &mut notices);
@@ -268,7 +276,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["route_id".into(), "trip_id".into()],
             rows: vec![Trip {
@@ -277,7 +286,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -291,7 +301,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ContinuousPickupDropOffValidator.validate(&feed, &mut notices);

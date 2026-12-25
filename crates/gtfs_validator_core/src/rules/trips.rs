@@ -68,12 +68,14 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![],
             row_numbers: vec![],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
@@ -92,7 +94,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![StopTime {
@@ -101,7 +104,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
@@ -120,7 +124,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into()],
             rows: vec![
@@ -136,7 +141,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TripUsabilityValidator.validate(&feed, &mut notices);
@@ -154,7 +160,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.table_statuses
             .insert(STOP_TIMES_FILE, TableStatus::MissingFile);
 

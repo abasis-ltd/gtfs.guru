@@ -149,7 +149,7 @@ fn test_mbta_pathways_are_fully_loaded_and_reachable() {
     assert_eq!(mode_count(PathwayMode::Escalator), 187, "escalators");
 
     let feed = GtfsFeed {
-        stops,
+        stops: stops.into(),
         pathways: Some(pathways),
         pool,
         ..Default::default()

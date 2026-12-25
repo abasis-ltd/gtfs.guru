@@ -441,10 +441,10 @@ mod tests {
     fn dummy_feed() -> GtfsFeed {
         GtfsFeed {
             agency: empty_table(),
-            stops: empty_table(),
-            routes: empty_table(),
-            trips: empty_table(),
-            stop_times: empty_table(),
+            stops: empty_table().into(),
+            routes: empty_table().into(),
+            trips: empty_table().into(),
+            stop_times: empty_table().into(),
             calendar: None,
             calendar_dates: None,
             fare_attributes: None,

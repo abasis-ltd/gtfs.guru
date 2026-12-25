@@ -314,7 +314,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.pathways = Some(CsvTable {
             headers: vec!["pathway_id".into(), "from_stop_id".into()],
             rows: vec![Pathway {

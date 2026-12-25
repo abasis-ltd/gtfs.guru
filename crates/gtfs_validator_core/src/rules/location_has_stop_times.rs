@@ -136,7 +136,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         // stop_times is empty
 
         let mut notices = NoticeContainer::new();
@@ -161,7 +162,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![StopTime {
@@ -169,7 +171,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         LocationHasStopTimesValidator.validate(&feed, &mut notices);
@@ -199,7 +202,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![StopTime {
@@ -207,7 +211,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         LocationHasStopTimesValidator.validate(&feed, &mut notices);

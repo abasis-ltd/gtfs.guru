@@ -125,7 +125,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();
@@ -165,7 +166,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();
@@ -205,7 +207,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();
@@ -236,7 +239,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();

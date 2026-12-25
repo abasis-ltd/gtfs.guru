@@ -139,7 +139,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: Vec::new(),
             rows: vec![gtfs_guru_model::Route {
@@ -149,7 +150,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["bikes_allowed".into()],
             rows: vec![gtfs_guru_model::Trip {
@@ -160,8 +162,9 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
-        feed.stop_times = CsvTable::default();
+        }
+        .into();
+        feed.stop_times = CsvTable::default().into();
         feed
     }
 

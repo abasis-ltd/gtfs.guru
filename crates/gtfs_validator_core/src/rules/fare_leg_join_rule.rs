@@ -120,7 +120,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.fare_leg_join_rules = Some(CsvTable {
             headers: vec!["from_network_id".into()],
             rows: vec![FareLegJoinRule {

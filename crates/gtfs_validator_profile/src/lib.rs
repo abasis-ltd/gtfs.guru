@@ -1059,7 +1059,8 @@ mod tests {
                     ..Route::default()
                 }],
                 ..CsvTable::default()
-            },
+            }
+            .into(),
             stops: CsvTable {
                 rows: vec![
                     Stop {
@@ -1075,7 +1076,8 @@ mod tests {
                     },
                 ],
                 ..CsvTable::default()
-            },
+            }
+            .into(),
             trips: CsvTable {
                 rows: vec![
                     Trip {
@@ -1092,7 +1094,8 @@ mod tests {
                     },
                 ],
                 ..CsvTable::default()
-            },
+            }
+            .into(),
             stop_times: CsvTable {
                 rows: vec![
                     stop_time(weekday_trip, stop_a, 1, 6 * 3600),
@@ -1101,7 +1104,8 @@ mod tests {
                     stop_time(weekend_trip, stop_b, 2, 9 * 3600),
                 ],
                 ..CsvTable::default()
-            },
+            }
+            .into(),
             calendar: Some(CsvTable {
                 rows: vec![
                     Calendar {

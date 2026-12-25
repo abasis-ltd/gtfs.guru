@@ -169,7 +169,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
@@ -190,7 +191,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -206,7 +208,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();
@@ -234,7 +237,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
@@ -255,7 +259,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -271,7 +276,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();
@@ -293,7 +299,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec!["shape_id".into(), "shape_dist_traveled".into()],
             rows: vec![Shape {
@@ -312,7 +319,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -328,7 +336,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         feed.rebuild_stop_times_index();

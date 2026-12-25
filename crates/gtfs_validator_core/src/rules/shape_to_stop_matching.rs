@@ -2043,7 +2043,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec![
                 "stop_id".into(),
@@ -2068,7 +2069,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec![
                 "shape_id".into(),
@@ -2103,7 +2105,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into(), "stop_sequence".into()],
             rows: vec![
@@ -2121,7 +2124,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -2160,7 +2164,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec![
                 "stop_id".into(),
@@ -2185,7 +2190,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec![
                 "shape_id".into(),
@@ -2220,7 +2226,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into(), "stop_sequence".into()],
             rows: vec![
@@ -2238,7 +2245,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ShapeToStopMatchingValidator.validate(&feed, &mut notices);
@@ -2261,7 +2269,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         // Stops are physically ordered: S1 (start), S2 (end)
         // But trip visits them in order: S2 -> S1 (reverse of shape)
         feed.stops = CsvTable {
@@ -2288,7 +2297,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.shapes = Some(CsvTable {
             headers: vec![
                 "shape_id".into(),
@@ -2323,7 +2333,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         // Trip is S2 (idx=2) -> S1 (idx=1)
         // Shape is S1 -> S2.
         // So S2 matches point 2, S1 matches point 1.
@@ -2346,7 +2357,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();

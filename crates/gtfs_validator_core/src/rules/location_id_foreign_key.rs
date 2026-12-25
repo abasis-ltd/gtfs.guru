@@ -91,7 +91,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let mut locations = LocationsGeoJson::default();
         locations.location_ids = HashSet::from([feed.pool.intern("L2")]);
         feed.locations = Some(locations);
@@ -117,7 +118,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let mut locations = LocationsGeoJson::default();
         locations.location_ids = HashSet::from([feed.pool.intern("L1")]);
         feed.locations = Some(locations);
@@ -139,7 +141,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.locations = Some(LocationsGeoJson::default());
 
         let mut notices = NoticeContainer::new();

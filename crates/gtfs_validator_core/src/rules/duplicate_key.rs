@@ -619,7 +619,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);
@@ -736,7 +737,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);
@@ -766,7 +768,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);
@@ -796,7 +799,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: vec!["route_id".into()],
             rows: vec![
@@ -812,7 +816,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);
@@ -836,7 +841,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateKeyValidator.validate(&feed, &mut notices);

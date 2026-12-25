@@ -513,7 +513,8 @@ mod tests {
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         DuplicateTripValidator.validate(&feed, &mut notices);
@@ -587,7 +588,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RouteShortNameLengthValidator.validate(&feed, &mut notices);
@@ -620,7 +622,8 @@ mod tests {
                 },
             ],
             ..Default::default()
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopHeadsignFormatValidator.validate(&feed, &mut notices);

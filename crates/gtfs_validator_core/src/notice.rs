@@ -367,6 +367,21 @@ impl NoticeContainer {
         }
     }
 
+    /// [`Self::count_without_storing`] for as many as `count` notices.
+    pub fn count_many_without_storing(
+        &mut self,
+        code: &str,
+        severity: NoticeSeverity,
+        count: usize,
+    ) {
+        if count > 0 {
+            self.count_without_storing(code, severity);
+            let sev = severity_index(severity);
+            self.severity_totals[sev] += count - 1;
+            self.group_tallies.entry(code.to_string()).or_default()[sev].total += count - 1;
+        }
+    }
+
     pub fn push_csv_error(&mut self, error: &CsvParseError) {
         self.push(ValidationNotice::from_csv_error(error));
     }

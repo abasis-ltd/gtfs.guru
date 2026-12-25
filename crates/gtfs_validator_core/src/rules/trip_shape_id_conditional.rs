@@ -157,7 +157,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec![
                 "route_id".into(),
@@ -173,7 +174,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         let rows: Vec<StopTime> = case
             .stop_times
             .iter()
@@ -195,7 +197,8 @@ mod tests {
                 .collect(),
             row_numbers: (2..2 + rows.len() as u64).collect(),
             rows,
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
         let mut notices = NoticeContainer::new();
         TripShapeIdConditionalValidator.validate(&feed, &mut notices);

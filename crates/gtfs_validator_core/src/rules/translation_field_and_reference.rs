@@ -1122,7 +1122,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         let translations: Vec<Translation> = rows
             .into_iter()
             .map(|(table, field, record_id, field_value)| Translation {
@@ -1293,7 +1294,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         feed.translations = Some(CsvTable {
             headers: vec![
                 "table_name".into(),
@@ -1329,7 +1331,8 @@ mod tests {
                 ..Default::default()
             }],
             ..Default::default()
-        };
+        }
+        .into();
         feed.translations = Some(CsvTable {
             headers: vec![
                 "table_name".into(),

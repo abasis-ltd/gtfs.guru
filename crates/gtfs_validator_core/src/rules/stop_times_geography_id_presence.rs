@@ -96,7 +96,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         // Add one of relevant headers to trigger validation
         feed.stop_times.headers.push("stop_id".into());
 
@@ -122,7 +123,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopTimesGeographyIdPresenceValidator.validate(&feed, &mut notices);
@@ -145,7 +147,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopTimesGeographyIdPresenceValidator.validate(&feed, &mut notices);

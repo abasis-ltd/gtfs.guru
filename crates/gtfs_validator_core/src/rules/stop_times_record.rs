@@ -113,7 +113,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopTimesRecordValidator.validate(&feed, &mut notices);
@@ -152,7 +153,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopTimesRecordValidator.validate(&feed, &mut notices);

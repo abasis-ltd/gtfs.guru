@@ -154,22 +154,26 @@ fn generate_complex_feed(
         headers: vec![],
         rows: stops,
         row_numbers: vec![],
-    };
+    }
+    .into();
     feed.routes = CsvTable {
         headers: vec![],
         rows: routes,
         row_numbers: vec![],
-    };
+    }
+    .into();
     feed.trips = CsvTable {
         headers: vec![],
         rows: trips,
         row_numbers: vec![],
-    };
+    }
+    .into();
     feed.stop_times = CsvTable {
         headers: vec![],
         rows: stop_times,
         row_numbers: vec![],
-    };
+    }
+    .into();
     feed.shapes = Some(CsvTable {
         headers: vec![],
         rows: shapes,

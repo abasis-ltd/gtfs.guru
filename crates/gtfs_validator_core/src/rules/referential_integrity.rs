@@ -1223,7 +1223,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![Stop {
@@ -1231,7 +1232,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into()],
             rows: vec![StopTime {
@@ -1240,7 +1242,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ReferentialIntegrityValidator.validate(&feed, &mut notices);
@@ -1273,7 +1276,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![Stop {
@@ -1281,7 +1285,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into()],
             rows: vec![StopTime {
@@ -1290,7 +1295,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ReferentialIntegrityValidator.validate(&feed, &mut notices);
@@ -1320,7 +1326,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -1329,7 +1336,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ReferentialIntegrityValidator.validate(&feed, &mut notices);
@@ -1363,7 +1371,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.route_networks = Some(CsvTable {
             headers: vec!["network_id".into(), "route_id".into()],
             rows: vec![gtfs_guru_model::RouteNetwork {
@@ -1408,7 +1417,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![Stop {
@@ -1416,7 +1426,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -1440,7 +1451,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.booking_rules = None;
         feed.table_statuses
             .insert(BOOKING_RULES_FILE, TableStatus::MissingFile);
@@ -1494,7 +1506,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -1503,7 +1516,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stops = CsvTable {
             headers: vec!["stop_id".into()],
             rows: vec![Stop {
@@ -1511,7 +1525,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec!["trip_id".into(), "stop_id".into()],
             rows: vec![StopTime {
@@ -1520,7 +1535,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         ReferentialIntegrityValidator.validate(&feed, &mut notices);

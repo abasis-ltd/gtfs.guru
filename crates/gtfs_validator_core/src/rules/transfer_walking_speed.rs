@@ -184,7 +184,8 @@ mod tests {
             ],
             row_numbers: (2..2 + stop_rows.len() as u64).collect(),
             rows: stop_rows,
-        };
+        }
+        .into();
         let transfer_rows: Vec<Transfer> = transfers
             .iter()
             .map(|(from, to, min)| Transfer {

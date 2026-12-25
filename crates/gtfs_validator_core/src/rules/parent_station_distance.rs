@@ -138,7 +138,8 @@ mod tests {
             headers: Vec::new(),
             rows,
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         let mut notices = NoticeContainer::new();
         ParentStationDistanceValidator.validate(&feed, &mut notices);
         notices.iter().cloned().collect()

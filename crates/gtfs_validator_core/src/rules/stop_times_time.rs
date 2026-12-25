@@ -223,7 +223,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -261,7 +262,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -290,7 +292,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -315,7 +318,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TimepointTimeValidator.validate(&feed, &mut notices);
@@ -344,7 +348,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         TimepointTimeValidator.validate(&feed, &mut notices);
@@ -384,7 +389,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();

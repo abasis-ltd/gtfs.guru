@@ -152,7 +152,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.location_group_stops = Some(CsvTable {
             headers: vec!["location_group_id".into()],
             rows: vec![LocationGroupStop {
@@ -180,7 +181,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.location_group_stops = Some(CsvTable {
             headers: vec!["location_group_id".into()],
             rows: vec![LocationGroupStop {

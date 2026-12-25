@@ -174,7 +174,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec!["from_stop_id".into(), "to_stop_id".into()],
             rows: vec![Transfer {
@@ -213,7 +214,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec!["from_stop_id".into(), "to_stop_id".into()],
             rows: vec![Transfer {
@@ -252,7 +254,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.transfers = Some(CsvTable {
             headers: vec!["from_stop_id".into(), "to_stop_id".into()],
             rows: vec![Transfer {

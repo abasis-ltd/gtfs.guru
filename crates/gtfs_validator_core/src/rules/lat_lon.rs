@@ -208,7 +208,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![1],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopLatLonValidator.validate(&feed, &mut notices);
@@ -239,7 +240,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![1],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         StopLatLonValidator.validate(&feed, &mut notices);

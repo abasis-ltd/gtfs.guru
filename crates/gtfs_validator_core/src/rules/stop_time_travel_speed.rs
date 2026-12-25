@@ -581,7 +581,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: vec!["route_id".into(), "route_type".into()],
             rows: vec![Route {
@@ -590,7 +591,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -599,7 +601,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -625,7 +628,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -663,7 +667,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: vec!["route_id".into(), "route_type".into()],
             rows: vec![Route {
@@ -672,7 +677,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -681,7 +687,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -715,7 +722,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3, 4],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -798,7 +806,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: vec!["route_id".into(), "route_type".into()],
             rows: vec![Route {
@@ -807,7 +816,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -816,7 +826,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -842,7 +853,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
 
         let mut notices = NoticeContainer::new();
@@ -871,7 +883,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: vec!["route_id".into(), "route_type".into()],
             rows: vec![Route {
@@ -880,7 +893,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.trips = CsvTable {
             headers: vec!["trip_id".into(), "route_id".into()],
             rows: vec![Trip {
@@ -889,7 +903,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
         feed.stop_times = CsvTable {
             headers: vec![
                 "trip_id".into(),
@@ -915,7 +930,8 @@ mod tests {
                 },
             ],
             row_numbers: vec![2, 3],
-        };
+        }
+        .into();
         feed.rebuild_stop_times_index();
         feed.table_statuses
             .insert(STOPS_FILE, TableStatus::ParseError);

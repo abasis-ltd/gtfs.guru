@@ -65,7 +65,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RouteColorContrastValidator.validate(&feed, &mut notices);
@@ -89,7 +90,8 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: vec![2],
-        };
+        }
+        .into();
 
         let mut notices = NoticeContainer::new();
         RouteColorContrastValidator.validate(&feed, &mut notices);

@@ -4,6 +4,7 @@ mod bidirectional_exit_gate;
 mod bikes_allowance;
 mod block_trips_with_overlapping_stop_times;
 mod booking_rules;
+mod by_pattern;
 mod calendar;
 mod calendar_presence;
 mod continuous_pickup_drop_off;

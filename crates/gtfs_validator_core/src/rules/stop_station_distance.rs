@@ -493,7 +493,8 @@ mod tests {
             headers: Vec::new(),
             rows: stops,
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.levels = levels.map(|levels| CsvTable {
             headers: Vec::new(),
             rows: levels
@@ -603,7 +604,8 @@ mod tests {
                 },
             ],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         let mut notices = NoticeContainer::new();
         StopStationDistanceValidator.validate(&feed, &mut notices);
         assert!(notices.is_empty());
@@ -861,7 +863,8 @@ mod tests {
                 headers: Vec::new(),
                 rows,
                 row_numbers: Vec::new(),
-            };
+            }
+            .into();
             let mut notices = NoticeContainer::with_group_limit(cap);
             let start = std::time::Instant::now();
             StopStationDistanceValidator.validate(&feed, &mut notices);

@@ -354,9 +354,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![calendar_row("SVC1", "20240101", Weekday::Mon, &feed)]);
 
         let notices = run(&mut feed);
@@ -375,9 +374,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "09:00:00", "10:00:00", &feed));
+        let rows = stop_times_for_trip("T2", "09:00:00", "10:00:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![calendar_row("SVC1", "20240101", Weekday::Mon, &feed)]);
 
         assert!(run(&mut feed).is_empty());
@@ -391,9 +389,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![
             calendar_row("SVC1", "20240101", Weekday::Mon, &feed),
             calendar_row("SVC2", "20240102", Weekday::Tue, &feed),
@@ -410,9 +407,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![
             calendar_row("SVC1", "20240101", Weekday::Mon, &feed),
             calendar_row("SVC2", "20240101", Weekday::Mon, &feed),
@@ -478,9 +474,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         let mut never = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
         never.monday = ServiceAvailability::Unavailable;
         feed.calendar = calendar(vec![never]);
@@ -498,9 +493,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         feed.calendar = calendar(vec![]);
 
         assert!(run(&mut feed).is_empty());
@@ -516,9 +510,8 @@ mod tests {
             trip("T2", "SVC2", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         // SVC1 runs Mondays through January 2024; SVC2 runs Mondays from the
         // 15th. First shared Monday is 2024-01-15.
         let mut svc1 = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
@@ -566,9 +559,8 @@ mod tests {
             trip("T2", "SVC1", "BLOCK1", &feed),
         ];
         feed.stop_times.rows = stop_times_for_trip("T1", "08:00:00", "09:00:00", &feed);
-        feed.stop_times
-            .rows
-            .extend(stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed));
+        let rows = stop_times_for_trip("T2", "08:30:00", "09:30:00", &feed);
+        feed.stop_times.rows.extend(rows);
         let mut inverted = calendar_row("SVC1", "20240101", Weekday::Mon, &feed);
         inverted.end_date = GtfsDate::parse("20231201").unwrap();
         feed.calendar = calendar(vec![inverted]);
@@ -620,7 +612,8 @@ mod tests {
                 },
             ],
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed.routes = CsvTable {
             headers: Vec::new(),
             rows: vec![gtfs_guru_model::Route {
@@ -630,13 +623,15 @@ mod tests {
                 ..Default::default()
             }],
             row_numbers: Vec::new(),
-        };
-        feed.trips = CsvTable::default();
+        }
+        .into();
+        feed.trips = CsvTable::default().into();
         feed.stop_times = CsvTable {
             headers: Vec::new(),
             rows: Vec::new(),
             row_numbers: Vec::new(),
-        };
+        }
+        .into();
         feed
     }
 
