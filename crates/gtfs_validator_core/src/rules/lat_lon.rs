@@ -72,6 +72,9 @@ impl Validator for ShapeLatLonValidator {
 
 const CODE_NUMBER_OUT_OF_RANGE: &str = "number_out_of_range";
 
+// Inlined, as a call for every point of shapes.txt takes longer than the
+// checks, and hardly any point has something to report.
+#[inline(always)]
 fn check_point(
     notices: &mut NoticeContainer,
     file: &str,
