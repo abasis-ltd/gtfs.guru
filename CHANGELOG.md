@@ -21,6 +21,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - `timeframe_overlap` reports every overlap between neighbouring rows of a
   timeframe group, where it used to stop at the first one. A blank time counts
   as midnight, and the notices have the order of the canonical validator.
+- `inconsistent_route_type_for_block_id` and
+  `inconsistent_route_type_for_in_seat_transfer` no longer leave out routes
+  with an extended type. As in the canonical validator, all extended types
+  count as one type, `UNRECOGNIZED`, which differs from every basic one. Both
+  notices name the types, such as `BUS, FERRY`, instead of giving numbers, and
+  blocks come in the canonical order.
 
 ## [1.3.0] - 2026-12-22
 
