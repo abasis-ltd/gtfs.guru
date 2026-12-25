@@ -94,6 +94,14 @@ cargo run --release -p gtfs-guru-mcp -- \
   synchronous and stateless: this server does not provide a durable job queue
   or multi-tenant usage accounting.
 
+## Memory
+
+The server keeps freed memory for the next validation. To give it back to the
+system at once, set `MIMALLOC_PURGE_DELAY=0` in the environment of the process,
+and on Linux also `MIMALLOC_ALLOW_LARGE_OS_PAGES=0`. After ten validations of
+archives of 6 to 195 MB in one process on macOS the footprint was then 17 MiB
+instead of 711 MiB, and its peak 626 MiB instead of 1212 MiB.
+
 ## Verification
 
 ```bash

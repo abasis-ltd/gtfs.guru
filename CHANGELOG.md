@@ -22,7 +22,10 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - Web server: the files of the site are sent as they are embedded in the
   program, without a copy for each request.
 - The web server, the MCP server and the desktop app use mimalloc as the CLI
-  does.
+  does. The container image of the web server also tells it to give freed memory
+  back at once. Four large feeds at once then take a third less memory than
+  before, and the server is a third of its former size when it is idle after
+  them. This costs up to a fifth more CPU time.
 
 ### Fixed
 

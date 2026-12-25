@@ -33,6 +33,32 @@
 - `GTFS_VALIDATOR_WEB_MAX_CONCURRENT_PROXY_REQUESTS` caps concurrent proxy fetches (default: 4).
 - `GTFS_VALIDATOR_WEB_MAX_PROXY_REQUESTS_PER_MINUTE` applies a global proxy rate limit (default: 60).
 
+## Memory
+
+The server uses mimalloc. Left alone, it keeps freed memory for the next
+validation and uses huge pages, so the process stays large after a large feed.
+The container image sets two variables that mimalloc reads at the start of the
+process. Set them as well when you run the server without the image.
+
+- `MIMALLOC_PURGE_DELAY=0` gives freed memory back to the system at once.
+- `MIMALLOC_ALLOW_LARGE_OS_PAGES=0` turns transparent huge pages off for the
+  process.
+
+Resident memory in MiB of one server process on Linux (arm64 virtual machine,
+4 cores), median of three runs, of six in the last column. The archives have 195,
+131, 79 and 11 MB, the small one 6 MB and the last one 232 MB:
+
+| | glibc | mimalloc | mimalloc, both settings |
+|---|---|---|---|
+| Peak, four feeds at once | 1987 | 1803 | 1344 |
+| Idle after them | 1276 | 1211 | 418 |
+| Idle after one more small feed | 1276 | 837 | 50 |
+| Peak, a large feed after that | 2106 | 1651 | 899 |
+| CPU time of the four feeds | 41 s | 44 s | 49 s |
+
+Other purge delays keep more memory and save little time, and
+`MIMALLOC_PURGE_DECOMMITS=0` keeps nearly all of it.
+
 ## Core Endpoints
 
 - `GET /healthz` returns `ok` for health checks.

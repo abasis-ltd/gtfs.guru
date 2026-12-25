@@ -106,6 +106,8 @@ docker compose --profile https up -d
 | `GTFS_VALIDATOR_WEB_BASE_DIR` | `/data/jobs` | Directory for job storage |
 | `GTFS_VALIDATOR_WEB_JOB_TTL_SECONDS` | `86400` | Job retention (24 hours) |
 | `RUST_LOG` | `info` | Log level |
+| `MIMALLOC_PURGE_DELAY` | `0` | Give freed memory back to the system at once |
+| `MIMALLOC_ALLOW_LARGE_OS_PAGES` | `0` | No transparent huge pages for the process |
 
 ## Management Commands
 
