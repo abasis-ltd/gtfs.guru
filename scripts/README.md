@@ -71,6 +71,17 @@ committed. See `docs/real-world-parity.md`.
 | `golden_manifest.example.tsv` | Example TSV manifest format for golden tests. |
 | `expected_layout.example.txt` | Example expected output directory structure. |
 
+## Differential Fuzzing
+
+Compares the reports of two builds of the validator on random feeds, damaged
+archives or given feeds, so that a change of the engine cannot change a report
+unnoticed. See `docs/differential-fuzzing.md`.
+
+| Script | Description |
+|--------|-------------|
+| `differential_fuzz.py` | Makes the feeds, runs both builds, reports which notice codes differ and keeps the feeds that show it. |
+| `differential_fuzz_test.py` | Offline tests with small scripts in place of the two builds. |
+
 ## Upstream Spec Watch
 
 Tracks the GTFS specification (`google/transit`) and the canonical validator
@@ -100,6 +111,10 @@ python3 scripts/benchmark_compare.py benchmark-feeds/nl.zip --iterations 3
 
 # Run the committed canonical-v8 golden suite
 scripts/ci_golden.sh
+
+# Compare the reports of two builds on random feeds
+python3 scripts/differential_fuzz.py feeds --seconds 120 \
+  --base target/gtfs-guru-base --new target/release/gtfs-guru
 
 # Check the GTFS spec and the canonical validator for drift
 cargo build --release -p gtfs-guru
