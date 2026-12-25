@@ -7,6 +7,17 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `stop_too_far_from_shape` gives the distance to the nearest point of the
+  shape, as the canonical validator does. Before, the nearest part of the shape
+  was chosen by degrees, so the distance was often too large, by up to 30% in
+  the feeds compared, and the matched point was the wrong one.
+- Stops beside a shape that crosses longitude 180, or beside a very long
+  straight piece of a shape, are no longer reported as too far from it.
+- A coordinate written as `NaN` in `stops.txt` or `shapes.txt` no longer stops
+  the check of stops against shapes with `runtime_exception_in_validator_error`.
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed
