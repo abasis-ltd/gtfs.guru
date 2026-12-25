@@ -7,6 +7,18 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- MCP server: a feed from a URL is downloaded to a temporary file, which is
+  deleted after the validation, and no longer held in memory. It takes as much
+  memory and time as the same file on disk. For a 37 MB archive that is 215 MiB
+  of memory instead of 2.3 GiB.
+
+### Fixed
+
+- MCP server: empty files and files in UTF-16 in a feed from a URL get the
+  notices of the Java validator, as they do in a feed on disk.
+
 ## [1.4.0] - 2026-12-25
 
 **Breaking changes for Rust library users.** Version 1.4.0 changes public

@@ -6,19 +6,19 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, HashMap};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
 use chrono::{NaiveDate, Utc};
 use gtfs_guru_core::notice_schema::NoticeSchemaSeverity;
 use gtfs_guru_core::{
     build_notice_schema_map, default_runner, set_google_rules_enabled, set_notice_group_limit,
-    set_thorough_mode_enabled, set_validation_country_code, set_validation_date, validate_bytes,
-    validate_input, GtfsInput, NoticeContainer, NoticeSeverity, ValidationNotice,
+    set_thorough_mode_enabled, set_validation_country_code, set_validation_date, validate_input,
+    GtfsInput, NoticeContainer, NoticeSeverity, ValidationNotice,
 };
 use gtfs_guru_profile::{FeedExplanation, FeedProfile, ValidationOverview};
 use rmcp::{
@@ -131,12 +131,10 @@ impl GtfsGuruMcp {
         let runner = default_runner();
         if looks_like_url(source) {
             self.require_url_access()?;
-            let bytes = download_public_feed(
-                source,
-                self.config.max_download_bytes,
-                DEFAULT_DOWNLOAD_TIMEOUT,
-            )?;
-            Ok(validate_bytes(&bytes, &runner))
+            let archive = TempArchive::download(source, self.config.max_download_bytes)?;
+            let input = GtfsInput::from_path(&archive.0)
+                .with_context(|| format!("open the GTFS feed downloaded from {source}"))?;
+            Ok(validate_input(&input, &runner))
         } else {
             let path = self.resolve_allowed_path(Path::new(source))?;
             let input = GtfsInput::from_path(&path)
@@ -160,7 +158,13 @@ impl GtfsGuruMcp {
                 .config
                 .max_download_bytes
                 .min(gtfs_guru_rt::MAX_MESSAGE_BYTES);
-            let bytes = download_public_feed(&params.source, max_bytes, DEFAULT_DOWNLOAD_TIMEOUT)?;
+            let mut bytes = Vec::new();
+            download_public_feed(
+                &params.source,
+                max_bytes,
+                DEFAULT_DOWNLOAD_TIMEOUT,
+                &mut bytes,
+            )?;
             gtfs_guru_rt::RtFeed::from_reader(bytes.as_slice(), params.source.clone(), Utc::now())?
         } else {
             let path = self.resolve_allowed_path(Path::new(&params.source))?;
@@ -864,11 +868,42 @@ fn looks_like_url(source: &str) -> bool {
     })
 }
 
+/// A downloaded feed in the temporary directory, deleted with this value.
+///
+/// A file is loaded in small blocks of rows that are packed as they arrive. The
+/// loader for an archive in memory holds the archive and whole tables of
+/// unpacked rows, which for a large feed is many times as much.
+struct TempArchive(PathBuf);
+
+impl TempArchive {
+    fn download(source: &str, max_bytes: usize) -> anyhow::Result<Self> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let name = format!("gtfs_guru_mcp_{}_{nanos}.zip", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        // Never follows a link, and never takes over a file that is there.
+        let mut file = std::fs::File::create_new(&path)
+            .with_context(|| format!("create {}", path.display()))?;
+        let archive = Self(path);
+        download_public_feed(source, max_bytes, DEFAULT_DOWNLOAD_TIMEOUT, &mut file)?;
+        Ok(archive)
+    }
+}
+
+impl Drop for TempArchive {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 fn download_public_feed(
     source: &str,
     max_bytes: usize,
     timeout: Duration,
-) -> anyhow::Result<Vec<u8>> {
+    output: &mut impl Write,
+) -> anyhow::Result<()> {
     let mut url = Url::parse(source).with_context(|| format!("parse GTFS URL {source}"))?;
     let deadline = Instant::now() + timeout;
     for redirects in 0..=5 {
@@ -919,15 +954,12 @@ fn download_public_feed(
             bail!("GTFS download exceeds the configured {max_bytes}-byte limit");
         }
 
-        let mut bytes = Vec::new();
-        response
-            .take(max_bytes as u64 + 1)
-            .read_to_end(&mut bytes)
+        let length = std::io::copy(&mut response.take(max_bytes as u64 + 1), output)
             .context("read GTFS download")?;
-        if bytes.len() > max_bytes {
+        if length > max_bytes as u64 {
             bail!("GTFS download exceeds the configured {max_bytes}-byte limit");
         }
-        return Ok(bytes);
+        return Ok(());
     }
     unreachable!("redirect loop always returns or fails")
 }
@@ -1003,7 +1035,6 @@ fn ensure_public_ip(address: IpAddr) -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn local_paths_are_confined_to_allowed_roots() {
@@ -1199,6 +1230,18 @@ mod tests {
             &Url::parse("http://user:secret@example.com/feed.zip").unwrap()
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_failed_download_leaves_no_file_behind() {
+        let prefix = format!("gtfs_guru_mcp_{}_", std::process::id());
+        assert!(TempArchive::download("http://127.0.0.1/feed.zip", 1024).is_err());
+        let left = fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .count();
+        assert_eq!(left, 0);
     }
 
     #[test]

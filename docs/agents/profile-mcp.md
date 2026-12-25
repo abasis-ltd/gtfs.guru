@@ -49,7 +49,9 @@ The stdio server never writes logs to stdout because that would corrupt MCP
 JSON-RPC. Local paths are confined to roots configured with `--allow-dir`.
 Network access is disabled unless `--allow-url` is supplied; enabled downloads
 reject local/private/reserved addresses, credentials, oversized bodies, and
-more than five redirects.
+more than five redirects. A downloaded schedule is stored in the system's
+temporary directory until its validation ends. Leave room there for
+`--max-download-mib` times `--max-concurrent-validations`.
 
 ## Transports
 
