@@ -18,6 +18,9 @@ and this project follows [Semantic Versioning](https://semver.org/).
 - `single_shape_point` and `overlapping_frequency` come in the order of the
   canonical validator. Before, the order changed with every run, and so did the
   choice of samples in a report that is cut at 1,000 notices.
+- `timeframe_overlap` reports every overlap between neighbouring rows of a
+  timeframe group, where it used to stop at the first one. A blank time counts
+  as midnight, and the notices have the order of the canonical validator.
 
 ## [1.3.0] - 2026-12-22
 
