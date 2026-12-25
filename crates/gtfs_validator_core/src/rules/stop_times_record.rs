@@ -1,5 +1,4 @@
-use rustc_hash::FxHashMap;
-
+use super::by_pattern::{check_patterns, Order};
 use crate::feed::STOP_TIMES_FILE;
 use crate::{GtfsFeed, NoticeContainer, NoticeSeverity, ValidationNotice, Validator};
 use gtfs_guru_model::PickupDropOffType;
@@ -20,7 +19,7 @@ impl Validator for StopTimesRecordValidator {
             return;
         }
 
-        let headers = &feed.stop_times.headers;
+        let headers = feed.stop_times.headers();
         let required_columns = [
             "start_pickup_drop_off_window",
             "end_pickup_drop_off_window",
@@ -35,55 +34,39 @@ impl Validator for StopTimesRecordValidator {
             return;
         }
 
-        let mut trip_counts: FxHashMap<StringId, usize> = FxHashMap::default();
-        for stop_time in &feed.stop_times.rows {
-            let trip_id = stop_time.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
-            *trip_counts.entry(trip_id).or_insert(0) += 1;
-        }
-
-        for (index, stop_time) in feed.stop_times.rows.iter().enumerate() {
-            let row_number = feed.stop_times.row_number(index);
-            let trip_id = stop_time.trip_id;
-            if trip_id.0 == 0 {
-                continue;
-            }
+        check_patterns(feed, Order::FirstRow, notices, |trip, notices| {
+            let [stop_time] = trip.rows else {
+                return;
+            };
             let has_windows = stop_time.start_pickup_drop_off_window.is_some()
                 && stop_time.end_pickup_drop_off_window.is_some();
             let must_phone = stop_time.pickup_type == Some(PickupDropOffType::MustPhone)
                 && stop_time.drop_off_type == Some(PickupDropOffType::MustPhone);
             if has_windows && must_phone {
-                let count = trip_counts.get(&trip_id).copied().unwrap_or(0);
-                if count == 1 {
-                    let location_group_value = feed
-                        .pool
-                        .resolve(stop_time.location_group_id.unwrap_or(StringId(0)));
-                    let location_id_value = stop_time.location_id.map(|id| feed.pool.resolve(id));
-                    let trip_id_value = feed.pool.resolve(trip_id);
-                    let mut notice = ValidationNotice::new(
-                        CODE_MISSING_STOP_TIMES_RECORD,
-                        NoticeSeverity::Error,
-                        "only one stop_times record present for pickup/dropoff window",
-                    );
-                    notice.insert_context_field("csvRowNumber", row_number);
-                    notice.insert_context_field("locationGroupId", location_group_value.as_str());
-                    notice.insert_context_field(
-                        "locationId",
-                        location_id_value.as_deref().unwrap_or(""),
-                    );
-                    notice.insert_context_field("tripId", trip_id_value.as_str());
-                    notice.field_order = vec![
-                        "csvRowNumber".into(),
-                        "locationGroupId".into(),
-                        "locationId".into(),
-                        "tripId".into(),
-                    ];
-                    notices.push(notice);
-                }
+                let location_group_value = feed
+                    .pool
+                    .resolve(stop_time.location_group_id.unwrap_or(StringId(0)));
+                let location_id_value = stop_time.location_id.map(|id| feed.pool.resolve(id));
+                let trip_id_value = feed.pool.resolve(trip.trip_id);
+                let mut notice = ValidationNotice::new(
+                    CODE_MISSING_STOP_TIMES_RECORD,
+                    NoticeSeverity::Error,
+                    "only one stop_times record present for pickup/dropoff window",
+                );
+                notice.insert_context_field("csvRowNumber", trip.row_number(0));
+                notice.insert_context_field("locationGroupId", location_group_value.as_str());
+                notice
+                    .insert_context_field("locationId", location_id_value.as_deref().unwrap_or(""));
+                notice.insert_context_field("tripId", trip_id_value.as_str());
+                notice.field_order = vec![
+                    "csvRowNumber".into(),
+                    "locationGroupId".into(),
+                    "locationId".into(),
+                    "tripId".into(),
+                ];
+                notices.push(notice);
             }
-        }
+        });
     }
 }
 
@@ -160,5 +143,42 @@ mod tests {
         StopTimesRecordValidator.validate(&feed, &mut notices);
 
         assert_eq!(notices.len(), 0);
+    }
+
+    #[test]
+    fn counts_the_rows_of_the_whole_trip() {
+        let mut feed = GtfsFeed::default();
+        let row = |trip_id: &str| StopTime {
+            trip_id: feed.pool.intern(trip_id),
+            start_pickup_drop_off_window: Some(GtfsTime::from_seconds(3600)),
+            end_pickup_drop_off_window: Some(GtfsTime::from_seconds(7200)),
+            pickup_type: Some(PickupDropOffType::MustPhone),
+            drop_off_type: Some(PickupDropOffType::MustPhone),
+            ..Default::default()
+        };
+        // The two rows of T1 are apart, and one row has no trip_id.
+        feed.stop_times = CsvTable {
+            headers: vec![
+                "start_pickup_drop_off_window".into(),
+                "end_pickup_drop_off_window".into(),
+                "pickup_type".into(),
+                "drop_off_type".into(),
+            ],
+            rows: vec![row("T1"), row("T2"), row("T1"), row(""), row("T3")],
+            row_numbers: vec![2, 3, 4, 5, 7],
+        }
+        .into();
+
+        let mut notices = NoticeContainer::new();
+        StopTimesRecordValidator.validate(&feed, &mut notices);
+
+        let found: Vec<_> = notices
+            .iter()
+            .map(|notice| {
+                let row = notice.context["csvRowNumber"].as_u64().unwrap();
+                (row, notice.context["tripId"].as_str().unwrap())
+            })
+            .collect();
+        assert_eq!(found, [(3, "T2"), (7, "T3")]);
     }
 }

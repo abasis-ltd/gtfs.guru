@@ -538,7 +538,6 @@ mod tests {
         "shape_to_stop_matching",
         "stop_headsign_format",
         "stop_time_travel_speed",
-        "stop_times_record",
         "stop_zone_id",
         "transfers_in_seat_transfer_type",
         "transfers_trip_reference",
