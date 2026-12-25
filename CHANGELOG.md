@@ -13,6 +13,8 @@ and this project follows [Semantic Versioning](https://semver.org/).
   deleted after the validation, and no longer held in memory. It takes as much
   memory and time as the same file on disk. For a 37 MB archive that is 215 MiB
   of memory instead of 2.3 GiB.
+- Python: `validate` no longer copies the notices for its result. A feed with
+  860,000 notices takes a quarter less memory.
 
 ### Fixed
 
