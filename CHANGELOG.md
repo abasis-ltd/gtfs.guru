@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+
+- Releases no longer include the SBOM (`.spdx.json`) of the web server image,
+  and that image is no longer pushed to the GitHub container registry.
+
 ## [1.4.0] - 2026-12-25
 
 **Breaking changes for Rust library users.** Version 1.4.0 changes public
