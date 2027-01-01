@@ -31,6 +31,11 @@ and this project follows [Semantic Versioning](https://semver.org/).
   third of its former size when it is idle after them. This costs up to a fifth
   more CPU time.
 
+### Removed
+
+- Releases no longer include the SBOM (`.spdx.json`) of the web server image,
+  and that image is no longer pushed to the GitHub container registry.
+
 ### Fixed
 
 - MCP server: empty files and files in UTF-16 in a feed from a URL get the
