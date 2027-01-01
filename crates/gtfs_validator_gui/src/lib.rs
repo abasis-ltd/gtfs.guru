@@ -12,11 +12,13 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use gtfs_guru_core::{
-    default_runner, diff_feeds, set_validation_country_code, validate_input_and_progress, FeedDiff,
-    GtfsInput, NoticeGeometry, NoticeSeverity, ProgressHandler, ValidationNotice,
+    default_runner, diff_feeds, set_notice_group_limit, set_validation_country_code,
+    validate_input_and_progress, FeedDiff, GtfsInput, NoticeGeometry, ProgressHandler,
+    ValidationNotice,
 };
 use gtfs_guru_report::{
     write_html_report, HtmlReportContext, ReportSummary, ReportSummaryContext, ValidationReport,
+    MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter};
@@ -476,6 +478,10 @@ fn run_validation(
 
     // Set country code if provided
     let _guard = country_code.map(|c| set_validation_country_code(Some(c.to_string())));
+    // The reports and the map show a bounded sample of the notices; the counts
+    // stay exact.
+    let _notice_limit_guard =
+        set_notice_group_limit(Some(MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY));
 
     let runner = default_runner();
     let outcome = validate_input_and_progress(&input, &runner, progress_handler);
@@ -518,23 +524,12 @@ fn run_validation(
     let report = ValidationReport::from_container_with_summary(&outcome.notices, summary);
     report.write_json(&json_path).map_err(|e| e.to_string())?;
 
-    // Count notices and extract geographic errors
-    let mut error_count = 0;
-    let mut warning_count = 0;
-    let mut info_count = 0;
-    let mut geo_errors = Vec::new();
-
-    for notice in outcome.notices.iter() {
-        match notice.severity {
-            NoticeSeverity::Error => error_count += 1,
-            NoticeSeverity::Warning => warning_count += 1,
-            NoticeSeverity::Info => info_count += 1,
-        }
-
-        if let Some(geo_error) = extract_geo_error(notice) {
-            geo_errors.push(geo_error);
-        }
-    }
+    let (error_count, warning_count, info_count) = outcome.notices.severity_counts();
+    let geo_errors = outcome
+        .notices
+        .iter()
+        .filter_map(extract_geo_error)
+        .collect();
 
     if let Some(p) = progress_handler {
         p.on_finish_reporting();
@@ -563,6 +558,10 @@ fn run_diff(
     let new_input = GtfsInput::from_path(new_path).map_err(|error| error.to_string())?;
     let _country_guard =
         country_code.map(|code| set_validation_country_code(Some(code.to_string())));
+    // The comparison reads only how many notices of each kind there are, and
+    // those numbers stay exact.
+    let _notice_limit_guard =
+        set_notice_group_limit(Some(MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY));
     let runner = default_runner();
     let started_at = Instant::now();
 
@@ -727,5 +726,56 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
         std::fs::remove_dir_all(another).unwrap();
         assert!(!state.can_open_report(&report));
+    }
+
+    #[test]
+    fn a_validation_keeps_a_sample_of_the_notices_and_counts_them_all() {
+        // One trip whose stops are all far from its shape: a notice per stop.
+        let stops = MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY + 5;
+        let mut stops_txt = String::from("stop_id,stop_name,stop_lat,stop_lon\n");
+        let mut stop_times_txt =
+            String::from("trip_id,arrival_time,departure_time,stop_id,stop_sequence\n");
+        for i in 0..stops {
+            let (hour, minute, second) = (8 + i / 3600, i / 60 % 60, i % 60);
+            let time = format!("{hour:02}:{minute:02}:{second:02}");
+            stops_txt += &format!("s{i},Stop {i},40.{i:06},-73.0\n");
+            stop_times_txt += &format!("t,{time},{time},s{i},{i}\n");
+        }
+        let feed = create_report_directory("feed-test").unwrap();
+        for (file, text) in [
+            ("agency.txt", "agency_id,agency_name,agency_url,agency_timezone\na,A,https://example.com,UTC\n"),
+            ("routes.txt", "route_id,agency_id,route_short_name,route_type\nr,a,1,3\n"),
+            ("trips.txt", "route_id,service_id,trip_id,shape_id\nr,s,t,p\n"),
+            ("calendar.txt", "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\ns,1,1,1,1,1,1,1,20260101,20261231\n"),
+            ("shapes.txt", "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\np,41.0,-72.0,1\np,41.1,-72.0,2\n"),
+            ("stops.txt", &stops_txt),
+            ("stop_times.txt", &stop_times_txt),
+        ] {
+            std::fs::write(feed.join(file), text).unwrap();
+        }
+
+        let result = run_validation(Some(feed.display().to_string()), None, None, None).unwrap();
+
+        let report = PathBuf::from(result.json_report_path.unwrap());
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&report).unwrap()).unwrap();
+        let totals = |severity: &str| {
+            let of_severity = |group: &&serde_json::Value| group["severity"] == severity;
+            let groups = json["notices"].as_array().unwrap().iter();
+            groups
+                .filter(of_severity)
+                .map(|group| group["totalNotices"].as_u64().unwrap() as usize)
+                .sum::<usize>()
+        };
+        assert_eq!(result.error_count, totals("ERROR"));
+        assert_eq!(result.warning_count, totals("WARNING"));
+        assert_eq!(result.info_count, totals("INFO"));
+        assert!(result.error_count.max(result.warning_count) >= stops);
+        assert_eq!(
+            result.geo_errors.len(),
+            MAX_EXPORTS_PER_NOTICE_TYPE_AND_SEVERITY
+        );
+        std::fs::remove_dir_all(report.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(feed).unwrap();
     }
 }

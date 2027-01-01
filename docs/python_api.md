@@ -44,6 +44,9 @@ for error in result.errors():
         print(f"  Location: {error.file}:{error.row}")
 ```
 
+A result holds every notice of the feed until you delete it, at about 2.5 KB
+each. Reports list at most 1,000 per code and severity.
+
 ## Notice Object
 
 Each notice has the following attributes:

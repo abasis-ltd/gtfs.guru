@@ -50,3 +50,8 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2"
+
+# Not on Linux with glibc: there the system's allocator needs less memory for the
+# first validations, unless mimalloc gets settings from the environment.
+[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
+mimalloc = { version = "0.1", default-features = false }

@@ -70,6 +70,10 @@ ENV GTFS_VALIDATOR_WEB_BASE_DIR=/data/jobs
 ENV GTFS_VALIDATOR_WEB_PUBLIC_BASE_URL=http://localhost:3000
 ENV GTFS_VALIDATOR_WEB_JOB_TTL_SECONDS=86400
 ENV RUST_LOG=info
+# Freed memory goes back to the system at once, and the process gets no huge
+# pages: see "Memory" in docs/agents/web-api.md.
+ENV MIMALLOC_PURGE_DELAY=0
+ENV MIMALLOC_ALLOW_LARGE_OS_PAGES=0
 
 # Expose the web port
 EXPOSE 3000

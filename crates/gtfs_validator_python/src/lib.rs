@@ -344,21 +344,7 @@ fn run_validation(
         });
     }
 
-    // Count notices by severity (without full conversion)
-    let mut error_count = 0;
-    let mut warning_count = 0;
-    let mut info_count = 0;
-
-    for notice in outcome.notices.iter() {
-        match notice.severity {
-            NoticeSeverity::Error => error_count += 1,
-            NoticeSeverity::Warning => warning_count += 1,
-            NoticeSeverity::Info => info_count += 1,
-        }
-    }
-
-    // Collect raw notices for lazy conversion
-    let raw_notices: Vec<RustNotice> = outcome.notices.iter().cloned().collect();
+    let (error_count, warning_count, info_count) = outcome.notices.severity_counts();
 
     // Build report JSON
     let summary_context = ReportSummaryContext::new()
@@ -397,7 +383,7 @@ fn run_validation(
         warning_count,
         info_count,
         validation_time_seconds: elapsed.as_secs_f64(),
-        raw_notices,
+        raw_notices: outcome.notices.into_vec(),
         report_json,
     })
 }

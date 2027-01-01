@@ -4,6 +4,9 @@
 
 - Tauri-based desktop app wrapping the Rust validator.
 - UI and validation run locally; validation happens off the UI thread.
+- A validation keeps at most 1,000 notices per code and severity, like the CLI.
+  Take counts from `severity_counts()` or `group_counts()`, which are exact, and
+  not from the notices that are kept.
 
 ## Prerequisites
 
